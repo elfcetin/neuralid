@@ -6,6 +6,7 @@ const FLUSH_THRESHOLD = 50;
 const FLUSH_INTERVAL_MS = 5000;
 const PAUSE_THRESHOLD_MS = 2000;
 const MAX_BATCH_SIZE = 500;      // backend @Size(max = 500)
+const MAX_KEEPALIVE_BATCH = 200; // keepalive gövde sınırı 64 KB, güvenli pay
 const MAX_SYNC_ATTEMPTS = 3;     // LLD: en fazla 3 deneme
 
 let instance = null; // Singleton: sekme başına tek Logger
@@ -22,7 +23,11 @@ export class Logger {
     this.sequenceNo = 0;
     this.lastEventTime = null;
     this.timer = null;
-    this.handleUnload = () => this.endSession();
+    // Sekme kapanınca / arka plana geçince buffer'ı keepalive ile gönder
+    this.handlePageHide = () => this.flushOnExit();
+    this.handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') this.flushOnExit();
+    };
   }
 
   startSession(sessionId) {
@@ -32,7 +37,8 @@ export class Logger {
     this.sequenceNo = 0;
     this.lastEventTime = nowMs();
     this.timer = setInterval(() => this.syncData(), FLUSH_INTERVAL_MS);
-    window.addEventListener('beforeunload', this.handleUnload);
+    window.addEventListener('pagehide', this.handlePageHide);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
   }
 
   // Observer: Subject her olayda bunu çağırır
@@ -97,11 +103,32 @@ export class Logger {
     return current;
   }
 
-  // Promise döner: syncData ileride async olacağı için çağıran await edebilsin
+  // Sayfa kapanırken / gizlenirken: sıraya girmeden, hemen keepalive ile gönder.
+  // Aynı olay normal sync ile de gönderilirse sorun yok: backend (session_id, sequence_no)
+  // üzerinden idempotent.
+  flushOnExit() {
+    const sessionId = this.sessionId;
+    const buffer = this.eventsBuffer;
+    if (!sessionId || buffer.length === 0) return;
+
+    const batch = buffer.slice(0, MAX_KEEPALIVE_BATCH);
+    post('/api/v1/logs/sync', { sessionID: sessionId, events: batch }, { keepalive: true })
+      .then(() => {
+        // Sekme geri gelirse aynı olaylar tekrar gönderilmesin
+        for (const e of batch) {
+          const i = buffer.indexOf(e);
+          if (i !== -1) buffer.splice(i, 1);
+        }
+      })
+      .catch((err) => console.warn('[Logger] çıkışta sync başarısız', err));
+  }
+
+  // Promise döner: çağıran (TaskView submit) await edebilsin
   async endSession() {
     if (!this.sessionId) return;
     clearInterval(this.timer);
-    window.removeEventListener('beforeunload', this.handleUnload);
+    window.removeEventListener('pagehide', this.handlePageHide);
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     const result = this.syncData();
     this.sessionId = null;
     this.lastEventTime = null;
