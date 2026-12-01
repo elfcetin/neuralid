@@ -15,6 +15,13 @@ public class InteractionEventRepository {
             ON CONFLICT (session_id, sequence_no) DO NOTHING
             """;
 
+    private static final String SELECT_BY_SESSION_SQL = """
+            SELECT event_type, event_timestamp, value, sequence_no
+            FROM interaction_event
+            WHERE session_id = ?
+            ORDER BY sequence_no
+            """;
+
     private final JdbcTemplate jdbcTemplate;
 
     public InteractionEventRepository(JdbcTemplate jdbcTemplate) {
@@ -29,5 +36,15 @@ public class InteractionEventRepository {
             ps.setString(4, event.value());
             ps.setInt(5, event.sequenceNo());
         });
+    }
+
+    // Oturumun tüm olayları, frontend'deki gerçekleşme sırasıyla (sequence_no)
+    public List<NewInteractionEvent> findBySessionIdOrdered(UUID sessionId) {
+        return jdbcTemplate.query(SELECT_BY_SESSION_SQL, (rs, rowNum) -> new NewInteractionEvent(
+                EventType.valueOf(rs.getString("event_type")),
+                rs.getLong("event_timestamp"),
+                rs.getString("value"),
+                rs.getInt("sequence_no")
+        ), sessionId);
     }
 }

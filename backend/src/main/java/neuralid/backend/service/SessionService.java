@@ -7,6 +7,8 @@ import neuralid.backend.db.Task;
 import neuralid.backend.db.TaskRepository;
 import neuralid.backend.db.TaskSession;
 import neuralid.backend.db.TaskSessionRepository;
+import neuralid.backend.service.extraction.SessionSubmittedEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,13 +21,16 @@ public class SessionService {
     private final TaskRepository taskRepository;
     private final ParticipantRepository participantRepository;
     private final TaskSessionRepository taskSessionRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     public SessionService(TaskRepository taskRepository,
                           ParticipantRepository participantRepository,
-                          TaskSessionRepository taskSessionRepository) {
+                          TaskSessionRepository taskSessionRepository,
+                          ApplicationEventPublisher eventPublisher) {
         this.taskRepository = taskRepository;
         this.participantRepository = participantRepository;
         this.taskSessionRepository = taskSessionRepository;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -70,6 +75,24 @@ public class SessionService {
         session.setSubmittedAt(OffsetDateTime.now());
         session.setStatus(SessionStatus.SUBMITTED);
 
-        // TODO: triggerExtraction(sessionId) — @Async feature extraction (LLD) henüz yok
+        // 5. Feature extraction'ı tetikle. Dinleyici AFTER_COMMIT + @Async çalışır:
+        // commit başarısız olursa hiç çalışmaz, başarılıysa bu isteği bekletmez.
+        eventPublisher.publishEvent(new SessionSubmittedEvent(sessionId));
+    }
+
+    @Transactional
+    public void abandonSession(UUID sessionId) {
+        // 1. Satırı kilitle: eşzamanlı submit ile yarışırsa biri diğerini bekler
+        TaskSession session = taskSessionRepository.findByIdForUpdate(sessionId)
+                .orElseThrow(() -> new SessionNotFoundException(sessionId));
+
+        // 2. Sadece STARTED oturum bırakılabilir. Zaten ABANDONED ise tekrar istek
+        // (ör. zaman aşımı sonrası yeniden deneme) sessizce kabul edilir.
+        // SUBMITTED/PROCESSED/FAILED ise 409.
+        switch (session.getStatus()) {
+            case STARTED -> session.setStatus(SessionStatus.ABANDONED);
+            case ABANDONED -> { /* idempotent */ }
+            default -> throw new SessionNotActiveException(sessionId, session.getStatus());
+        }
     }
 }
