@@ -5,6 +5,7 @@ import { EventType } from '../logging/EventType';
 import { createEvent } from '../logging/InteractionEvent';
 import { submitAnswer } from '../services/userSessionService';
 import { ApiError } from '../services/apiClient';
+import PuzzleView from './PuzzleView';
 
 function TaskView({ task, sessionId, current, total, onSubmitted }) {
   const [answer, setAnswer] = useState('');
@@ -70,8 +71,11 @@ function TaskView({ task, sessionId, current, total, onSubmitted }) {
         )}
         <span>Görev tipi: {task.taskType} · Zorluk: {task.difficulty}</span>
       </div>
-      <h2 className="task-content">{task.content}</h2>
-      <form onSubmit={handleSubmit} noValidate>
+      {task.taskType === 'PUZZLE' ? (
+        <PuzzleView content={task.content} />
+      ) : (
+        <h2 className="task-content">{task.content}</h2>
+      )}      <form onSubmit={handleSubmit} noValidate>
         <label className="visually-hidden" htmlFor="answer">Cevabınız</label>
         <input
           id="answer"
