@@ -31,10 +31,12 @@ export function get(path) {
   return request(path);
 }
 
-export function post(path, body) {
+// keepalive: sayfa kapanırken bile isteğin tamamlanması için (gövde ≤ 64 KB olmalı)
+export function post(path, body, { keepalive = false } = {}) {
   return request(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    keepalive,
   });
 }
