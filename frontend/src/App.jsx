@@ -1,30 +1,69 @@
-import { useEffect, useState } from 'react';
-import { get } from './services/apiClient';
+import { useState } from 'react';
+import { listTasks } from './services/taskService';
 import { startTask } from './services/userSessionService';
 import ConsentScreen from './ui/ConsentScreen';
 import TaskView from './ui/TaskView';
 
-const DEMO_TASK_ID = '11111111-1111-1111-1111-111111111101';
-
 function App() {
   const [consentGiven, setConsentGiven] = useState(false);
-  const [task, setTask] = useState(null);
-  const [error, setError] = useState(null);
+  const [tasks, setTasks] = useState(null);
+  const [currentIndex, setCurrentIndex] = useState(0);
   const [sessionId, setSessionId] = useState(null);
-  const [submitted, setSubmitted] = useState(false);
+  const [finished, setFinished] = useState(false);
+  const [error, setError] = useState(null);
 
-  useEffect(() => {
-    if (!consentGiven) return;
-    get(`/api/v1/tasks/${DEMO_TASK_ID}`)
-      .then(setTask)
-      .catch((err) => setError(err.message));
-  }, [consentGiven]);
-
-  function handleAccept() {
+  // Session'lar effect'te değil, olay fonksiyonlarında açılıyor:
+  // StrictMode effect'leri iki kez çalıştırır, bu da çift oturum açardı.
+  async function handleAccept() {
     setConsentGiven(true);
-    startTask(DEMO_TASK_ID)
-      .then(setSessionId)
-      .catch((err) => setError(err.message));
+    try {
+      const list = await listTasks();
+      setTasks(list);
+      setSessionId(await startTask(list[0].taskId));
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleSubmitted() {
+    const next = currentIndex + 1;
+    if (next >= tasks.length) {
+      setFinished(true);
+      return;
+    }
+    setSessionId(null);
+    setCurrentIndex(next);
+    try {
+      setSessionId(await startTask(tasks[next].taskId));
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  let content;
+  if (!consentGiven) {
+    content = <ConsentScreen onAccept={handleAccept} />;
+  } else if (error) {
+    content = <p className="status status-error" role="alert">Hata: {error}</p>;
+  } else if (finished) {
+    content = (
+      <p className="status status-success" role="status">
+        Tüm görevler tamamlandı. Katılımınız için teşekkürler.
+      </p>
+    );
+  } else if (!tasks || !sessionId) {
+    content = <p className="status" role="status">Yükleniyor...</p>;
+  } else {
+    content = (
+      <TaskView
+        key={sessionId}
+        task={tasks[currentIndex]}
+        sessionId={sessionId}
+        current={currentIndex + 1}
+        total={tasks.length}
+        onSubmitted={handleSubmitted}
+      />
+    );
   }
 
   return (
@@ -32,16 +71,7 @@ function App() {
       <header className="site-header">
         <h1>NeuralID</h1>
       </header>
-      <div className="card">
-        {!consentGiven && <ConsentScreen onAccept={handleAccept} />}
-        {consentGiven && error && <p className="status status-error" role="alert">Hata: {error}</p>}
-        {consentGiven && !error && (!task || !sessionId) && <p className="status" role="status">Yükleniyor...</p>}
-        {consentGiven && !error && task && sessionId && !submitted && (
-          <TaskView task={task} sessionId={sessionId} current={1} total={6} onSubmitted={() => setSubmitted(true)} />
-        )}
-        {/* Doğru/yanlış bilgisi bilerek gösterilmiyor: katılımcının davranışını etkilemesin */}
-        {submitted && <p className="status status-success" role="status">Cevabınız kaydedildi. Katılımınız için teşekkürler.</p>}
-      </div>
+      <div className="card">{content}</div>
     </main>
   );
 }
