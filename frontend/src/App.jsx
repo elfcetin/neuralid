@@ -18,6 +18,10 @@ function App() {
     setConsentGiven(true);
     try {
       const list = await listTasks();
+      if (!list?.length) {
+        setError('Gösterilecek görev bulunamadı.');
+        return;
+      }
       setTasks(list);
       setSessionId(await startTask(list[0].taskId));
     } catch (err) {
