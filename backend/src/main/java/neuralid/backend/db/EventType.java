@@ -4,5 +4,7 @@ public enum EventType {
     KEYSTROKE,
     DELETION,
     PAUSE,
-    MOUSE_CLICK
+    MOUSE_CLICK,
+    KEY_UP,
+    MOUSE_MOVE
 }

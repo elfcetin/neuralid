@@ -3,6 +3,7 @@ import { InteractionSubject } from './InteractionSubject';
 import { Logger } from '../logging/Logger';
 import { EventType } from '../logging/EventType';
 import { createEvent } from '../logging/InteractionEvent';
+import { keyCategory } from '../logging/keyCategory';
 import { submitAnswer } from '../services/userSessionService';
 import { ApiError } from '../services/apiClient';
 import PuzzleView from './PuzzleView';
@@ -12,6 +13,7 @@ function TaskView({ task, sessionId, current, total, onSubmitted }) {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(null);
   const submittingRef = useRef(false);
+  const lastMoveRef = useRef(0); // son kaydedilen MOUSE_MOVE zamanı (performance.now)
   const subjectRef = useRef(new InteractionSubject());
 
   useEffect(() => {
@@ -26,10 +28,29 @@ function TaskView({ task, sessionId, current, total, onSubmitted }) {
   }, [sessionId]);
 
   function handleKeyDown(e) {
+    if (e.repeat) return; // basılı tutunca tekrar eden keydown'ları loglama
     const isDeletion = e.key === 'Backspace' || e.key === 'Delete';
     subjectRef.current.notify(
-      createEvent(isDeletion ? EventType.DELETION : EventType.KEYSTROKE, isDeletion ? null : e.key)
+      createEvent(
+        isDeletion ? EventType.DELETION : EventType.KEYSTROKE,
+        isDeletion ? null : keyCategory(e.key)
+      )
     );
+  }
+
+  function handleKeyUp(e) {
+    subjectRef.current.notify(createEvent(EventType.KEY_UP, keyCategory(e.key)));
+  }
+
+  function handleMouseMove(e) {
+    const now = performance.now();
+    if (now - lastMoveRef.current < 100) return; // en fazla 100 ms'de bir
+    lastMoveRef.current = now;
+    // Görev kartına göre koordinat: ekran boyutu/kaydırmadan bağımsız
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = Math.round(e.clientX - rect.left);
+    const y = Math.round(e.clientY - rect.top);
+    subjectRef.current.notify(createEvent(EventType.MOUSE_MOVE, `${x},${y}`));
   }
 
   function handleClick(e) {
@@ -64,7 +85,7 @@ function TaskView({ task, sessionId, current, total, onSubmitted }) {
   }
 
   return (
-    <section className="task" onClick={handleClick}>
+    <section className="task" onClick={handleClick} onMouseMove={handleMouseMove}>
       <div className="task-meta">
         {current != null && total != null && (
           <span className="task-progress">Görev {current} / {total}</span>
@@ -87,6 +108,7 @@ function TaskView({ task, sessionId, current, total, onSubmitted }) {
           autoFocus
           autoComplete="off"
           onKeyDown={handleKeyDown}
+          onKeyUp={handleKeyUp}
           aria-invalid={submitError ? true : undefined}
           aria-describedby={submitError ? 'submit-error' : undefined}
         />
