@@ -14,6 +14,7 @@ import neuralid.backend.db.TaskSession;
 import neuralid.backend.db.TaskSessionRepository;
 import neuralid.backend.db.TaskType;
 import neuralid.backend.db.VerificationStatus;
+import neuralid.backend.service.extraction.AbstractFeatureExtractor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -22,6 +23,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -30,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -51,6 +54,8 @@ class VerificationServiceTest {
 
     // Katılımcının PROCESSED oturumlarının vektörleri, gönderim sırasıyla
     private final List<BehaviorVector> processed = new ArrayList<>();
+    // Profil deposu: save edilen profil sonraki findById'de döner
+    private final AtomicReference<ParticipantProfile> storedProfile = new AtomicReference<>();
 
     @BeforeEach
     void setUp() {
@@ -63,8 +68,11 @@ class VerificationServiceTest {
         service = new VerificationService(sessions, participants, vectors, profiles, verifications, K, THRESHOLD);
 
         when(vectors.findForParticipant(participantId, TYPE, SessionStatus.PROCESSED)).thenReturn(processed);
-        when(profiles.findById(any())).thenReturn(Optional.empty());
-        when(profiles.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(profiles.findById(any())).thenAnswer(inv -> Optional.ofNullable(storedProfile.get()));
+        when(profiles.save(any())).thenAnswer(inv -> {
+            storedProfile.set(inv.getArgument(0));
+            return inv.getArgument(0);
+        });
     }
 
     @Test
@@ -159,6 +167,25 @@ class VerificationServiceTest {
     }
 
     @Test
+    void oneOffCountAfterConstantEnrollmentIsAccepted() {
+        String[] names = {AbstractFeatureExtractor.PAUSE_COUNT, AbstractFeatureExtractor.DWELL_MEAN_MS};
+        process(names, 1, 100);
+        process(names, 1, 110);
+        UUID third = process(names, 1, 90);
+        service.verify(third);                  // profil: pauseCount mean 1, MAD 1e-6
+
+        UUID fourth = process(names, 2, 100);   // tek bir fazladan duraklama
+        service.verify(fourth);
+
+        ArgumentCaptor<SessionVerification> captor = ArgumentCaptor.forClass(SessionVerification.class);
+        verify(verifications, times(2)).save(captor.capture());
+        SessionVerification v = captor.getAllValues().get(1);
+        assertEquals(VerificationStatus.ACCEPTED, v.getStatus());
+        // |2-1| / 1.0 = 1 ; dwell aynı → 0 → 0.5 (tabansız 500 000 olurdu)
+        assertEquals(0.5, v.getScore(), EPS);
+    }
+
+    @Test
     void featureNameMismatchSkipsVerification() {
         givenProfile();
         UUID current = process(new String[]{"a", "c"}, 2, 20);
@@ -202,7 +229,7 @@ class VerificationServiceTest {
         ParticipantProfile profile = new ParticipantProfile(participantId, TYPE, NAMES,
                 new double[]{2, 20}, new double[]{2.0 / 3, 20.0 / 3},
                 new UUID[]{UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()});
-        when(profiles.findById(any())).thenReturn(Optional.of(profile));
+        storedProfile.set(profile);
     }
 
     private UUID process(String[] names, double... values) {

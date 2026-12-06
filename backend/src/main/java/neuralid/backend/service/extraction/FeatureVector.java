@@ -2,9 +2,23 @@ package neuralid.backend.service.extraction;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 // Sıralı (isim → değer) özellik listesi. Ekleme sırası behavior_vector'deki dizi sırasıdır.
 public final class FeatureVector {
+
+    /**
+     * Değeri küçük bir tam sayı olan (sayım) özellikler. Doğrulamada bunların sapma tabanı
+     * sürekli özelliklerden farklıdır: bkz. {@code ScaledManhattan}. Yeni bir sayım özelliği
+     * eklenirse buraya da eklenmeli.
+     */
+    public static final Set<String> COUNT_FEATURES = Set.of(
+            AbstractFeatureExtractor.PAUSE_COUNT,
+            AbstractFeatureExtractor.NAVIGATION_COUNT,
+            LogicFeatureExtractor.ANSWER_REVISION_COUNT,
+            PuzzleFeatureExtractor.PUZZLE_CELL_CLICK_COUNT,
+            PuzzleFeatureExtractor.DISTINCT_PUZZLE_CELL_COUNT
+    );
 
     private final Map<String, Double> features;
 

@@ -126,7 +126,7 @@ public class VerificationService {
             return;
         }
 
-        double score = ScaledManhattan.score(vector.getFeatures(), profile.getMeans(), profile.getMads());
+        double score = ScaledManhattan.score(names, vector.getFeatures(), profile.getMeans(), profile.getMads());
         SessionVerification result = SessionVerification.verified(
                 sessionId, participantId, taskType, profile.getSessionIds().length, score, threshold);
         verificationRepository.save(result);
