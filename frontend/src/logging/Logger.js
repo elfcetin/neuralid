@@ -43,7 +43,8 @@ export class Logger {
 
   // Observer: Subject her olayda bunu çağırır
   onInteraction(event) {
-    this.detectPause(event.timestamp);
+    // Duraksama = klavye/tıklama ile eylem yapmama; fare hareketi bunu kesmez
+    if (event.eventType !== EventType.MOUSE_MOVE) this.detectPause(event.timestamp);
     this.logEvent(event);
   }
 
@@ -51,7 +52,7 @@ export class Logger {
     if (!this.sessionId) return;
     event.sequenceNo = this.sequenceNo++;
     this.eventsBuffer.push(event);
-    this.lastEventTime = event.timestamp;
+    if (event.eventType !== EventType.MOUSE_MOVE) this.lastEventTime = event.timestamp;
     if (this.eventsBuffer.length >= FLUSH_THRESHOLD) this.syncData();
   }
 

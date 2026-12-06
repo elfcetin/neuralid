@@ -10,13 +10,18 @@ import java.util.Set;
  * Template Method: tüm görev tipleri için ortak özellikleri hesaplar, sonra
  * {@link #addTaskSpecificFeatures} kancasıyla alt sınıfın tipe özel özelliklerini ekler.
  *
- * <p>Olay yorumlama kuralları (frontend Logger / TaskView ile uyumlu):
+ * <p>Olay yorumlama kuralları (frontend Logger / TaskView / keyCategory.js ile uyumlu):
  * <ul>
- *   <li>KEYSTROKE.value = KeyboardEvent.key. Shift/Meta/Alt/Enter/ArrowLeft gibi tuşlar da
- *       KEYSTROKE olarak gelir; yazı sayılan tuşlar yalnızca {@code value.length() == 1} olanlardır.</li>
+ *   <li>KEYSTROKE.value = tuşun kendisi değil kategorisi (KVKK): LETTER, DIGIT, SPACE,
+ *       PUNCTUATION, ENTER, MODIFIER, NAVIGATION, OTHER. Yazı sayılanlar
+ *       {@link #TYPING_CATEGORIES}.</li>
+ *   <li>KEY_UP.value = bırakılan tuşun kategorisi (DELETION dahil). Dwell time için;
+ *       ortak özelliklerde eylem sayılmaz.</li>
  *   <li>DELETION = Backspace veya Delete (value null).</li>
- *   <li>PAUSE.value = önceki olaydan bu yana geçen ms (≥ 2000). Bir PAUSE her zaman onu
- *       tetikleyen olaydan hemen önce loglanır.</li>
+ *   <li>PAUSE.value = önceki eylemden bu yana geçen ms (≥ 2000). Bir PAUSE her zaman onu
+ *       tetikleyen olaydan hemen önce loglanır. Fare hareketi PAUSE'u kesmez.</li>
+ *   <li>MOUSE_MOVE.value = "x,y" (görev kartına göre px, en fazla 100 ms'de bir).
+ *       Ortak özelliklerde eylem sayılmaz.</li>
  *   <li>MOUSE_CLICK.value = tıklanan elemanın id'si, yoksa tagName.</li>
  * </ul>
  */
@@ -34,11 +39,13 @@ public abstract class AbstractFeatureExtractor implements FeatureExtractor {
     // Frontend Logger.PAUSE_THRESHOLD_MS ile aynı olmalı
     static final long PAUSE_THRESHOLD_MS = 2000;
 
-    // İmleci hareket ettiren tuşlar
-    static final Set<String> NAVIGATION_KEYS = Set.of(
-            "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown",
-            "Home", "End", "PageUp", "PageDown", "Tab"
-    );
+    // Yazı sayılan tuş kategorileri (frontend keyCategory.js)
+    static final Set<String> TYPING_CATEGORIES = Set.of("LETTER", "DIGIT", "SPACE", "PUNCTUATION");
+    static final String DIGIT_CATEGORY = "DIGIT";
+    static final String NAVIGATION_CATEGORY = "NAVIGATION";
+
+    // Eylem sayılmayan olaylar: süre bilgisi (PAUSE) ve pasif sinyaller (KEY_UP, MOUSE_MOVE)
+    static final Set<EventType> NON_ACTION_TYPES = Set.of(EventType.PAUSE, EventType.KEY_UP, EventType.MOUSE_MOVE);
 
     // Cevap kutusunun id'si (TaskView: <input id="answer">); üzerine tıklamak imleci taşır
     static final String ANSWER_INPUT_ID = "answer";
@@ -80,7 +87,7 @@ public abstract class AbstractFeatureExtractor implements FeatureExtractor {
     }
 
     /**
-     * Oturum başından ilk gerçek etkileşime (PAUSE olmayan ilk olay) kadar geçen süre.
+     * Oturum başından ilk gerçek eyleme (PAUSE, KEY_UP, MOUSE_MOVE olmayan ilk olay) kadar geçen süre.
      *
      * <p>Logger oturum başında saati başlatır; ilk etkileşim 2 sn'den geç gelirse önüne
      * değeri tam olarak bu gecikme olan bir PAUSE yazar. O durumda değer istemci saatiyle
@@ -92,10 +99,10 @@ public abstract class AbstractFeatureExtractor implements FeatureExtractor {
         List<NewInteractionEvent> events = context.events();
         for (int i = 0; i < events.size(); i++) {
             NewInteractionEvent event = events.get(i);
-            if (event.eventType() == EventType.PAUSE) {
+            if (NON_ACTION_TYPES.contains(event.eventType())) {
                 continue;
             }
-            if (i > 0) {
+            if (i > 0 && events.get(i - 1).eventType() == EventType.PAUSE) {
                 Long gap = parseMillis(events.get(i - 1).value());
                 if (gap != null) {
                     return gap;
@@ -107,7 +114,7 @@ public abstract class AbstractFeatureExtractor implements FeatureExtractor {
         return completionTimeMs(context);
     }
 
-    // Yazı/silme olayları: tek karakterli KEYSTROKE'lar ve DELETION'lar, sırası korunarak
+    // Yazı/silme olayları: yazı kategorisindeki KEYSTROKE'lar ve DELETION'lar, sırası korunarak
     static List<NewInteractionEvent> inputEvents(List<NewInteractionEvent> events) {
         return events.stream()
                 .filter(e -> isCharacterKeystroke(e) || isDeletion(e))
@@ -135,8 +142,7 @@ public abstract class AbstractFeatureExtractor implements FeatureExtractor {
 
     static boolean isCharacterKeystroke(NewInteractionEvent event) {
         return event.eventType() == EventType.KEYSTROKE
-                && event.value() != null
-                && event.value().length() == 1;
+                && TYPING_CATEGORIES.contains(event.value());
     }
 
     static boolean isDeletion(NewInteractionEvent event) {
@@ -145,7 +151,7 @@ public abstract class AbstractFeatureExtractor implements FeatureExtractor {
 
     static boolean isNavigation(NewInteractionEvent event) {
         return switch (event.eventType()) {
-            case KEYSTROKE -> NAVIGATION_KEYS.contains(event.value());
+            case KEYSTROKE -> NAVIGATION_CATEGORY.equals(event.value());
             case MOUSE_CLICK -> ANSWER_INPUT_ID.equals(event.value());
             default -> false;
         };
