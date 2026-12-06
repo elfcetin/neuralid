@@ -5,6 +5,7 @@ import neuralid.backend.service.InvalidSessionRequestException;
 import neuralid.backend.service.SessionNotActiveException;
 import neuralid.backend.service.SessionNotFoundException;
 import neuralid.backend.service.TaskNotFoundException;
+import neuralid.backend.service.verification.VerificationNotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -26,8 +27,9 @@ public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
-    // 404: görev veya oturum yok
-    @ExceptionHandler({TaskNotFoundException.class, SessionNotFoundException.class})
+    // 404: görev, oturum veya doğrulama kaydı yok
+    @ExceptionHandler({TaskNotFoundException.class, SessionNotFoundException.class,
+            VerificationNotFoundException.class})
     public ResponseEntity<ApiErrorResponse> handleNotFound(RuntimeException ex) {
         return build(HttpStatus.NOT_FOUND, ex.getMessage());
     }

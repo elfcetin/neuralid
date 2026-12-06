@@ -1,0 +1,129 @@
+package neuralid.backend.service.verification;
+
+import neuralid.backend.service.extraction.FeatureVector;
+
+import java.util.List;
+
+/**
+ * Scaled Manhattan doğrulayıcısı (Killourhy &amp; Maxion, 2009), az kayıt oturumu için
+ * sağlamlaştırılmış hâliyle.
+ * <p>
+ * Profil: özellik başına ortalama ve ortalama mutlak sapma (MAD), {@link #fit} ile.
+ * Skor: özellik başına {@code min(|x - mean| / madEff, MAX_FEATURE_CONTRIBUTION)} değerlerinin
+ * ortalaması. Düşük skor = profile yakın.
+ * <p>
+ * Neden sağlamlaştırma: profil yalnızca K (varsayılan 3) oturumdan çıkar. Bu kadar az örnekte
+ * MAD sıkça sıfıra yakın olur; özellikle sayım özellikleri (ör. pauseCount) üç oturumda da aynı
+ * çıkabilir. Ham MAD ile böyle bir özellikte tek bir fark bile (|3 - 1| / 1e-6) skoru milyonlara
+ * çıkarır ve gerçek kullanıcı reddedilir. Bunu iki şey önler:
+ * <ol>
+ *   <li><b>Sapma tabanı</b> ({@link #effectiveMad}): {@code madEff = max(mad, RELATIVE_MAD_FLOOR * |mean|,
+ *       taban)}; taban sayım özelliklerinde {@link #COUNT_MAD_FLOOR}, diğerlerinde
+ *       {@link #CONTINUOUS_MAD_FLOOR}.</li>
+ *   <li><b>Katkı üst sınırı</b> ({@link #MAX_FEATURE_CONTRIBUTION}): tek bir özellik skoru tek
+ *       başına ele geçiremez; ret kararı birden fazla özellikteki sapmadan gelmek zorunda kalır.</li>
+ * </ol>
+ * Sabitler bilerek kodda (application.properties'te değil): eşikten farklı olarak bunlar
+ * algoritmanın parçası; değiştirmek skor ölçeğini değiştirir ve eşiğin yeniden kalibre
+ * edilmesini gerektirir.
+ */
+public final class ScaledManhattan {
+
+    /**
+     * Profilde saklanan MAD'in alt sınırı (sıfıra bölmeyi önler). Skorda asıl taban
+     * {@link #effectiveMad}'dir; bu değer yalnızca saklanan veriyi tanımlı tutar.
+     */
+    public static final double MIN_MAD = 1e-6;
+
+    /**
+     * Göreli taban: sapma ortalamanın %10'undan küçük sayılmaz. Az örnekte gözlenen sapma gerçek
+     * oturumlar arası değişkenliği olduğundan küçük tahmin eder; birkaç yüz ms'lik bir süre
+     * özelliğinde %10'luk oynama doğal kabul edilir.
+     */
+    public static final double RELATIVE_MAD_FLOOR = 0.1;
+
+    /**
+     * Sayım özellikleri için mutlak taban: bir sayımda ±1 en küçük olası farktır ve tek başına
+     * en fazla 1 puan katkı yapmalıdır.
+     */
+    public static final double COUNT_MAD_FLOOR = 1.0;
+
+    /**
+     * Sürekli özellikler için mutlak taban: ortalaması ~0 olan ve kayıtta hiç değişmeyen bir
+     * özelliğin (ör. 0 olan bir oran) göreli tabanı da 0 olur; bu durumda sıfıra bölmeyi önler.
+     */
+    public static final double CONTINUOUS_MAD_FLOOR = 1e-3;
+
+    /**
+     * Bir özelliğin skora katkısının üst sınırı (MAD cinsinden). Eşik 3.0 civarındayken 10,
+     * tek bir aşırı özelliğin ortalamayı belirgin yükseltmesine izin verir ama skoru tek başına
+     * belirleyemez.
+     */
+    public static final double MAX_FEATURE_CONTRIBUTION = 10.0;
+
+    private ScaledManhattan() {
+    }
+
+    public record Stats(double[] means, double[] mads) {
+    }
+
+    // Profil: özellik başına ortalama ve MAD (MIN_MAD alt sınırıyla). Tabanlar burada değil
+    // skorda uygulanır; böylece saklanan profil ham istatistik olarak kalır.
+    public static Stats fit(List<double[]> samples) {
+        if (samples.isEmpty()) {
+            throw new IllegalArgumentException("At least one sample is required");
+        }
+        int n = samples.getFirst().length;
+        for (double[] s : samples) {
+            if (s.length != n) {
+                throw new IllegalArgumentException("All samples must have the same length");
+            }
+        }
+
+        double[] means = new double[n];
+        for (double[] s : samples) {
+            for (int i = 0; i < n; i++) {
+                means[i] += s[i];
+            }
+        }
+        for (int i = 0; i < n; i++) {
+            means[i] /= samples.size();
+        }
+
+        double[] mads = new double[n];
+        for (double[] s : samples) {
+            for (int i = 0; i < n; i++) {
+                mads[i] += Math.abs(s[i] - means[i]);
+            }
+        }
+        for (int i = 0; i < n; i++) {
+            mads[i] = Math.max(mads[i] / samples.size(), MIN_MAD);
+        }
+        return new Stats(means, mads);
+    }
+
+    public static double effectiveMad(String featureName, double mean, double mad) {
+        double absoluteFloor = FeatureVector.COUNT_FEATURES.contains(featureName)
+                ? COUNT_MAD_FLOOR
+                : CONTINUOUS_MAD_FLOOR;
+        return Math.max(mad, Math.max(RELATIVE_MAD_FLOOR * Math.abs(mean), absoluteFloor));
+    }
+
+    public static double contribution(String featureName, double x, double mean, double mad) {
+        return Math.min(Math.abs(x - mean) / effectiveMad(featureName, mean, mad), MAX_FEATURE_CONTRIBUTION);
+    }
+
+    public static double score(String[] names, double[] x, double[] means, double[] mads) {
+        if (x.length != names.length || x.length != means.length || x.length != mads.length) {
+            throw new IllegalArgumentException("Names, vector, means and mads must have the same length");
+        }
+        if (x.length == 0) {
+            throw new IllegalArgumentException("Cannot score an empty vector");
+        }
+        double sum = 0;
+        for (int i = 0; i < x.length; i++) {
+            sum += contribution(names[i], x[i], means[i], mads[i]);
+        }
+        return sum / x.length;
+    }
+}
