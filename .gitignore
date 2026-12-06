@@ -147,3 +147,11 @@ vite.config.ts.timestamp-*
 
 # Turbo Repo
 .turbo
+
+# Analysis (Python)
+# Gerçek katılımcı verisi repo'ya girmemeli (repo public)
+analysis/data/
+analysis/out/
+analysis/.venv/
+__pycache__/
+.pytest_cache/
