@@ -3,7 +3,12 @@ package neuralid.backend.service.extraction;
 import neuralid.backend.db.EventType;
 import neuralid.backend.db.NewInteractionEvent;
 
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -24,6 +29,19 @@ import java.util.Set;
  *       Ortak özelliklerde eylem sayılmaz.</li>
  *   <li>MOUSE_CLICK.value = tıklanan elemanın id'si, yoksa tagName.</li>
  * </ul>
+ *
+ * <p>Motor özellikleri (istemci zaman damgalarıyla):
+ * <ul>
+ *   <li>Dwell = KEY_UP − basış. Her KEYSTROKE/DELETION, kendisinden sonraki henüz eşleşmemiş
+ *       ilk aynı kategorili KEY_UP ile eşleşir (DELETION ↔ "DELETION"); [0, {@link #MAX_DWELL_MS}]
+ *       dışı atılır.</li>
+ *   <li>Flight = sonraki basış − KEY_UP. Her KEY_UP, ondan sonraki ilk KEYSTROKE/DELETION ile
+ *       eşleşir (aradaki diğer olaylar atlanır); [0, {@link #MAX_FLIGHT_MS}] dışı atılır.</li>
+ *   <li>Fare: MOUSE_MOVE noktaları, aralarındaki süre (0, {@link #MOUSE_SEGMENT_GAP_MS}] ise aynı
+ *       parçadadır. Hız = ardışık iki nokta arası mesafe / süre (px/ms). Düzlük = en az 3 noktalı
+ *       parçada uç noktalar arası düz mesafe / toplam yol (1.0 = dümdüz).</li>
+ *   <li>Std = popülasyon standart sapması; hiç örnek yoksa ortalama ve std 0.0.</li>
+ * </ul>
  */
 public abstract class AbstractFeatureExtractor implements FeatureExtractor {
 
@@ -35,9 +53,26 @@ public abstract class AbstractFeatureExtractor implements FeatureExtractor {
     public static final String PAUSE_COUNT = "pauseCount";
     public static final String MEAN_HESITATION_MS = "meanHesitationMs";
     public static final String NAVIGATION_COUNT = "navigationCount";
+    public static final String DWELL_MEAN_MS = "dwellMeanMs";
+    public static final String DWELL_STD_MS = "dwellStdMs";
+    public static final String FLIGHT_MEAN_MS = "flightMeanMs";
+    public static final String FLIGHT_STD_MS = "flightStdMs";
+    public static final String MOUSE_SPEED_MEAN = "mouseSpeedMean";
+    public static final String MOUSE_SPEED_STD = "mouseSpeedStd";
+    public static final String MOUSE_STRAIGHTNESS_MEAN = "mouseStraightnessMean";
 
     // Frontend Logger.PAUSE_THRESHOLD_MS ile aynı olmalı
     static final long PAUSE_THRESHOLD_MS = 2000;
+
+    // Bundan uzun basılı tutma tuş vuruşu değil (takılı kalma / kaçırılmış KEY_UP)
+    static final long MAX_DWELL_MS = 1000;
+    // Bundan uzun tuşlar arası süre motor değil düşünme (PAUSE) sayılır
+    static final long MAX_FLIGHT_MS = 2000;
+    // Ardışık iki MOUSE_MOVE arası bundan uzunsa fare durmuştur: yeni hareket parçası
+    static final long MOUSE_SEGMENT_GAP_MS = 300;
+
+    // KEY_UP tarafında Backspace/Delete'in kategorisi (frontend keyCategory.js)
+    static final String DELETION_CATEGORY = "DELETION";
 
     // Yazı sayılan tuş kategorileri (frontend keyCategory.js)
     static final Set<String> TYPING_CATEGORIES = Set.of("LETTER", "DIGIT", "SPACE", "PUNCTUATION");
@@ -79,6 +114,20 @@ public abstract class AbstractFeatureExtractor implements FeatureExtractor {
         builder.put(MEAN_HESITATION_MS, pauses.stream().mapToLong(Long::longValue).average().orElse(0.0));
 
         builder.put(NAVIGATION_COUNT, events.stream().filter(AbstractFeatureExtractor::isNavigation).count());
+
+        List<Long> dwells = dwellTimes(events);
+        builder.put(DWELL_MEAN_MS, mean(dwells));
+        builder.put(DWELL_STD_MS, std(dwells));
+
+        List<Long> flights = flightTimes(events);
+        builder.put(FLIGHT_MEAN_MS, mean(flights));
+        builder.put(FLIGHT_STD_MS, std(flights));
+
+        List<List<MousePoint>> segments = mouseSegments(events);
+        List<Double> speeds = mouseSpeeds(segments);
+        builder.put(MOUSE_SPEED_MEAN, mean(speeds));
+        builder.put(MOUSE_SPEED_STD, std(speeds));
+        builder.put(MOUSE_STRAIGHTNESS_MEAN, mean(mouseStraightness(segments)));
     }
 
     // Sunucu saatine göre başlangıç → submit süresi
@@ -155,6 +204,166 @@ public abstract class AbstractFeatureExtractor implements FeatureExtractor {
             case MOUSE_CLICK -> ANSWER_INPUT_ID.equals(event.value());
             default -> false;
         };
+    }
+
+    /**
+     * Basılı tutma süreleri. Olaylar sırayla gezilir; her basış kategorisinin kuyruğuna girer,
+     * her KEY_UP aynı kategorideki en eski bekleyen basışı alır. Bu, her basışı kendisinden
+     * sonraki henüz eşleşmemiş ilk aynı kategorili KEY_UP ile eşleştirmekle aynıdır.
+     * Basışı olmayan KEY_UP ve KEY_UP'ı olmayan basış atlanır.
+     */
+    static List<Long> dwellTimes(List<NewInteractionEvent> events) {
+        Map<String, Deque<Long>> pendingByCategory = new HashMap<>();
+        List<Long> dwells = new ArrayList<>();
+        for (NewInteractionEvent event : events) {
+            if (event.eventType() == EventType.KEY_UP) {
+                Deque<Long> pending = event.value() == null ? null : pendingByCategory.get(event.value());
+                if (pending != null && !pending.isEmpty()) {
+                    long dwell = event.timestamp() - pending.removeFirst();
+                    if (dwell >= 0 && dwell <= MAX_DWELL_MS) {
+                        dwells.add(dwell);
+                    }
+                }
+            } else {
+                String category = keyDownCategory(event);
+                if (category != null) {
+                    pendingByCategory.computeIfAbsent(category, c -> new ArrayDeque<>()).addLast(event.timestamp());
+                }
+            }
+        }
+        return dwells;
+    }
+
+    // Her KEY_UP'tan sonraki ilk basışa kadar geçen süreler (aradaki diğer olay tipleri atlanır)
+    static List<Long> flightTimes(List<NewInteractionEvent> events) {
+        List<Long> openKeyUps = new ArrayList<>();
+        List<Long> flights = new ArrayList<>();
+        for (NewInteractionEvent event : events) {
+            if (event.eventType() == EventType.KEY_UP) {
+                openKeyUps.add(event.timestamp());
+            } else if (isKeyDown(event)) {
+                for (long keyUp : openKeyUps) {
+                    long flight = event.timestamp() - keyUp;
+                    if (flight >= 0 && flight <= MAX_FLIGHT_MS) {
+                        flights.add(flight);
+                    }
+                }
+                openKeyUps.clear();
+            }
+        }
+        return flights;
+    }
+
+    // Basış = KEYSTROKE veya DELETION
+    static boolean isKeyDown(NewInteractionEvent event) {
+        return event.eventType() == EventType.KEYSTROKE || isDeletion(event);
+    }
+
+    // Basışın KEY_UP tarafındaki kategorisi; kategorisi olmayan KEYSTROKE ve diğer olaylar için null
+    static String keyDownCategory(NewInteractionEvent event) {
+        if (isDeletion(event)) {
+            return DELETION_CATEGORY;
+        }
+        return event.eventType() == EventType.KEYSTROKE ? event.value() : null;
+    }
+
+    record MousePoint(long timestamp, double x, double y) {
+        double distanceTo(MousePoint other) {
+            return Math.hypot(other.x - x, other.y - y);
+        }
+    }
+
+    // MOUSE_MOVE noktalarını parçalara böler: önceki noktadan süre (0, MOUSE_SEGMENT_GAP_MS] değilse yeni parça
+    static List<List<MousePoint>> mouseSegments(List<NewInteractionEvent> events) {
+        List<List<MousePoint>> segments = new ArrayList<>();
+        List<MousePoint> current = null;
+        MousePoint previous = null;
+        for (NewInteractionEvent event : events) {
+            if (event.eventType() != EventType.MOUSE_MOVE) {
+                continue;
+            }
+            MousePoint point = parseMousePoint(event);
+            if (point == null) {
+                continue;
+            }
+            long dt = previous == null ? 0 : point.timestamp() - previous.timestamp();
+            if (current == null || dt <= 0 || dt > MOUSE_SEGMENT_GAP_MS) {
+                current = new ArrayList<>();
+                segments.add(current);
+            }
+            current.add(point);
+            previous = point;
+        }
+        return segments;
+    }
+
+    // Her parçadaki ardışık nokta çiftleri için hız (px/ms)
+    static List<Double> mouseSpeeds(List<List<MousePoint>> segments) {
+        List<Double> speeds = new ArrayList<>();
+        for (List<MousePoint> segment : segments) {
+            for (int i = 1; i < segment.size(); i++) {
+                MousePoint a = segment.get(i - 1);
+                MousePoint b = segment.get(i);
+                speeds.add(a.distanceTo(b) / (b.timestamp() - a.timestamp()));
+            }
+        }
+        return speeds;
+    }
+
+    // En az 3 noktalı ve yolu > 0 olan her parça için uç noktalar arası düz mesafe / toplam yol
+    static List<Double> mouseStraightness(List<List<MousePoint>> segments) {
+        List<Double> values = new ArrayList<>();
+        for (List<MousePoint> segment : segments) {
+            if (segment.size() < 3) {
+                continue;
+            }
+            double path = 0;
+            for (int i = 1; i < segment.size(); i++) {
+                path += segment.get(i - 1).distanceTo(segment.get(i));
+            }
+            if (path > 0) {
+                values.add(segment.getFirst().distanceTo(segment.getLast()) / path);
+            }
+        }
+        return values;
+    }
+
+    // "x,y" → nokta; bozuk ya da sonlu olmayan değer için null
+    static MousePoint parseMousePoint(NewInteractionEvent event) {
+        String value = event.value();
+        if (value == null) {
+            return null;
+        }
+        String[] parts = value.split(",", -1);
+        if (parts.length != 2) {
+            return null;
+        }
+        try {
+            double x = Double.parseDouble(parts[0].trim());
+            double y = Double.parseDouble(parts[1].trim());
+            if (!Double.isFinite(x) || !Double.isFinite(y)) {
+                return null;
+            }
+            return new MousePoint(event.timestamp(), x, y);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    static double mean(List<? extends Number> values) {
+        return values.stream().mapToDouble(Number::doubleValue).average().orElse(0.0);
+    }
+
+    // Popülasyon standart sapması; boş liste için 0.0
+    static double std(List<? extends Number> values) {
+        if (values.isEmpty()) {
+            return 0.0;
+        }
+        double mean = mean(values);
+        double sumSquares = values.stream()
+                .mapToDouble(v -> (v.doubleValue() - mean) * (v.doubleValue() - mean))
+                .sum();
+        return Math.sqrt(sumSquares / values.size());
     }
 
     static Long parseMillis(String value) {
