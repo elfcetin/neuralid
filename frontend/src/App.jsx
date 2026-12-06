@@ -1,35 +1,49 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { listTasks } from './services/taskService';
-import { startTask } from './services/userSessionService';
+import { abandonTask, startTask } from './services/userSessionService';
+import { participantUserId } from './services/participantId';
+import { Logger } from './logging/Logger';
 import ConsentScreen from './ui/ConsentScreen';
 import TaskView from './ui/TaskView';
 
 function App() {
-  const [consentGiven, setConsentGiven] = useState(false);
+  // { code, userId } — yalnızca bellekte; null = onay ekranı.
+  // userId = UUID v5(kod): aynı kod her cihazda aynı kimliği verir.
+  const [participant, setParticipant] = useState(null);
   const [tasks, setTasks] = useState(null);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [sessionId, setSessionId] = useState(null);
   const [finished, setFinished] = useState(false);
   const [error, setError] = useState(null);
+  // "Değiştir" ile her yeni katılımcıda artar. Önceki katılımcıdan kalan
+  // (hâlâ süren) istekler sonuçlandığında state'e yazmasın diye kontrol edilir.
+  const [runId, setRunId] = useState(0);
+  const runRef = useRef(0);
 
   // Session'lar effect'te değil, olay fonksiyonlarında açılıyor:
   // StrictMode effect'leri iki kez çalıştırır, bu da çift oturum açardı.
-  async function handleAccept() {
-    setConsentGiven(true);
+  async function handleAccept(code) {
+    const run = runRef.current;
+    const userId = participantUserId(code);
+    setParticipant({ code, userId });
     try {
       const list = await listTasks();
+      if (run !== runRef.current) return;
       if (!list?.length) {
         setError('Gösterilecek görev bulunamadı.');
         return;
       }
       setTasks(list);
-      setSessionId(await startTask(list[0].taskId));
+      const id = await startTask(list[0].taskId, userId);
+      if (run !== runRef.current) return discardSession(id);
+      setSessionId(id);
     } catch (err) {
-      setError(err.message);
+      if (run === runRef.current) setError(err.message);
     }
   }
 
   async function handleSubmitted() {
+    if (runId !== runRef.current) return; // katılımcı değişmiş, eski görevin cevabı
     const next = currentIndex + 1;
     if (next >= tasks.length) {
       setFinished(true);
@@ -38,14 +52,42 @@ function App() {
     setSessionId(null);
     setCurrentIndex(next);
     try {
-      setSessionId(await startTask(tasks[next].taskId));
+      const id = await startTask(tasks[next].taskId, participant.userId);
+      if (runId !== runRef.current) return discardSession(id);
+      setSessionId(id);
     } catch (err) {
-      setError(err.message);
+      if (runId === runRef.current) setError(err.message);
     }
   }
 
+  // Katılımcı değiştikten sonra açılan (artık kimsenin kullanmayacağı) oturumu bırak
+  function discardSession(id) {
+    abandonTask(id).catch((err) => console.warn('[App] oturum bırakılamadı', id, err));
+  }
+
+  function handleChangeParticipant() {
+    // Açık oturumu kapat: önce buffer'daki loglar gönderilsin, sonra oturum bırakılsın.
+    // Sıra önemli: backend ABANDONED oturuma log kabul etmez (409), bu yüzden abandon
+    // ancak sync bittikten sonra gider. Ekran beklemeden sıfırlanır; temizlik arka planda.
+    // Hata olursa loglanır, akış durmaz.
+    const openSessionId = finished ? null : sessionId; // bitmişse son oturum zaten gönderildi
+    Promise.resolve(Logger.getInstance().endSession())
+      .catch((err) => console.warn('[App] katılımcı değişirken log sync başarısız', err))
+      .then(() => openSessionId && abandonTask(openSessionId))
+      .catch((err) => console.warn('[App] oturum bırakılamadı', openSessionId, err));
+
+    runRef.current += 1;
+    setRunId(runRef.current);
+    setParticipant(null);
+    setTasks(null);
+    setCurrentIndex(0);
+    setSessionId(null);
+    setFinished(false);
+    setError(null);
+  }
+
   let content;
-  if (!consentGiven) {
+  if (!participant) {
     content = <ConsentScreen onAccept={handleAccept} />;
   } else if (error) {
     content = <p className="status status-error" role="alert">Hata: {error}</p>;
@@ -74,6 +116,15 @@ function App() {
     <main className="page">
       <header className="site-header">
         <h1>NeuralID</h1>
+        {participant && (
+          <p className="participant-badge">
+            Katılımcı: <strong>{participant.code}</strong>
+            <span aria-hidden="true"> · </span>
+            <button type="button" className="btn-link" onClick={handleChangeParticipant}>
+              Değiştir
+            </button>
+          </p>
+        )}
       </header>
       <div className="card">{content}</div>
     </main>
