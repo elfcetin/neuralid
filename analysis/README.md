@@ -44,6 +44,7 @@ python3 -m venv .venv
 | `load.py` | CSV'deki Postgres dizilerini (`feature_names`, `features`) ayrıştırıp her özelliği ayrı sütun yapar. |
 | `synthetic.py` | `generate(n_users, n_sessions, noise, seed=42)`; `load.py` ile aynı format, backend'le aynı özellik isimleri. |
 | `verify.py` | Protokol, modeller, EER, ROC grafiği, CLI. |
+| `cmu_benchmark.py` | Aynı modelleri açık CMU keystroke verisinde makale protokolüyle çalıştırır (aşağıda). |
 
 ## Protokol
 
@@ -83,3 +84,55 @@ doğrusal interpolasyonla bulunur. ROC grafiği kişi başı eğrilerin ortak FR
   2); EER o kişi için birkaç olası değerden birini alır ve varyans yüksektir.
 - Impostor'lar gerçek bir saldırgan değil, başka katılımcıların doğal oturumlarıdır
   (zero-effort impostor).
+
+## CMU benchmark (açık veriyle doğrulama)
+
+Modellerin ve EER hesabının doğru çalıştığını, sonuçları yayımlanmış bir benchmark ile
+karşılaştırarak kontrol eder.
+
+### Veri
+
+51 kişi, `.tie5Roanl` şifresini 8 oturumda toplam 400'er kez yazıyor. Sütunlar:
+`subject, sessionIndex, rep`, `H.<tuş>` (basılı tutma = dwell), `DD.<a>.<b>`
+(keydown→keydown), `UD.<a>.<b>` (keyup→keydown = flight). Süreler saniye cinsinden.
+
+```bash
+mkdir -p data/public
+curl -fL -o data/public/DSL-StrongPasswordData.csv \
+  https://www.cs.cmu.edu/~keystroke/DSL-StrongPasswordData.csv
+md5 data/public/DSL-StrongPasswordData.csv   # 470235f96568f28f9ea0da62234ec857 (sayfadaki değer)
+.venv/bin/python cmu_benchmark.py
+```
+
+`data/public/`, `data/` üzerinden gitignore'dadır; veri repo'ya girmez, herkes
+kaynağından indirir. Veri yoksa `tests/test_cmu.py` atlanır (skip).
+
+### Protokol
+
+Makale ve veri sayfasıyla aynı: her kişi için ilk 200 tekrar enrollment, son 200
+genuine test, diğer 50 kişinin ilk 5'er tekrarı impostor (250). Modeller ve EER
+`verify.py`'den gelir (`evaluate_model`). Tablodaki std `ddof=1`'dir (makaledeki R `sd()`
+ile aynı; `verify.py` tablosundaki `ddof=0`'dan farklı).
+
+Özellik setleri:
+
+- **FULL**: 31 özelliğin hepsi (11 H, 10 DD, 10 UD). Makaleyle karşılaştırma için.
+- **SUMMARY**: NeuralID'nin backend özetlerine benzer 4 özellik: `mean(H.*)`,
+  `std(H.*)`, `mean(UD.*)`, `std(UD.*)` (popülasyon std'si). UD değerleri negatif
+  olabilir (önceki tuş bırakılmadan sonrakine basılması); istendiği gibi dahil edilir.
+  Bu, backend'den bir farktır: `AbstractFeatureExtractor.flightTimes` yalnızca
+  [0, 2000] ms aralığındaki flight'ları tutar, yani negatif flight hiç oluşmaz.
+
+### Atıf ve lisans
+
+Kevin S. Killourhy and Roy A. Maxion. "Comparing Anomaly-Detection Algorithms for
+Keystroke Dynamics," in *Proceedings of the 39th Annual International Conference on
+Dependable Systems and Networks (DSN-2009)*, pp. 125–134, Estoril, Lisbon, Portugal,
+2009. IEEE Computer Society Press. (Veri sayfasında başlık "Comparing Anomaly Detectors
+for Keystroke Dynamics" olarak geçer.)
+
+Veri sayfası: <https://www.cs.cmu.edu/~keystroke/>. Sayfaya göre veri ve değerlendirme
+prosedürü serbestçe kullanılabilir; yazarlar yayınlarda makaleye atıf yapılmasını ve
+nezaketen, veriyle sonuç yayımlayanların kendilerine haber vermesini rica ediyor.
+Açık bir lisans metni (ör. CC) yok; bu yüzden veriyi repo'ya koymuyor, kaynağından
+indiriyoruz.

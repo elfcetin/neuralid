@@ -147,6 +147,22 @@ def compute_eer(genuine_scores, impostor_scores) -> tuple[float, float]:
     return float(eer), float(thr[i])
 
 
+@dataclass
+class ModelEval:
+    eer: float
+    threshold: float
+    roc: tuple[np.ndarray, np.ndarray]  # (FRR, 1 - FAR)
+
+
+def evaluate_model(factory, X_enroll, X_genuine, X_impostor) -> ModelEval:
+    """Scaler + model'i yalnızca enrollment'a fit eder, genuine/impostor'u skorlar."""
+    m = ScaledModel(factory()).fit(X_enroll)
+    g, im = m.score(X_genuine), m.score(X_impostor)
+    eer, thr = compute_eer(g, im)
+    frr, tpr, _ = roc_curve(np.r_[np.zeros(g.size), np.ones(im.size)], np.r_[g, im])
+    return ModelEval(eer, thr, (frr, tpr))
+
+
 # --------------------------------------------------------------------------- protokol
 
 @dataclass
@@ -207,13 +223,10 @@ def evaluate_scope(df: pd.DataFrame, scope: str, k: int, models=MODEL_FACTORIES)
         X_imp = split.impostor[feats].to_numpy(float)
 
         for name, factory in models.items():
-            m = ScaledModel(factory()).fit(X_enroll)
-            g, im = m.score(X_gen), m.score(X_imp)
-            eer, thr = compute_eer(g, im)
-            frr, tpr, _ = roc_curve(np.r_[np.zeros(g.size), np.ones(im.size)], np.r_[g, im])
-            result.rocs.setdefault(name, []).append((frr, tpr))
+            ev = evaluate_model(factory, X_enroll, X_gen, X_imp)
+            result.rocs.setdefault(name, []).append(ev.roc)
             rows.append({
-                "scope": scope, "participant_id": pid, "model": name, "eer": eer, "threshold": thr,
+                "scope": scope, "participant_id": pid, "model": name, "eer": ev.eer, "threshold": ev.threshold,
                 "n_enroll": len(X_enroll), "n_genuine": len(X_gen), "n_impostor": len(X_imp),
             })
 
