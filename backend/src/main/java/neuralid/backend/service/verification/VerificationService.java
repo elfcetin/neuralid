@@ -1,0 +1,148 @@
+package neuralid.backend.service.verification;
+
+import neuralid.backend.db.BehaviorVector;
+import neuralid.backend.db.BehaviorVectorRepository;
+import neuralid.backend.db.ParticipantProfile;
+import neuralid.backend.db.ParticipantProfileRepository;
+import neuralid.backend.db.ParticipantRepository;
+import neuralid.backend.db.SessionStatus;
+import neuralid.backend.db.SessionVerification;
+import neuralid.backend.db.SessionVerificationRepository;
+import neuralid.backend.db.TaskSession;
+import neuralid.backend.db.TaskSessionRepository;
+import neuralid.backend.db.TaskType;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+@Service
+public class VerificationService {
+
+    private static final Logger log = LoggerFactory.getLogger(VerificationService.class);
+
+    private final TaskSessionRepository taskSessionRepository;
+    private final ParticipantRepository participantRepository;
+    private final BehaviorVectorRepository behaviorVectorRepository;
+    private final ParticipantProfileRepository profileRepository;
+    private final SessionVerificationRepository verificationRepository;
+    private final int enrollSessions;
+    private final double threshold;
+
+    public VerificationService(TaskSessionRepository taskSessionRepository,
+                               ParticipantRepository participantRepository,
+                               BehaviorVectorRepository behaviorVectorRepository,
+                               ParticipantProfileRepository profileRepository,
+                               SessionVerificationRepository verificationRepository,
+                               @Value("${neuralid.verification.enroll-sessions:3}") int enrollSessions,
+                               @Value("${neuralid.verification.threshold:3.0}") double threshold) {
+        if (enrollSessions < 1) {
+            throw new IllegalArgumentException("neuralid.verification.enroll-sessions must be at least 1");
+        }
+        this.taskSessionRepository = taskSessionRepository;
+        this.participantRepository = participantRepository;
+        this.behaviorVectorRepository = behaviorVectorRepository;
+        this.profileRepository = profileRepository;
+        this.verificationRepository = verificationRepository;
+        this.enrollSessions = enrollSessions;
+        this.threshold = threshold;
+    }
+
+    public int getEnrollSessions() {
+        return enrollSessions;
+    }
+
+    /**
+     * PROCESSED oturumu katılımcının o görev tipindeki profiline göre değerlendirir ve
+     * session_verification'a yazar. Profil yoksa oturum kayıt (ENROLLING) sayılır; K'ya ulaşınca
+     * ilk K oturumdan profil oluşturulur. Oturum zaten değerlendirildiyse hiçbir şey yapmaz.
+     */
+    @Transactional
+    public void verify(UUID sessionId) {
+        TaskSession session = taskSessionRepository.findById(sessionId).orElse(null);
+        if (session == null || session.getStatus() != SessionStatus.PROCESSED) {
+            log.info("Skipping verification for session {}: not PROCESSED", sessionId);
+            return;
+        }
+        UUID participantId = session.getParticipant().getParticipantId();
+        TaskType taskType = session.getTask().getTaskType();
+
+        // Aynı katılımcının oturumları burada sıraya girer (profil iki kez oluşturulmasın).
+        participantRepository.findByIdForUpdate(participantId);
+
+        if (verificationRepository.existsById(sessionId)) {
+            log.info("Session {} already verified, skipping", sessionId);
+            return;
+        }
+        Optional<BehaviorVector> vectorOpt = behaviorVectorRepository.findBySessionId(sessionId);
+        if (vectorOpt.isEmpty()) {
+            log.warn("Skipping verification for session {}: no behavior vector", sessionId);
+            return;
+        }
+        BehaviorVector vector = vectorOpt.get();
+        String[] names = vector.getFeatureNames();
+
+        ParticipantProfile profile = profileRepository
+                .findById(new ParticipantProfile.Key(participantId, taskType))
+                .orElse(null);
+
+        if (profile == null) {
+            List<BehaviorVector> enrolled = behaviorVectorRepository
+                    .findForParticipant(participantId, taskType, SessionStatus.PROCESSED).stream()
+                    .filter(v -> Arrays.equals(v.getFeatureNames(), names))
+                    .toList();
+
+            if (enrolled.size() < enrollSessions) {
+                verificationRepository.save(
+                        SessionVerification.enrolling(sessionId, participantId, taskType, enrolled.size()));
+                log.debug("Session {} enrolling ({}/{}) for participant {} {}",
+                        sessionId, enrolled.size(), enrollSessions, participantId, taskType);
+                return;
+            }
+
+            List<BehaviorVector> first = enrolled.subList(0, enrollSessions);
+            profile = profileRepository.save(buildProfile(participantId, taskType, names, first));
+            log.info("Created {} profile for participant {} from {} sessions", taskType, participantId, enrollSessions);
+
+            boolean partOfProfile = first.stream().anyMatch(v -> v.getSessionId().equals(sessionId));
+            if (partOfProfile) {
+                verificationRepository.save(
+                        SessionVerification.enrolling(sessionId, participantId, taskType, enrollSessions));
+                return;
+            }
+            // Profil yokken K'dan fazla oturum birikmişse (ör. K sonradan düşürüldü) bu oturum
+            // profile girmez; aşağıda yeni profile göre doğrulanır.
+        }
+
+        if (!Arrays.equals(profile.getFeatureNames(), names)) {
+            log.warn("Skipping verification for session {}: feature names {} do not match {} profile of participant {} ({})",
+                    sessionId, Arrays.toString(names), taskType, participantId, Arrays.toString(profile.getFeatureNames()));
+            return;
+        }
+
+        double score = ScaledManhattan.score(vector.getFeatures(), profile.getMeans(), profile.getMads());
+        SessionVerification result = SessionVerification.verified(
+                sessionId, participantId, taskType, profile.getSessionIds().length, score, threshold);
+        verificationRepository.save(result);
+        log.debug("Session {} verified: score {} threshold {} → {}", sessionId, score, threshold, result.getStatus());
+    }
+
+    @Transactional(readOnly = true)
+    public SessionVerification getVerification(UUID sessionId) {
+        return verificationRepository.findById(sessionId)
+                .orElseThrow(() -> new VerificationNotFoundException(sessionId));
+    }
+
+    private static ParticipantProfile buildProfile(UUID participantId, TaskType taskType, String[] names,
+                                                   List<BehaviorVector> vectors) {
+        ScaledManhattan.Stats stats = ScaledManhattan.fit(vectors.stream().map(BehaviorVector::getFeatures).toList());
+        UUID[] sessionIds = vectors.stream().map(BehaviorVector::getSessionId).toArray(UUID[]::new);
+        return new ParticipantProfile(participantId, taskType, names, stats.means(), stats.mads(), sessionIds);
+    }
+}
