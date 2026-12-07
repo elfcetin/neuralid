@@ -2,9 +2,15 @@ import { useRef, useState } from 'react';
 import { listTasks } from './services/taskService';
 import { abandonTask, startTask } from './services/userSessionService';
 import { participantUserId } from './services/participantId';
+import { pollVerification } from './services/verificationService';
 import { Logger } from './logging/Logger';
 import ConsentScreen from './ui/ConsentScreen';
 import TaskView from './ui/TaskView';
+import VerificationResults from './ui/VerificationResults';
+
+// Demo modu: URL'de ?demo=1 varsa açık. Sayfa yüklenirken bir kez okunur, sonra değişmez.
+// Kapalıyken doğrulama isteği atılmaz ve bitişte normal teşekkür ekranı gösterilir.
+const DEMO_MODE = new URLSearchParams(window.location.search).get('demo') === '1';
 
 function App() {
   // { code, userId } — yalnızca bellekte; null = onay ekranı.
@@ -15,6 +21,9 @@ function App() {
   const [sessionId, setSessionId] = useState(null);
   const [finished, setFinished] = useState(false);
   const [error, setError] = useState(null);
+  // Yalnızca demo modunda: gönderilen her görevin doğrulama durumu, görev sırasıyla.
+  // [{ sessionId, order, taskType, entry: { state: 'pending'|'done'|'failed', result? } }]
+  const [verifications, setVerifications] = useState([]);
   // "Değiştir" ile her yeni katılımcıda artar. Önceki katılımcıdan kalan
   // (hâlâ süren) istekler sonuçlandığında state'e yazmasın diye kontrol edilir.
   const [runId, setRunId] = useState(0);
@@ -44,6 +53,7 @@ function App() {
 
   async function handleSubmitted() {
     if (runId !== runRef.current) return; // katılımcı değişmiş, eski görevin cevabı
+    if (DEMO_MODE) trackVerification(sessionId, currentIndex + 1, tasks[currentIndex].taskType);
     const next = currentIndex + 1;
     if (next >= tasks.length) {
       setFinished(true);
@@ -58,6 +68,18 @@ function App() {
     } catch (err) {
       if (runId === runRef.current) setError(err.message);
     }
+  }
+
+  // Demo: gönderilen oturumun doğrulamasını arka planda sorgular; akışı bekletmez.
+  // Katılımcı değişirse sorgu durur ve sonuç eski katılımcının tablosuna yazılmaz.
+  function trackVerification(id, order, taskType) {
+    const run = runRef.current;
+    setVerifications((prev) => [...prev, { sessionId: id, order, taskType, entry: { state: 'pending' } }]);
+    pollVerification(id, { isCancelled: () => run !== runRef.current }).then((result) => {
+      if (run !== runRef.current) return;
+      const entry = result ? { state: 'done', result } : { state: 'failed' };
+      setVerifications((prev) => prev.map((v) => (v.sessionId === id ? { ...v, entry } : v)));
+    });
   }
 
   // Katılımcı değiştikten sonra açılan (artık kimsenin kullanmayacağı) oturumu bırak
@@ -84,6 +106,7 @@ function App() {
     setSessionId(null);
     setFinished(false);
     setError(null);
+    setVerifications([]);
   }
 
   let content;
@@ -91,6 +114,8 @@ function App() {
     content = <ConsentScreen onAccept={handleAccept} />;
   } else if (error) {
     content = <p className="status status-error" role="alert">Hata: {error}</p>;
+  } else if (finished && DEMO_MODE) {
+    content = <VerificationResults participantCode={participant.code} rows={verifications} />;
   } else if (finished) {
     content = (
       <p className="status status-success" role="status">
