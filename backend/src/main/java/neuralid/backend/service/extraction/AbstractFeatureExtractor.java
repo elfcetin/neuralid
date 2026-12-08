@@ -17,10 +17,11 @@ import java.util.Set;
  *
  * <p>Olay yorumlama kuralları (frontend Logger / TaskView / keyCategory.js ile uyumlu):
  * <ul>
- *   <li>KEYSTROKE.value = tuşun kendisi değil kategorisi (KVKK): LETTER, DIGIT, SPACE,
- *       PUNCTUATION, ENTER, MODIFIER, NAVIGATION, OTHER. Yazı sayılanlar
- *       {@link #TYPING_CATEGORIES}.</li>
- *   <li>KEY_UP.value = bırakılan tuşun kategorisi (DELETION dahil). Dwell time için;
+ *   <li>KEYSTROKE.value = ham tuş ({@code KeyboardEvent.key}; V5 öncesi veride ve CODE_ENTRY'de
+ *       kategori). Ortak özellikler {@link ExtractionContext#categorized()} ile kategoriye çevrilmiş
+ *       olayları kullanır: LETTER, DIGIT, SPACE, PUNCTUATION, ENTER, MODIFIER, NAVIGATION, OTHER.
+ *       Yazı sayılanlar {@link #TYPING_CATEGORIES}.</li>
+ *   <li>KEY_UP.value = bırakılan tuş (aynı kural; kategoride DELETION dahil). Dwell time için;
  *       ortak özelliklerde eylem sayılmaz.</li>
  *   <li>DELETION = Backspace veya Delete (value null).</li>
  *   <li>PAUSE.value = önceki eylemden bu yana geçen ms (≥ 2000). Bir PAUSE her zaman onu
@@ -72,12 +73,13 @@ public abstract class AbstractFeatureExtractor implements FeatureExtractor {
     static final long MOUSE_SEGMENT_GAP_MS = 300;
 
     // KEY_UP tarafında Backspace/Delete'in kategorisi (frontend keyCategory.js)
-    static final String DELETION_CATEGORY = "DELETION";
+    static final String DELETION_CATEGORY = KeyCategories.DELETION;
 
     // Yazı sayılan tuş kategorileri (frontend keyCategory.js)
-    static final Set<String> TYPING_CATEGORIES = Set.of("LETTER", "DIGIT", "SPACE", "PUNCTUATION");
-    static final String DIGIT_CATEGORY = "DIGIT";
-    static final String NAVIGATION_CATEGORY = "NAVIGATION";
+    static final Set<String> TYPING_CATEGORIES = Set.of(
+            KeyCategories.LETTER, KeyCategories.DIGIT, KeyCategories.SPACE, KeyCategories.PUNCTUATION);
+    static final String DIGIT_CATEGORY = KeyCategories.DIGIT;
+    static final String NAVIGATION_CATEGORY = KeyCategories.NAVIGATION;
 
     // Eylem sayılmayan olaylar: süre bilgisi (PAUSE) ve pasif sinyaller (KEY_UP, MOUSE_MOVE)
     static final Set<EventType> NON_ACTION_TYPES = Set.of(EventType.PAUSE, EventType.KEY_UP, EventType.MOUSE_MOVE);
@@ -97,7 +99,7 @@ public abstract class AbstractFeatureExtractor implements FeatureExtractor {
     protected abstract void addTaskSpecificFeatures(ExtractionContext context, FeatureVector.Builder builder);
 
     private void addCommonFeatures(ExtractionContext context, FeatureVector.Builder builder) {
-        List<NewInteractionEvent> events = context.events();
+        List<NewInteractionEvent> events = context.categorized();
         List<NewInteractionEvent> input = inputEvents(events);
 
         long characters = input.stream().filter(AbstractFeatureExtractor::isCharacterKeystroke).count();

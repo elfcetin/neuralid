@@ -30,7 +30,7 @@ from sklearn.svm import OneClassSVM
 from load import DEFAULT_CSV, META_COLUMNS, load_vectors
 
 OUT_DIR = Path(__file__).resolve().parent / "out"
-TASK_SCOPES = ("ALL", "LOGIC", "MATH", "PUZZLE")
+TASK_SCOPES = ("ALL", "LOGIC", "MATH", "PUZZLE", "TYPING", "MOUSE", "CODE_ENTRY")
 SEED = 42
 EPS = 1e-9
 

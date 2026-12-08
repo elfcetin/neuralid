@@ -24,6 +24,10 @@ public class Task {
     @Column(name = "correct_answer", nullable = false)
     private String correctAnswer;
 
+    // false: eski (V2) görev; yeni turlarda seçilmez ama eski oturumlar ona bağlı kalır
+    @Column(nullable = false)
+    private boolean active;
+
     protected Task() {
         // JPA için gerekli boş constructor
     }
@@ -33,4 +37,5 @@ public class Task {
     public int getDifficulty() { return difficulty; }
     public String getContent() { return content; }
     public String getCorrectAnswer() { return correctAnswer; }
+    public boolean isActive() { return active; }
 }

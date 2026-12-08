@@ -62,7 +62,8 @@ public class FeatureExtractionService {
                 session.getTask().getTaskType(),
                 session.getStartedAt().toInstant().toEpochMilli(),
                 session.getSubmittedAt().toInstant().toEpochMilli(),
-                events
+                events,
+                session.getTask().getContent()
         );
 
         FeatureVector vector = extractorRegistry.forTaskType(context.taskType()).extract(context);

@@ -7,6 +7,7 @@ import neuralid.backend.db.Task;
 import neuralid.backend.db.TaskRepository;
 import neuralid.backend.db.TaskSession;
 import neuralid.backend.db.TaskSessionRepository;
+import neuralid.backend.db.TaskType;
 import neuralid.backend.service.extraction.SessionSubmittedEvent;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -66,8 +67,8 @@ public class SessionService {
             throw new SessionNotActiveException(sessionId, session.getStatus());
         }
 
-        // 3. Cevabı değerlendir (boşluk ve büyük/küçük harf önemsiz)
-        boolean correct = answer.trim().equalsIgnoreCase(session.getTask().getCorrectAnswer().trim());
+        // 3. Cevabı değerlendir
+        boolean correct = isCorrect(session.getTask(), answer);
 
         // 4. Oturumu kapat; transaction sonunda JPA dirty checking ile güncellenir
         session.setFinalAnswer(answer);
@@ -78,6 +79,14 @@ public class SessionService {
         // 5. Feature extraction'ı tetikle. Dinleyici AFTER_COMMIT + @Async çalışır:
         // commit başarısız olursa hiç çalışmaz, başarılıysa bu isteği bekletmez.
         eventPublisher.publishEvent(new SessionSubmittedEvent(sessionId));
+    }
+
+    // TYPING: metinle birebir eşleşme (büyük/küçük harf ve noktalama önemli; yalnızca baş/son boşluk
+    // önemsiz). Diğer tipler: boşluk ve büyük/küçük harf önemsiz.
+    static boolean isCorrect(Task task, String answer) {
+        String expected = task.getCorrectAnswer().trim();
+        String given = answer.trim();
+        return task.getTaskType() == TaskType.TYPING ? given.equals(expected) : given.equalsIgnoreCase(expected);
     }
 
     @Transactional

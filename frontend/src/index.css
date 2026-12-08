@@ -439,3 +439,94 @@ button {
   margin: 0;
   font-weight: 600;
 }
+
+/* ---------- Klavye testi ---------- */
+.typing-text {
+  margin: 0 0 20px;
+  padding: 14px 16px;
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.5;
+  background: var(--color-accent-soft);
+  border-radius: 8px;
+  user-select: none; /* kopyala-yapıştır yerine yazılsın */
+}
+
+/* ---------- Fare testi ---------- */
+.mouse-arena {
+  position: relative;
+  width: 100%;
+  max-width: 480px;
+  margin: 0 auto;
+  aspect-ratio: 1; /* kare: yüzde koordinatlarda x ve y aynı ölçekte */
+  background: #fafbff;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  cursor: crosshair;
+  user-select: none;
+  touch-action: none;
+}
+
+.mouse-target {
+  position: absolute;
+  aspect-ratio: 1;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  background: var(--color-accent);
+  border: 3px solid #ffffff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--color-accent);
+  cursor: pointer;
+}
+
+.mouse-target:hover {
+  background: var(--color-accent-hover);
+}
+
+.slider-track {
+  position: relative;
+  height: 56px;
+  margin: 8px 0 16px;
+  background: var(--color-accent-soft);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  user-select: none;
+  touch-action: none;
+}
+
+.slider-track-done {
+  background: #dcfce7;
+  border-color: var(--color-success);
+}
+
+.slider-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  pointer-events: none;
+}
+
+.slider-thumb {
+  position: absolute;
+  top: 3px;
+  width: 48px;
+  height: 48px;
+  background: var(--color-accent);
+  border-radius: 50%;
+  cursor: grab;
+  transition: left 0.2s ease;
+  touch-action: none;
+}
+
+.slider-thumb:active {
+  cursor: grabbing;
+}
+
+.slider-track-done .slider-thumb {
+  background: var(--color-success);
+  cursor: default;
+}

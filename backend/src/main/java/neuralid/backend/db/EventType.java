@@ -6,5 +6,8 @@ public enum EventType {
     PAUSE,
     MOUSE_CLICK,
     KEY_UP,
-    MOUSE_MOVE
+    MOUSE_MOVE,
+    // V5: "kaydırarak doğrula" slider'ı (value = "x,y")
+    MOUSE_DOWN,
+    MOUSE_UP
 }

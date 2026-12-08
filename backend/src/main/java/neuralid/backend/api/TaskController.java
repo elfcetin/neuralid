@@ -16,13 +16,27 @@ public class TaskController {
         this.taskService = taskService;
     }
 
-    // Tüm görevler, çözülme sırasıyla (LOGIC → MATH → PUZZLE, sonra zorluk).
-    // TaskResponse correctAnswer içermez.
+    // Aktif görevler, tip sırası ve zorluğa göre. TaskResponse correctAnswer içermez.
     @GetMapping
     public List<TaskResponse> listTasks() {
         return taskService.listTasks().stream()
                 .map(TaskResponse::from)
                 .toList();
+    }
+
+    // Katılımcının bir turu, çözülme sırasıyla: TYPING, LOGIC, MATH, PUZZLE, MOUSE.
+    // Bilişsel görevler katılımcının henüz göndermediklerinden seçilir.
+    @GetMapping("/next")
+    public List<TaskResponse> nextRound(@RequestParam("userID") UUID userId) {
+        return taskService.nextRound(userId).stream()
+                .map(TaskResponse::from)
+                .toList();
+    }
+
+    // Onay ekranındaki katılımcı kodu girişi görevi
+    @GetMapping("/code-entry")
+    public TaskResponse codeEntryTask() {
+        return TaskResponse.from(taskService.codeEntryTask());
     }
 
     @GetMapping("/{taskId}")

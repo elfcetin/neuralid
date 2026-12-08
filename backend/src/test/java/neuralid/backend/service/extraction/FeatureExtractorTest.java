@@ -111,13 +111,13 @@ class FeatureExtractorTest {
     }
 
     @Test
-    void rawKeyValuesAreNoLongerCountedAsTyping() {
-        // Eski format (ham tuş) gelirse yazı sayılmamalı: kategoriye geçişin bekçisi
+    void rawKeyValuesAreCategorizedBeforeCounting() {
+        // V5: KEYSTROKE değeri ham tuş ("7"); KeyCategories ile DIGIT sayılır
         FeatureVector v = extract(TaskType.MATH, START, START + 1000,
                 new Events().key(START + 100, "7").del(START + 200));
 
-        assertEquals(0, v.get(AbstractFeatureExtractor.WRITING_DELETING_RATIO), EPS);
-        assertEquals(0, v.get(MathFeatureExtractor.DIGIT_CORRECTION_RATE), EPS);
+        assertEquals(1, v.get(AbstractFeatureExtractor.WRITING_DELETING_RATIO), EPS);
+        assertEquals(1, v.get(MathFeatureExtractor.DIGIT_CORRECTION_RATE), EPS);
     }
 
     // --- Motor özellikleri -------------------------------------------------

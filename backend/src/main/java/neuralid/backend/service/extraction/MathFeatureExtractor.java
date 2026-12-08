@@ -20,7 +20,7 @@ public class MathFeatureExtractor extends AbstractFeatureExtractor {
 
     @Override
     protected void addTaskSpecificFeatures(ExtractionContext context, FeatureVector.Builder builder) {
-        builder.put(DIGIT_CORRECTION_RATE, digitCorrectionRate(inputEvents(context.events())));
+        builder.put(DIGIT_CORRECTION_RATE, digitCorrectionRate(inputEvents(context.categorized())));
     }
 
     /**
