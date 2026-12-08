@@ -17,7 +17,9 @@ public final class FeatureVector {
             AbstractFeatureExtractor.NAVIGATION_COUNT,
             LogicFeatureExtractor.ANSWER_REVISION_COUNT,
             PuzzleFeatureExtractor.PUZZLE_CELL_CLICK_COUNT,
-            PuzzleFeatureExtractor.DISTINCT_PUZZLE_CELL_COUNT
+            PuzzleFeatureExtractor.DISTINCT_PUZZLE_CELL_COUNT,
+            MouseFeatureExtractor.OVERSHOOT_COUNT,
+            CodeEntryFeatureExtractor.CORRECTION_COUNT
     );
 
     private final Map<String, Double> features;

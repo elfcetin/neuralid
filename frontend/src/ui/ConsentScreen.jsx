@@ -1,9 +1,14 @@
 import { useState } from 'react';
 import { isValidParticipantCode, normalizeParticipantCode } from '../services/participantId';
+import { CodeEntryBuffer } from '../logging/CodeEntryBuffer';
 
+// onAccept(code, codeEntryEvents): codeEntryEvents = kod yazılırken tamponlanan olaylar
+// (tuş kategorileri; kodun kendisi değil). App bunları CODE_ENTRY oturumuna gönderir.
 function ConsentScreen({ onAccept }) {
   const [checked, setChecked] = useState(false);
   const [code, setCode] = useState('');
+  // Ekran ömrü boyunca tek tampon ("Değiştir" ekranı yeniden kurar, tampon da sıfırlanır)
+  const [buffer] = useState(() => new CodeEntryBuffer());
 
   const codeValid = isValidParticipantCode(code);
   // Boşken hata gösterme; kullanıcı bir şey yazıp kural dışı kalırsa göster
@@ -12,7 +17,7 @@ function ConsentScreen({ onAccept }) {
   function handleSubmit(e) {
     e.preventDefault();
     if (!checked || !codeValid) return;
-    onAccept(normalizeParticipantCode(code));
+    onAccept(normalizeParticipantCode(code), buffer.snapshot());
   }
 
   return (
@@ -24,7 +29,7 @@ function ConsentScreen({ onAccept }) {
       </p>
       <ul className="consent-list">
         <li>Adınız, e-postanız veya IP adresiniz kaydedilmez; size verilen katılımcı kodu kimliğinizin yerine geçer.</li>
-        <li>Sadece görev alanındaki tuş, silme, tıklama ve süre bilgileri toplanır.</li>
+        <li>Yazdığınız cevaplar, tuşlar ve fare hareketleri kaydedilir; katılımcı kodunuzun kendisi kaydedilmez.</li>
         <li>Veriler yalnızca akademik amaçla kullanılır.</li>
         <li>İstediğiniz zaman çalışmadan ayrılabilirsiniz.</li>
       </ul>
@@ -37,6 +42,8 @@ function ConsentScreen({ onAccept }) {
           type="text"
           value={code}
           onChange={(e) => setCode(e.target.value)}
+          onKeyDown={(e) => buffer.keyDown(e.key, e.repeat)}
+          onKeyUp={(e) => buffer.keyUp(e.key)}
           placeholder="ör. P07"
           maxLength={40}
           autoComplete="off"

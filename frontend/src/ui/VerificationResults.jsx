@@ -4,6 +4,7 @@ import {
   statusLabel,
   statusTone,
 } from '../services/verificationResult';
+import { taskTypeLabel } from '../services/taskTypes';
 
 // Demo modu bitiş ekranı. rows: [{ sessionId, order, taskType, entry }], görev sırasıyla.
 function VerificationResults({ participantCode, rows }) {
@@ -21,7 +22,7 @@ function VerificationResults({ participantCode, rows }) {
         <tbody>
           {rows.map(({ sessionId, order, taskType, entry }) => (
             <tr key={sessionId}>
-              <td>{order}. {taskType}</td>
+              <td>{order}. {taskTypeLabel(taskType)}</td>
               <td>
                 <span className={`verification-status verification-status-${statusTone(entry)}`}>
                   {statusLabel(entry)}

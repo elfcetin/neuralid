@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react';
-import { listTasks } from './services/taskService';
-import { abandonTask, startTask } from './services/userSessionService';
+import { getCodeEntryTask, getNextTasks } from './services/taskService';
+import { abandonTask, startTask, submitAnswer } from './services/userSessionService';
+import { post } from './services/apiClient';
+import { sendCodeEntryEvents } from './logging/CodeEntryBuffer';
 import { participantUserId } from './services/participantId';
 import { pollVerification } from './services/verificationService';
 import { Logger } from './logging/Logger';
@@ -12,6 +14,9 @@ import VerificationResults from './ui/VerificationResults';
 // Kapalıyken doğrulama isteği atılmaz ve bitişte normal teşekkür ekranı gösterilir.
 const DEMO_MODE = new URLSearchParams(window.location.search).get('demo') === '1';
 
+// CODE_ENTRY oturumunun cevabı: kodun kendisi gönderilmez
+const CODE_ENTRY_ANSWER = 'DONE';
+
 function App() {
   // { code, userId } — yalnızca bellekte; null = onay ekranı.
   // userId = UUID v5(kod): aynı kod her cihazda aynı kimliği verir.
@@ -21,7 +26,7 @@ function App() {
   const [sessionId, setSessionId] = useState(null);
   const [finished, setFinished] = useState(false);
   const [error, setError] = useState(null);
-  // Yalnızca demo modunda: gönderilen her görevin doğrulama durumu, görev sırasıyla.
+  // Yalnızca demo modunda: gönderilen her görevin doğrulama durumu, sırasıyla (1 = kod girişi).
   // [{ sessionId, order, taskType, entry: { state: 'pending'|'done'|'failed', result? } }]
   const [verifications, setVerifications] = useState([]);
   // "Değiştir" ile her yeni katılımcıda artar. Önceki katılımcıdan kalan
@@ -31,17 +36,21 @@ function App() {
 
   // Session'lar effect'te değil, olay fonksiyonlarında açılıyor:
   // StrictMode effect'leri iki kez çalıştırır, bu da çift oturum açardı.
-  async function handleAccept(code) {
+  // Akış: kod girişi (CODE_ENTRY) oturumu → tasks/next'in verdiği tur (TYPING, LOGIC, MATH, PUZZLE, MOUSE)
+  async function handleAccept(code, codeEntryEvents) {
     const run = runRef.current;
     const userId = participantUserId(code);
     setParticipant({ code, userId });
     try {
-      const list = await listTasks();
+      const [codeTask, list] = await Promise.all([getCodeEntryTask(), getNextTasks(userId)]);
       if (run !== runRef.current) return;
       if (!list?.length) {
         setError('Gösterilecek görev bulunamadı.');
         return;
       }
+      // İlk görevden önce bitmeli: ikisi aynı anda açılırsa katılımcı kaydı iki kez oluşturulmaya çalışılır
+      await recordCodeEntry(codeTask, userId, codeEntryEvents, run);
+      if (run !== runRef.current) return;
       setTasks(list);
       const id = await startTask(list[0].taskId, userId);
       if (run !== runRef.current) return discardSession(id);
@@ -53,7 +62,7 @@ function App() {
 
   async function handleSubmitted() {
     if (runId !== runRef.current) return; // katılımcı değişmiş, eski görevin cevabı
-    if (DEMO_MODE) trackVerification(sessionId, currentIndex + 1, tasks[currentIndex].taskType);
+    if (DEMO_MODE) trackVerification(sessionId, currentIndex + 2, tasks[currentIndex].taskType);
     const next = currentIndex + 1;
     if (next >= tasks.length) {
       setFinished(true);
@@ -67,6 +76,22 @@ function App() {
       setSessionId(id);
     } catch (err) {
       if (runId === runRef.current) setError(err.message);
+    }
+  }
+
+  // Kod girişi tamponunu CODE_ENTRY oturumuna gönderip oturumu hemen kapatır.
+  // Başarısız olursa yalnızca uyarı loglanır; görevler yine başlar.
+  async function recordCodeEntry(codeTask, userId, events, run) {
+    let id = null;
+    try {
+      id = await startTask(codeTask.taskId, userId);
+      if (run !== runRef.current) return discardSession(id);
+      await sendCodeEntryEvents(id, events ?? [], post);
+      await submitAnswer(id, CODE_ENTRY_ANSWER);
+      if (DEMO_MODE && run === runRef.current) trackVerification(id, 1, codeTask.taskType);
+    } catch (err) {
+      console.warn('[App] kod girişi kaydedilemedi', err);
+      if (id) discardSession(id); // gönderilmediyse bırak; gönderildiyse backend 409 döner, sorun değil
     }
   }
 

@@ -4,6 +4,8 @@ import neuralid.backend.service.extraction.AbstractFeatureExtractor;
 import neuralid.backend.service.extraction.FeatureVector;
 import neuralid.backend.service.extraction.LogicFeatureExtractor;
 import neuralid.backend.service.extraction.PuzzleFeatureExtractor;
+import neuralid.backend.service.extraction.MouseFeatureExtractor;
+import neuralid.backend.service.extraction.CodeEntryFeatureExtractor;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -118,7 +120,9 @@ class ScaledManhattanTest {
                 AbstractFeatureExtractor.NAVIGATION_COUNT,
                 LogicFeatureExtractor.ANSWER_REVISION_COUNT,
                 PuzzleFeatureExtractor.PUZZLE_CELL_CLICK_COUNT,
-                PuzzleFeatureExtractor.DISTINCT_PUZZLE_CELL_COUNT), FeatureVector.COUNT_FEATURES);
+                PuzzleFeatureExtractor.DISTINCT_PUZZLE_CELL_COUNT,
+                MouseFeatureExtractor.OVERSHOOT_COUNT,
+                CodeEntryFeatureExtractor.CORRECTION_COUNT), FeatureVector.COUNT_FEATURES);
     }
 
     @Test

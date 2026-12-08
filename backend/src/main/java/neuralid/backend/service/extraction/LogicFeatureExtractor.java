@@ -18,7 +18,7 @@ public class LogicFeatureExtractor extends AbstractFeatureExtractor {
 
     @Override
     protected void addTaskSpecificFeatures(ExtractionContext context, FeatureVector.Builder builder) {
-        builder.put(ANSWER_REVISION_COUNT, answerRevisionCount(inputEvents(context.events())));
+        builder.put(ANSWER_REVISION_COUNT, answerRevisionCount(inputEvents(context.categorized())));
     }
 
     // Cevabı değiştirme sayısı: silmeden sonra yeniden yazmaya geçiş (DELETION → karakter).
