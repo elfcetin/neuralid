@@ -22,6 +22,17 @@ public final class FeatureVector {
             CodeEntryFeatureExtractor.CORRECTION_COUNT
     );
 
+    /**
+     * Değeri milisaniye cinsinden süre olan özellikler: adı "Ms" ile bitenler ve TYPING'in tuş
+     * başına (dwell_*) ve çift başına (flight_*) süreleri. Doğrulamada bunlara ms tabanı uygulanır:
+     * bkz. {@code ScaledManhattan}. Yeni bir süre özelliğine bu kurala uyan bir ad verilmeli.
+     */
+    public static boolean isMillisecondFeature(String name) {
+        return name.endsWith("Ms")
+                || name.startsWith(TypingFeatureExtractor.DWELL_PREFIX)
+                || name.startsWith(TypingFeatureExtractor.FLIGHT_PREFIX);
+    }
+
     private final Map<String, Double> features;
 
     private FeatureVector(Map<String, Double> features) {

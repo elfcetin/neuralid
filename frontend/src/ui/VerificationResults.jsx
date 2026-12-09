@@ -1,4 +1,5 @@
 import {
+  averageScoreLabel,
   overallVerdict,
   scoreLabel,
   statusLabel,
@@ -33,6 +34,9 @@ function VerificationResults({ participantCode, rows }) {
           ))}
         </tbody>
       </table>
+      <p className="verification-average" aria-live="polite">
+        {averageScoreLabel(rows.map((r) => r.entry))}
+      </p>
       <p className="verification-verdict" role="status" aria-live="polite">
         {overallVerdict(rows.map((r) => r.entry))}
       </p>

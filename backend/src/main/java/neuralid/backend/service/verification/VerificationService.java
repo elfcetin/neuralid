@@ -11,6 +11,7 @@ import neuralid.backend.db.SessionVerificationRepository;
 import neuralid.backend.db.TaskSession;
 import neuralid.backend.db.TaskSessionRepository;
 import neuralid.backend.db.TaskType;
+import neuralid.backend.service.TaskService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -32,7 +33,7 @@ public class VerificationService {
     private final BehaviorVectorRepository behaviorVectorRepository;
     private final ParticipantProfileRepository profileRepository;
     private final SessionVerificationRepository verificationRepository;
-    private final int enrollSessions;
+    private final int enrollRounds;
     private final double threshold;
 
     public VerificationService(TaskSessionRepository taskSessionRepository,
@@ -40,28 +41,36 @@ public class VerificationService {
                                BehaviorVectorRepository behaviorVectorRepository,
                                ParticipantProfileRepository profileRepository,
                                SessionVerificationRepository verificationRepository,
-                               @Value("${neuralid.verification.enroll-sessions:3}") int enrollSessions,
+                               @Value("${neuralid.verification.enroll-rounds:3}") int enrollRounds,
                                @Value("${neuralid.verification.threshold:3.0}") double threshold) {
-        if (enrollSessions < 1) {
-            throw new IllegalArgumentException("neuralid.verification.enroll-sessions must be at least 1");
+        if (enrollRounds < 1) {
+            throw new IllegalArgumentException("neuralid.verification.enroll-rounds must be at least 1");
         }
         this.taskSessionRepository = taskSessionRepository;
         this.participantRepository = participantRepository;
         this.behaviorVectorRepository = behaviorVectorRepository;
         this.profileRepository = profileRepository;
         this.verificationRepository = verificationRepository;
-        this.enrollSessions = enrollSessions;
+        this.enrollRounds = enrollRounds;
         this.threshold = threshold;
     }
 
-    public int getEnrollSessions() {
-        return enrollSessions;
+    public int getEnrollRounds() {
+        return enrollRounds;
+    }
+
+    /**
+     * Profil için bu tipte gereken oturum sayısı (K): profil ilk {@code enrollRounds} turdan oluşur,
+     * turda bu tipten kaç görev varsa o kadarla çarpılır (TYPING/MOUSE/CODE_ENTRY 1, bilişsel tipler 2).
+     */
+    public int getEnrollSessions(TaskType taskType) {
+        return enrollRounds * TaskService.tasksPerRound(taskType);
     }
 
     /**
      * PROCESSED oturumu katılımcının o görev tipindeki profiline göre değerlendirir ve
      * session_verification'a yazar. Profil yoksa oturum kayıt (ENROLLING) sayılır; K'ya ulaşınca
-     * ilk K oturumdan profil oluşturulur. Oturum zaten değerlendirildiyse hiçbir şey yapmaz.
+     * ilk K oturumdan profil oluşturulur. K tipe göre değişir: {@link #getEnrollSessions(TaskType)}. Oturum zaten değerlendirildiyse hiçbir şey yapmaz.
      */
     @Transactional
     public void verify(UUID sessionId) {
@@ -86,6 +95,7 @@ public class VerificationService {
             return;
         }
         BehaviorVector vector = vectorOpt.get();
+        int enrollSessions = getEnrollSessions(taskType);
         String[] names = vector.getFeatureNames();
 
         ParticipantProfile profile = profileRepository
@@ -126,7 +136,7 @@ public class VerificationService {
             return;
         }
 
-        double score = ScaledManhattan.score(names, vector.getFeatures(), profile.getMeans(), profile.getMads());
+        double score = ScaledManhattan.score(taskType, names, vector.getFeatures(), profile.getMeans(), profile.getMads());
         SessionVerification result = SessionVerification.verified(
                 sessionId, participantId, taskType, profile.getSessionIds().length, score, threshold);
         verificationRepository.save(result);

@@ -19,9 +19,9 @@ public interface TaskSessionRepository extends JpaRepository<TaskSession, UUID> 
     @Query("select s from TaskSession s join fetch s.task where s.sessionId = :sessionId")
     Optional<TaskSession> findByIdForUpdate(@Param("sessionId") UUID sessionId);
 
-    // Katılımcının verilen durumlardaki oturumlarından, görev başına son gönderim anı
+    // Katılımcının verilen durumlardaki oturumlarından, görev başına son gönderim anı ve gönderim sayısı
     @Query("""
-            select new neuralid.backend.db.TaskLastSeen(s.task.taskId, max(s.submittedAt))
+            select new neuralid.backend.db.TaskLastSeen(s.task.taskId, max(s.submittedAt), count(s))
             from TaskSession s
             where s.participant.participantId = :participantId
               and s.status in :statuses

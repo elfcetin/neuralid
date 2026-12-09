@@ -39,6 +39,7 @@ class TaskServiceTest {
     private final Task math1 = task("51", TaskType.MATH, 2);
     private final Task math2 = task("52", TaskType.MATH, 2);
     private final Task puzzle1 = task("61", TaskType.PUZZLE, 1);
+    private final Task puzzle2 = task("62", TaskType.PUZZLE, 2);
 
     @BeforeEach
     void setUp() {
@@ -46,7 +47,18 @@ class TaskServiceTest {
         sessions = mock(TaskSessionRepository.class);
         service = new TaskService(tasks, sessions);
         when(tasks.findByActiveTrue()).thenReturn(List.of(
-                mouse, logicHard, puzzle1, math2, code, logicEasyB, typing, math1, logicEasyA));
+                mouse, logicHard, puzzle2, puzzle1, math2, code, logicEasyB, typing, math1, logicEasyA));
+    }
+
+    @Test
+    void roundHasTwoTasksPerCognitiveType() {
+        assertEquals(1, TaskService.tasksPerRound(TaskType.TYPING));
+        assertEquals(2, TaskService.tasksPerRound(TaskType.LOGIC));
+        assertEquals(2, TaskService.tasksPerRound(TaskType.MATH));
+        assertEquals(2, TaskService.tasksPerRound(TaskType.PUZZLE));
+        assertEquals(1, TaskService.tasksPerRound(TaskType.MOUSE));
+        assertEquals(1, TaskService.tasksPerRound(TaskType.CODE_ENTRY));
+        assertEquals(8, TaskService.ROUND_ORDER.size());
     }
 
     @Test
@@ -55,31 +67,60 @@ class TaskServiceTest {
 
         List<Task> round = service.nextRound(USER);
 
-        assertEquals(List.of(typing, logicEasyA, math1, puzzle1, mouse), round);
+        assertEquals(List.of(typing, logicEasyA, logicEasyB, math1, math2, puzzle1, puzzle2, mouse), round);
     }
 
     @Test
-    void picksFirstUnseenTaskOfEachType() {
-        List<TaskLastSeen> lastSeen = List.of(seen(logicEasyA, 1), seen(math1, 1), seen(typing, 1), seen(mouse, 1));
+    void picksUnseenTasksFirst() {
+        List<TaskLastSeen> lastSeen = List.of(seen(logicEasyA, 1), seen(typing, 1), seen(mouse, 1));
         when(sessions.findLastSeenByParticipant(eq(USER), any())).thenReturn(lastSeen);
 
         List<Task> round = service.nextRound(USER);
 
-        assertEquals(List.of(typing, logicEasyB, math2, puzzle1, mouse), round);
+        // LOGIC: görülmemiş iki görev (zorluk sırasıyla); TYPING/MOUSE tek görevli, görülmüş olsa da gelir
+        assertEquals(List.of(typing, logicEasyB, logicHard, math1, math2, puzzle1, puzzle2, mouse), round);
     }
 
     @Test
-    void whenAllSeenPicksLeastRecentlySeen() {
+    void whenOnlyOneUnseenLeftFillsWithLeastSeen() {
         List<TaskLastSeen> lastSeen = List.of(
-                seen(logicEasyA, 5), seen(logicEasyB, 2), seen(logicHard, 9),
-                seen(math1, 3), seen(math2, 1), seen(puzzle1, 4));
+                seen(logicEasyA, 1, 3), seen(logicEasyB, 2, 1),   // logicHard görülmemiş
+                seen(math1, 5, 1));                               // math2 görülmemiş
         when(sessions.findLastSeenByParticipant(eq(USER), any())).thenReturn(lastSeen);
 
         List<Task> round = service.nextRound(USER);
 
-        assertEquals(logicEasyB, round.get(1));
-        assertEquals(math2, round.get(2));
-        assertEquals(puzzle1, round.get(3));
+        assertEquals(List.of(logicHard, logicEasyB), round.subList(1, 3));
+        assertEquals(List.of(math2, math1), round.subList(3, 5));
+        assertEquals(8, round.size());
+    }
+
+    @Test
+    void whenAllSeenPicksLeastSeenThenLeastRecentlySeen() {
+        List<TaskLastSeen> lastSeen = List.of(
+                // LOGIC: en az görülenler B ve hard (1'er kez); A 3 kez ama en eski
+                seen(logicEasyA, 1, 3), seen(logicEasyB, 9, 1), seen(logicHard, 4, 1),
+                // MATH: eşit sayıda görülmüş → son gönderimi en eski olan önce
+                seen(math1, 7, 2), seen(math2, 3, 2),
+                // PUZZLE: sayı farkı tarihten önce gelir
+                seen(puzzle1, 1, 4), seen(puzzle2, 8, 2));
+        when(sessions.findLastSeenByParticipant(eq(USER), any())).thenReturn(lastSeen);
+
+        List<Task> round = service.nextRound(USER);
+
+        assertEquals(List.of(typing, logicHard, logicEasyB, math2, math1, puzzle2, puzzle1, mouse), round);
+    }
+
+    @Test
+    void poolSmallerThanSlotsGivesWhatExistsWithoutDuplicates() {
+        when(tasks.findByActiveTrue()).thenReturn(List.of(typing, logicEasyA, math1, math2, puzzle1, mouse));
+        List<TaskLastSeen> lastSeen = List.of(seen(logicEasyA, 1, 5));
+        when(sessions.findLastSeenByParticipant(eq(USER), any())).thenReturn(lastSeen);
+
+        List<Task> round = service.nextRound(USER);
+
+        assertEquals(List.of(typing, logicEasyA, math1, math2, puzzle1, mouse), round);
+        assertEquals(round.size(), round.stream().distinct().count());
     }
 
     @Test
@@ -109,7 +150,11 @@ class TaskServiceTest {
     }
 
     private static TaskLastSeen seen(Task task, int hoursAfterT0) {
-        return new TaskLastSeen(task.getTaskId(), T0.plusHours(hoursAfterT0));
+        return seen(task, hoursAfterT0, 1);
+    }
+
+    private static TaskLastSeen seen(Task task, int hoursAfterT0, long count) {
+        return new TaskLastSeen(task.getTaskId(), T0.plusHours(hoursAfterT0), count);
     }
 
     private static Task task(String idSuffix, TaskType type, int difficulty) {

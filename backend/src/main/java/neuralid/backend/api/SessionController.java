@@ -67,7 +67,7 @@ public class SessionController {
         return new VerificationResponse(
                 v.getStatus(),
                 v.getEnrolledCount(),
-                verificationService.getEnrollSessions(),
+                verificationService.getEnrollSessions(v.getTaskType()),
                 v.getScore(),
                 v.getThreshold()
         );
