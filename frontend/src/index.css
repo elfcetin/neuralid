@@ -435,6 +435,12 @@ button {
   color: var(--color-text-muted);
 }
 
+.verification-average {
+  margin: 0 0 8px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+}
+
 .verification-verdict {
   margin: 0;
   font-weight: 600;

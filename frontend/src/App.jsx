@@ -5,6 +5,7 @@ import { post } from './services/apiClient';
 import { sendCodeEntryEvents } from './logging/CodeEntryBuffer';
 import { participantUserId } from './services/participantId';
 import { pollVerification } from './services/verificationService';
+import { applyVerification } from './services/verificationResult';
 import { Logger } from './logging/Logger';
 import ConsentScreen from './ui/ConsentScreen';
 import TaskView from './ui/TaskView';
@@ -36,7 +37,8 @@ function App() {
 
   // Session'lar effect'te değil, olay fonksiyonlarında açılıyor:
   // StrictMode effect'leri iki kez çalıştırır, bu da çift oturum açardı.
-  // Akış: kod girişi (CODE_ENTRY) oturumu → tasks/next'in verdiği tur (TYPING, LOGIC, MATH, PUZZLE, MOUSE)
+  // Akış: kod girişi (CODE_ENTRY) oturumu → tasks/next'in verdiği tur
+  // (TYPING, LOGIC ×2, MATH ×2, PUZZLE ×2, MOUSE). "Görev X / Y" sayacı bu listenin uzunluğundan gelir.
   async function handleAccept(code, codeEntryEvents) {
     const run = runRef.current;
     const userId = participantUserId(code);
@@ -103,7 +105,7 @@ function App() {
     pollVerification(id, { isCancelled: () => run !== runRef.current }).then((result) => {
       if (run !== runRef.current) return;
       const entry = result ? { state: 'done', result } : { state: 'failed' };
-      setVerifications((prev) => prev.map((v) => (v.sessionId === id ? { ...v, entry } : v)));
+      setVerifications((prev) => applyVerification(prev, id, entry));
     });
   }
 

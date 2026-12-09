@@ -24,8 +24,8 @@ public class TaskController {
                 .toList();
     }
 
-    // Katılımcının bir turu, çözülme sırasıyla: TYPING, LOGIC, MATH, PUZZLE, MOUSE.
-    // Bilişsel görevler katılımcının henüz göndermediklerinden seçilir.
+    // Katılımcının bir turu, çözülme sırasıyla: TYPING, LOGIC ×2, MATH ×2, PUZZLE ×2, MOUSE.
+    // Bilişsel görevler önce katılımcının henüz göndermediklerinden, kalmazsa en az gördüklerinden seçilir.
     @GetMapping("/next")
     public List<TaskResponse> nextRound(@RequestParam("userID") UUID userId) {
         return taskService.nextRound(userId).stream()

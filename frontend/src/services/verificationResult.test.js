@@ -2,6 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  applyVerification,
+  averageScore,
+  averageScoreLabel,
   overallVerdict,
   scoreLabel,
   statusLabel,
@@ -82,4 +85,32 @@ test('sorgu: sonuç gelene kadar dener, 10 denemede durur', async () => {
   });
   assert.equal(none, null);
   assert.equal(calls, 10);
+});
+
+test('aynı tipteki iki görev ayrı satırda kendi skorunu gösterir', () => {
+  let rows = [
+    { sessionId: 'a', order: 3, taskType: 'LOGIC', entry: pending },
+    { sessionId: 'b', order: 4, taskType: 'LOGIC', entry: pending },
+    { sessionId: 'c', order: 5, taskType: 'MATH', entry: pending },
+  ];
+  // Sonuçlar ters sırada gelir
+  rows = applyVerification(rows, 'b', accepted(2.5));
+  rows = applyVerification(rows, 'a', accepted(1.25));
+
+  assert.equal(scoreLabel(rows[0].entry), '1,25 / eşik 3,00');
+  assert.equal(scoreLabel(rows[1].entry), '2,50 / eşik 3,00');
+  assert.equal(statusLabel(rows[2].entry), 'Bekleniyor…');
+  assert.equal(rows.length, 3);
+});
+
+test('turun ortalama skoru: yalnızca skoru olan görevler', () => {
+  const entries = [accepted(1), rejected(4), accepted(1.6), enrolling(), pending, failed];
+  assert.ok(Math.abs(averageScore(entries) - 2.2) < 1e-9);
+  assert.equal(averageScoreLabel(entries), 'Turun ortalama skoru: 2,20 (3 görev)');
+});
+
+test('turun ortalama skoru: skor yoksa "—"', () => {
+  assert.equal(averageScore([enrolling(), pending]), null);
+  assert.equal(averageScoreLabel([enrolling(), failed]), 'Turun ortalama skoru: —');
+  assert.equal(averageScoreLabel([]), 'Turun ortalama skoru: —');
 });

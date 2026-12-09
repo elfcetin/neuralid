@@ -66,3 +66,35 @@ export function overallVerdict(entries) {
   if (enrolling > 0) return 'Profil oluşturuluyor: bir tur daha gerekli';
   return 'Sonuçlar işlenemedi';
 }
+
+// Sonucu yalnızca kendi oturumunun satırına yazar. Satırlar oturum kimliğiyle eşlenir, görev
+// tipiyle değil: turda aynı tipten iki görev var ve her biri kendi skorunu göstermeli.
+export function applyVerification(rows, sessionId, entry) {
+  return rows.map((row) => (row.sessionId === sessionId ? { ...row, entry } : row));
+}
+
+// Skoru olan (Doğrulandı / Şüpheli) görevlerin skorları. Kayıt aşamasındaki, bekleyen ve
+// işlenemeyen görevlerin skoru yoktur.
+function decidedScores(entries) {
+  return (entries ?? [])
+    .filter((e) => e?.state === 'done')
+    .map((e) => e.result)
+    .filter((r) => r.status !== VerificationStatus.ENROLLING && typeof r.score === 'number')
+    .map((r) => r.score);
+}
+
+// Turun ortalama skoru: skoru olan görevlerin aritmetik ortalaması; hiç skor yoksa null.
+export function averageScore(entries) {
+  return mean(decidedScores(entries));
+}
+
+function mean(values) {
+  return values.length === 0 ? null : values.reduce((sum, v) => sum + v, 0) / values.length;
+}
+
+// Tablonun altındaki ortalama satırı: "Turun ortalama skoru: 1,42 (5 görev)"; skor yoksa "—"
+export function averageScoreLabel(entries) {
+  const scores = decidedScores(entries);
+  if (scores.length === 0) return 'Turun ortalama skoru: —';
+  return `Turun ortalama skoru: ${formatScore(mean(scores))} (${scores.length} görev)`;
+}

@@ -47,13 +47,13 @@ class SessionVerificationEndpointTest {
         UUID id = UUID.randomUUID();
         when(verificationService.getVerification(id))
                 .thenReturn(SessionVerification.enrolling(id, UUID.randomUUID(), TaskType.LOGIC, 2));
-        when(verificationService.getEnrollSessions()).thenReturn(3);
+        when(verificationService.getEnrollSessions(TaskType.LOGIC)).thenReturn(6);
 
         mockMvc.perform(get("/api/v1/sessions/{id}/verification", id))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ENROLLING"))
                 .andExpect(jsonPath("$.enrolledCount").value(2))
-                .andExpect(jsonPath("$.requiredSessions").value(3))
+                .andExpect(jsonPath("$.requiredSessions").value(6))
                 .andExpect(jsonPath("$.score").isEmpty())
                 .andExpect(jsonPath("$.threshold").isEmpty());
     }
@@ -63,12 +63,13 @@ class SessionVerificationEndpointTest {
         UUID id = UUID.randomUUID();
         when(verificationService.getVerification(id))
                 .thenReturn(SessionVerification.verified(id, UUID.randomUUID(), TaskType.MATH, 3, 1.25, 3.0));
-        when(verificationService.getEnrollSessions()).thenReturn(3);
+        when(verificationService.getEnrollSessions(TaskType.MATH)).thenReturn(6);
 
         mockMvc.perform(get("/api/v1/sessions/{id}/verification", id))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ACCEPTED"))
                 .andExpect(jsonPath("$.enrolledCount").value(3))
+                .andExpect(jsonPath("$.requiredSessions").value(6))
                 .andExpect(jsonPath("$.score").value(1.25))
                 .andExpect(jsonPath("$.threshold").value(3.0));
     }

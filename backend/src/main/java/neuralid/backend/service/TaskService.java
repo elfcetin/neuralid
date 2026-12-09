@@ -14,11 +14,12 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
@@ -34,9 +35,14 @@ public class TaskService {
             .thenComparingInt(Task::getDifficulty)
             .thenComparing(Task::getTaskId);
 
-    // Bir turdaki görev tipleri, çözülme sırasıyla. CODE_ENTRY ayrı: onay ekranında frontend başlatır.
+    // Bir turdaki görevlerin tipleri, çözülme sırasıyla: bilişsel tiplerden ikişer görev.
+    // CODE_ENTRY ayrı: onay ekranında frontend başlatır (turda bir kez).
     public static final List<TaskType> ROUND_ORDER = List.of(
-            TaskType.TYPING, TaskType.LOGIC, TaskType.MATH, TaskType.PUZZLE, TaskType.MOUSE);
+            TaskType.TYPING,
+            TaskType.LOGIC, TaskType.LOGIC,
+            TaskType.MATH, TaskType.MATH,
+            TaskType.PUZZLE, TaskType.PUZZLE,
+            TaskType.MOUSE);
 
     // Bu durumlardaki oturumların görevi "görülmüş" sayılır
     static final Set<SessionStatus> SEEN_STATUSES = Set.of(SessionStatus.SUBMITTED, SessionStatus.PROCESSED);
@@ -64,20 +70,36 @@ public class TaskService {
     }
 
     /**
-     * Katılımcının bir turu: {@link #ROUND_ORDER} sırasıyla her tipten bir aktif görev.
-     * Her tipte, katılımcının SUBMITTED/PROCESSED oturumu olmayan görevlerden ilki (zorluk, id sırasıyla);
-     * hepsi görülmüşse son gönderimi en eski olan. Aktif görevi olmayan tip atlanır.
+     * Bir turda bu tipten kaç görev çözüldüğü: {@link #ROUND_ORDER}'daki tekrar sayısı;
+     * CODE_ENTRY turda bir kez (onay ekranında).
+     */
+    public static int tasksPerRound(TaskType type) {
+        if (type == TaskType.CODE_ENTRY) {
+            return 1;
+        }
+        return (int) ROUND_ORDER.stream().filter(t -> t == type).count();
+    }
+
+    /**
+     * Katılımcının bir turu: {@link #ROUND_ORDER} sırasıyla, her tipten {@link #tasksPerRound} kadar
+     * farklı aktif görev. Önce katılımcının SUBMITTED/PROCESSED oturumu olmayan görevler (zorluk, id
+     * sırasıyla); yetmezse en az görülmüş olanlar (eşitlikte son gönderimi en eski olan).
+     * Aktif görevi olmayan tip atlanır; havuz turdaki sayıdan küçükse olan kadarı verilir.
      */
     @Transactional(readOnly = true)
     public List<Task> nextRound(UUID userId) {
-        Map<UUID, OffsetDateTime> lastSeen = lastSeen(userId);
+        Map<UUID, TaskLastSeen> seen = seen(userId);
         Map<TaskType, List<Task>> byType = taskRepository.findByActiveTrue().stream()
                 .collect(Collectors.groupingBy(Task::getTaskType));
 
         List<Task> round = new ArrayList<>();
-        for (TaskType type : ROUND_ORDER) {
-            Optional<Task> task = pick(byType.getOrDefault(type, List.of()), lastSeen);
-            task.ifPresentOrElse(round::add, () -> log.warn("No active task of type {}, skipping in round", type));
+        for (TaskType type : new LinkedHashSet<>(ROUND_ORDER)) {
+            int wanted = tasksPerRound(type);
+            List<Task> picked = pick(byType.getOrDefault(type, List.of()), seen, wanted);
+            if (picked.size() < wanted) {
+                log.warn("Only {} active task(s) of type {} for {} slot(s) in round", picked.size(), type, wanted);
+            }
+            round.addAll(picked);
         }
         return round;
     }
@@ -91,22 +113,30 @@ public class TaskService {
                 .orElseThrow(() -> new TaskNotFoundException(TaskType.CODE_ENTRY));
     }
 
-    private Map<UUID, OffsetDateTime> lastSeen(UUID userId) {
+    private Map<UUID, TaskLastSeen> seen(UUID userId) {
         if (userId == null) {
             return Map.of();
         }
         return taskSessionRepository.findLastSeenByParticipant(userId, SEEN_STATUSES).stream()
                 .filter(s -> s.lastSubmittedAt() != null)
-                .collect(Collectors.toMap(TaskLastSeen::taskId, TaskLastSeen::lastSubmittedAt));
+                .collect(Collectors.toMap(TaskLastSeen::taskId, Function.identity()));
     }
 
-    static Optional<Task> pick(List<Task> candidates, Map<UUID, OffsetDateTime> lastSeen) {
-        List<Task> ordered = candidates.stream().sorted(TASK_ORDER).toList();
-        Optional<Task> unseen = ordered.stream().filter(t -> !lastSeen.containsKey(t.getTaskId())).findFirst();
-        if (unseen.isPresent()) {
-            return unseen;
-        }
-        // Hepsi görülmüş: en uzun süredir görülmeyen (eşitlikte görev sırası; min ilk eşiti döner)
-        return ordered.stream().min(Comparator.comparing(t -> lastSeen.get(t.getTaskId())));
+    // En az görülen önce (görülmemiş = 0); eşitlikte son gönderimi en eski olan, sonra görev sırası.
+    static List<Task> pick(List<Task> candidates, Map<UUID, TaskLastSeen> seen, int count) {
+        Comparator<Task> leastSeenFirst = Comparator
+                .comparingLong((Task t) -> seenCount(seen.get(t.getTaskId())))
+                .thenComparing(t -> lastSubmittedAt(seen.get(t.getTaskId())),
+                        Comparator.nullsFirst(Comparator.naturalOrder()))
+                .thenComparing(TASK_ORDER);
+        return candidates.stream().sorted(leastSeenFirst).limit(count).toList();
+    }
+
+    private static long seenCount(TaskLastSeen s) {
+        return s == null || s.seenCount() == null ? 0 : s.seenCount();
+    }
+
+    private static OffsetDateTime lastSubmittedAt(TaskLastSeen s) {
+        return s == null ? null : s.lastSubmittedAt();
     }
 }

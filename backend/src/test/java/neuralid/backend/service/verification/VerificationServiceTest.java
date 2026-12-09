@@ -30,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -39,12 +40,15 @@ import static org.mockito.Mockito.when;
 class VerificationServiceTest {
 
     private static final double EPS = 1e-9;
+    private static final int ROUNDS = 3;
+    // TYPING turda bir kez → K = 3 oturum
     private static final int K = 3;
     private static final double THRESHOLD = 3.0;
     private static final String[] NAMES = {"a", "b"};
-    private static final TaskType TYPE = TaskType.MATH;
 
     private final UUID participantId = UUID.randomUUID();
+    // Oluşturulan oturumların görev tipi; bilişsel tip testleri değiştirir
+    private TaskType type = TaskType.TYPING;
 
     private TaskSessionRepository sessions;
     private BehaviorVectorRepository vectors;
@@ -65,9 +69,9 @@ class VerificationServiceTest {
         verifications = mock(SessionVerificationRepository.class);
         ParticipantRepository participants = mock(ParticipantRepository.class);
 
-        service = new VerificationService(sessions, participants, vectors, profiles, verifications, K, THRESHOLD);
+        service = new VerificationService(sessions, participants, vectors, profiles, verifications, ROUNDS, THRESHOLD);
 
-        when(vectors.findForParticipant(participantId, TYPE, SessionStatus.PROCESSED)).thenReturn(processed);
+        when(vectors.findForParticipant(eq(participantId), any(), eq(SessionStatus.PROCESSED))).thenReturn(processed);
         when(profiles.findById(any())).thenAnswer(inv -> Optional.ofNullable(storedProfile.get()));
         when(profiles.save(any())).thenAnswer(inv -> {
             storedProfile.set(inv.getArgument(0));
@@ -114,7 +118,7 @@ class VerificationServiceTest {
         verify(profiles).save(captor.capture());
         ParticipantProfile p = captor.getValue();
         assertEquals(participantId, p.getParticipantId());
-        assertEquals(TYPE, p.getTaskType());
+        assertEquals(TaskType.TYPING, p.getTaskType());
         assertArrayEquals(NAMES, p.getFeatureNames());
         assertArrayEquals(new double[]{2, 20}, p.getMeans(), EPS);
         assertArrayEquals(new double[]{2.0 / 3, 20.0 / 3}, p.getMads(), EPS);
@@ -124,6 +128,63 @@ class VerificationServiceTest {
         assertEquals(VerificationStatus.ENROLLING, v.getStatus());
         assertEquals(K, v.getEnrolledCount());
         assertNull(v.getScore());
+    }
+
+    @Test
+    void enrollSessionsIsThreeRoundsTimesTasksPerRound() {
+        assertEquals(3, service.getEnrollSessions(TaskType.TYPING));
+        assertEquals(3, service.getEnrollSessions(TaskType.MOUSE));
+        assertEquals(3, service.getEnrollSessions(TaskType.CODE_ENTRY));
+        assertEquals(6, service.getEnrollSessions(TaskType.LOGIC));
+        assertEquals(6, service.getEnrollSessions(TaskType.MATH));
+        assertEquals(6, service.getEnrollSessions(TaskType.PUZZLE));
+    }
+
+    @Test
+    void cognitiveTypeIsStillEnrollingAfterThreeSessions() {
+        type = TaskType.MATH;
+        process(NAMES, 1, 10);
+        process(NAMES, 2, 20);
+        process(NAMES, 3, 30);
+        process(NAMES, 4, 40);
+        UUID fifth = process(NAMES, 5, 50);
+
+        service.verify(fifth);
+
+        SessionVerification v = savedVerification();
+        assertEquals(VerificationStatus.ENROLLING, v.getStatus());
+        assertEquals(5, v.getEnrolledCount());
+        verify(profiles, never()).save(any());
+    }
+
+    @Test
+    void cognitiveTypeProfileIsBuiltFromFirstSixSessions() {
+        type = TaskType.LOGIC;
+        List<UUID> ids = new ArrayList<>();
+        for (int i = 1; i <= 6; i++) {
+            ids.add(process(NAMES, i, 10 * i));
+        }
+
+        service.verify(ids.get(5));
+
+        ArgumentCaptor<ParticipantProfile> captor = ArgumentCaptor.forClass(ParticipantProfile.class);
+        verify(profiles).save(captor.capture());
+        ParticipantProfile p = captor.getValue();
+        assertEquals(TaskType.LOGIC, p.getTaskType());
+        assertArrayEquals(ids.toArray(UUID[]::new), p.getSessionIds());
+        assertArrayEquals(new double[]{3.5, 35}, p.getMeans(), EPS);
+
+        SessionVerification v = savedVerification();
+        assertEquals(VerificationStatus.ENROLLING, v.getStatus());
+        assertEquals(6, v.getEnrolledCount());
+
+        // 7. oturum profile göre doğrulanır
+        UUID seventh = process(NAMES, 3.5, 35);
+        service.verify(seventh);
+        ArgumentCaptor<SessionVerification> all = ArgumentCaptor.forClass(SessionVerification.class);
+        verify(verifications, times(2)).save(all.capture());
+        assertEquals(VerificationStatus.ACCEPTED, all.getAllValues().get(1).getStatus());
+        assertEquals(0.0, all.getAllValues().get(1).getScore(), EPS);
     }
 
     @Test
@@ -226,7 +287,7 @@ class VerificationServiceTest {
     // --- yardımcılar ------------------------------------------------------
 
     private void givenProfile() {
-        ParticipantProfile profile = new ParticipantProfile(participantId, TYPE, NAMES,
+        ParticipantProfile profile = new ParticipantProfile(participantId, type, NAMES,
                 new double[]{2, 20}, new double[]{2.0 / 3, 20.0 / 3},
                 new UUID[]{UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()});
         storedProfile.set(profile);
@@ -244,7 +305,7 @@ class VerificationServiceTest {
         UUID id = UUID.randomUUID();
         Participant participant = new Participant(participantId, true);
         Task task = mock(Task.class);
-        when(task.getTaskType()).thenReturn(TYPE);
+        when(task.getTaskType()).thenReturn(type);
         TaskSession session = mock(TaskSession.class);
         when(session.getStatus()).thenReturn(status);
         when(session.getParticipant()).thenReturn(participant);
