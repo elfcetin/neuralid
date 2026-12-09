@@ -1,5 +1,6 @@
 package neuralid.backend.service.verification;
 
+import neuralid.backend.db.TaskType;
 import neuralid.backend.service.extraction.AbstractFeatureExtractor;
 import neuralid.backend.service.extraction.FeatureVector;
 import neuralid.backend.service.extraction.LogicFeatureExtractor;
@@ -13,6 +14,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -22,6 +24,10 @@ class ScaledManhattanTest {
     private static final String PAUSES = AbstractFeatureExtractor.PAUSE_COUNT;
     private static final String DWELL = AbstractFeatureExtractor.DWELL_MEAN_MS;
     private static final String[] AB = {"a", "b"};
+    private static final String FLIGHT_NA = "flight_n_a";
+    private static final String LATENCY = AbstractFeatureExtractor.FIRST_ACTION_LATENCY_MS;
+    private static final String HESITATION = AbstractFeatureExtractor.MEAN_HESITATION_MS;
+    private static final String MOUSE_SPEED = AbstractFeatureExtractor.MOUSE_SPEED_MEAN;
 
     @Test
     void fitComputesMeanAndMeanAbsoluteDeviation() {
@@ -51,19 +57,21 @@ class ScaledManhattanTest {
         double[] mads = {2.0 / 3, 20.0 / 3};   // tabanların üstünde: ham MAD kullanılır
 
         // |4-2|/(2/3) = 3, |20-20|/(20/3) = 0 → (3 + 0) / 2
-        assertEquals(1.5, ScaledManhattan.score(AB, new double[]{4, 20}, means, mads), EPS);
+        assertEquals(1.5, ScaledManhattan.score(TaskType.LOGIC, AB, new double[]{4, 20}, means, mads), EPS);
         // |1-2|/(2/3) = 1.5, |30-20|/(20/3) = 1.5 → 1.5
-        assertEquals(1.5, ScaledManhattan.score(AB, new double[]{1, 30}, means, mads), EPS);
-        assertEquals(0.0, ScaledManhattan.score(AB, means, means, mads), EPS);
+        assertEquals(1.5, ScaledManhattan.score(TaskType.LOGIC, AB, new double[]{1, 30}, means, mads), EPS);
+        assertEquals(0.0, ScaledManhattan.score(TaskType.LOGIC, AB, means, means, mads), EPS);
     }
 
     @Test
     void effectiveMadAppliesRelativeAndAbsoluteFloors() {
         // Ham MAD en büyükse o kullanılır
         assertEquals(30, ScaledManhattan.effectiveMad(DWELL, 100, 30), EPS);
-        // Göreli taban: 0.1 * |mean|
-        assertEquals(10, ScaledManhattan.effectiveMad(DWELL, 100, 2), EPS);
-        assertEquals(10, ScaledManhattan.effectiveMad(DWELL, -100, 2), EPS);
+        // Göreli taban: 0.1 * |mean| (ms tabanı 20'nin üstünde)
+        assertEquals(30, ScaledManhattan.effectiveMad(DWELL, 300, 2), EPS);
+        assertEquals(30, ScaledManhattan.effectiveMad(DWELL, -300, 2), EPS);
+        // Milisaniye özelliği: göreli taban 20 ms'in altındaysa ms tabanı geçer
+        assertEquals(ScaledManhattan.MS_MAD_FLOOR, ScaledManhattan.effectiveMad(DWELL, 100, 2), EPS);
         // Sürekli özellik, ortalama 0: mutlak taban 1e-3
         assertEquals(ScaledManhattan.CONTINUOUS_MAD_FLOOR,
                 ScaledManhattan.effectiveMad("someRatio", 0, ScaledManhattan.MIN_MAD), EPS);
@@ -76,11 +84,71 @@ class ScaledManhattanTest {
 
     @Test
     void contributionIsCappedPerFeature() {
-        // |1000 - 100| / 10 = 90 → 10'da kesilir
+        // |1000 - 100| / 20 = 45 → 10'da kesilir
         assertEquals(ScaledManhattan.MAX_FEATURE_CONTRIBUTION,
                 ScaledManhattan.contribution(DWELL, 1000, 100, 2), EPS);
         // |0.0005 - 0| / 1e-3 = 0.5 (taban yokken 500 olurdu)
         assertEquals(0.5, ScaledManhattan.contribution("someRatio", 0.0005, 0, ScaledManhattan.MIN_MAD), EPS);
+    }
+
+    @Test
+    void msFloorKeepsNearZeroFlightFromHittingCap() {
+        // Tuşlar üst üste basılınca flight ~0 / negatif: profil mean -7, MAD 4.9 (P10, TYPING)
+        assertEquals(ScaledManhattan.MS_MAD_FLOOR, ScaledManhattan.effectiveMad(FLIGHT_NA, -7, 4.9), EPS);
+        // 100 ms'lik doğal bir duraksama: tabansız |93 + 7| / 4.9 ≈ 20 → 10 olurdu; şimdi 5
+        assertEquals(5.0, ScaledManhattan.contribution(FLIGHT_NA, 93, -7, 4.9), EPS);
+        // Ms olmayan özelliğe uygulanmaz
+        assertEquals(0.04, ScaledManhattan.effectiveMad(MOUSE_SPEED, 0.4, 0.01), EPS);
+    }
+
+    @Test
+    void millisecondFeaturesAreRecognisedByName() {
+        assertTrue(FeatureVector.isMillisecondFeature(DWELL));
+        assertTrue(FeatureVector.isMillisecondFeature(MouseFeatureExtractor.SLIDER_DRAG_TIME_MS));
+        assertTrue(FeatureVector.isMillisecondFeature("dwell_a"));
+        assertTrue(FeatureVector.isMillisecondFeature(FLIGHT_NA));
+        assertFalse(FeatureVector.isMillisecondFeature(PAUSES));
+        assertFalse(FeatureVector.isMillisecondFeature(MOUSE_SPEED));
+        assertFalse(FeatureVector.isMillisecondFeature(AbstractFeatureExtractor.WRITING_DELETING_RATIO));
+    }
+
+    @Test
+    void unscoredFeaturesAreLeftOutOfEveryType() {
+        for (TaskType type : TaskType.values()) {
+            assertFalse(ScaledManhattan.isScored(type, HESITATION), type.name());
+            assertFalse(ScaledManhattan.isScored(type, AbstractFeatureExtractor.BACKTRACKING_FREQUENCY), type.name());
+            assertTrue(ScaledManhattan.isScored(type, LATENCY), type.name());
+        }
+        // meanHesitationMs profilden çok uzak ama skora girmez: |1000-1000| / 100 = 0 → 0
+        String[] names = {LATENCY, HESITATION};
+        double score = ScaledManhattan.score(TaskType.MATH, names, new double[]{1000, 9000},
+                new double[]{1000, 1000}, new double[]{100, 100});
+        assertEquals(0.0, score, EPS);
+    }
+
+    @Test
+    void mouseFeaturesAreLeftOutOnlyOfTypingTasks() {
+        for (String mouse : List.of(MOUSE_SPEED, AbstractFeatureExtractor.MOUSE_SPEED_STD,
+                AbstractFeatureExtractor.MOUSE_STRAIGHTNESS_MEAN)) {
+            assertFalse(ScaledManhattan.isScored(TaskType.TYPING, mouse), mouse);
+            assertFalse(ScaledManhattan.isScored(TaskType.CODE_ENTRY, mouse), mouse);
+            assertTrue(ScaledManhattan.isScored(TaskType.LOGIC, mouse), mouse);
+            assertTrue(ScaledManhattan.isScored(TaskType.PUZZLE, mouse), mouse);
+        }
+        String[] names = {DWELL, MOUSE_SPEED};
+        double[] x = {300, 1.2};
+        double[] means = {300, 0.4};
+        double[] mads = {30, 0.01};
+        // TYPING: yalnızca dwell → 0 ; LOGIC: (0 + |1.2-0.4|/0.04 = 20 → 10) / 2 = 5
+        assertEquals(0.0, ScaledManhattan.score(TaskType.TYPING, names, x, means, mads), EPS);
+        assertEquals(5.0, ScaledManhattan.score(TaskType.LOGIC, names, x, means, mads), EPS);
+    }
+
+    @Test
+    void rejectsVectorWithNoScoredFeatures() {
+        assertThrows(IllegalArgumentException.class,
+                () -> ScaledManhattan.score(TaskType.TYPING, new String[]{MOUSE_SPEED, HESITATION},
+                        new double[]{1, 1}, new double[]{1, 1}, new double[]{1, 1}));
     }
 
     @Test
@@ -93,7 +161,7 @@ class ScaledManhattanTest {
         String[] names = {PAUSES, DWELL};
 
         // pauseCount 2 (tek fark): |2-1| / max(1e-6, 0.1, 1.0) = 1 ; dwell aynı → 0 → ortalama 0.5
-        double score = ScaledManhattan.score(names, new double[]{2, 100}, profile.means(), profile.mads());
+        double score = ScaledManhattan.score(TaskType.LOGIC, names, new double[]{2, 100}, profile.means(), profile.mads());
 
         assertEquals(0.5, score, EPS);
         assertTrue(score < 3.0, "a single count difference must not reject on its own");
@@ -108,7 +176,7 @@ class ScaledManhattanTest {
         String[] names = {PAUSES, DWELL, AbstractFeatureExtractor.FLIGHT_MEAN_MS};
 
         // pauseCount 1 → 50: katkı 49 yerine 10 ; diğerleri profilde → (10 + 0 + 0) / 3
-        double score = ScaledManhattan.score(names, new double[]{50, 100, 250}, profile.means(), profile.mads());
+        double score = ScaledManhattan.score(TaskType.LOGIC, names, new double[]{50, 100, 250}, profile.means(), profile.mads());
 
         assertEquals(10.0 / 3, score, EPS);
     }
@@ -128,9 +196,9 @@ class ScaledManhattanTest {
     @Test
     void rejectsMismatchedLengths() {
         assertThrows(IllegalArgumentException.class,
-                () -> ScaledManhattan.score(new String[]{"a"}, new double[]{1}, new double[]{1, 2}, new double[]{1, 1}));
+                () -> ScaledManhattan.score(TaskType.LOGIC, new String[]{"a"}, new double[]{1}, new double[]{1, 2}, new double[]{1, 1}));
         assertThrows(IllegalArgumentException.class,
-                () -> ScaledManhattan.score(AB, new double[]{1}, new double[]{1}, new double[]{1}));
+                () -> ScaledManhattan.score(TaskType.LOGIC, AB, new double[]{1}, new double[]{1}, new double[]{1}));
         assertThrows(IllegalArgumentException.class,
                 () -> ScaledManhattan.fit(List.of(new double[]{1}, new double[]{1, 2})));
     }

@@ -44,6 +44,7 @@ python3 -m venv .venv
 | `load.py` | CSV'deki Postgres dizilerini (`feature_names`, `features`) ayrıştırıp her özelliği ayrı sütun yapar. |
 | `synthetic.py` | `generate(n_users, n_sessions, noise, seed=42)`; `load.py` ile aynı format, backend'le aynı özellik isimleri. |
 | `verify.py` | Protokol, modeller, EER, ROC grafiği, CLI. |
+| `rescore_p10.py` | Bir katılımcının oturumlarını (varsayılan P10, taklitçi T5) eski Scaled Manhattan skoru, aday formül değişiklikleri (1: ms tabanı, 2: TYPING grup ağırlığı, 3: kopya özellikleri, 4: yazma görevlerinde fare özellikleri) ve backend'in şimdiki skoruyla (1+3+4) yeniden puanlar. Profil DB'deki `participant_profile`'dan alınır; her DB skorunun eski ya da yeni formülle eşleştiği kontrol edilir. `python3 rescore_p10.py` → `out/rescore_p10.{md,csv}`. Yalnızca standart kütüphane. |
 | `cmu_benchmark.py` | Aynı modelleri açık CMU keystroke verisinde makale protokolüyle çalıştırır (aşağıda). |
 
 ## Protokol
