@@ -155,3 +155,5 @@ analysis/out/
 analysis/.venv/
 __pycache__/
 .pytest_cache/
+.DS_Store
+neuralid.zip
