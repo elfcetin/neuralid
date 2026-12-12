@@ -21,6 +21,7 @@ Durum: taslak, henüz uygulanmadı. Plan ve gerekçeler: [PLAN.md](PLAN.md).
 | Tip | value | Ne zaman |
 |---|---|---|
 | `FOCUS` | alan id'si: `username`, `password`, `recipient`, `iban`, `amount`, `description` | input odak alınca |
+| `FOCUS` | `page` | katılımcı başka sekmeden ya da pencereden geri dönünce (`tabSwitchCount`). Fare hareketi gibi, `PAUSE` üretmez ve duraksama sayacını sıfırlamaz |
 | `PASTE` | `"<alan>:<karakter sayısı>"`, ör. `"iban:26"` | `paste` olayı (içerik kaydedilmez) |
 
 `KEYSTROKE` ve `KEY_UP` olaylarının value alanı, `data-nid-sensitive` işaretli alanlarda kategori olur (`LETTER`, `DIGIT`, …). Bu, mevcut CODE_ENTRY kuralının aynısı. Açıklama alanı dışındaki tüm form alanları bu işareti taşır.

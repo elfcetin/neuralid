@@ -81,7 +81,7 @@ public final class ScaledManhattan {
             AbstractFeatureExtractor.BACKTRACKING_FREQUENCY);
 
     /**
-     * Yazma görevlerinde (TYPING, CODE_ENTRY) skora girmeyen fare özellikleri: bu görevlerde fare
+     * Yazma görevlerinde (TYPING, CODE_ENTRY, LOGIN) skora girmeyen fare özellikleri: bu görevlerde fare
      * kullanımı tesadüfi (dokunulmayabilir de) ve kayıtta dar çıkan aralık gerçek kişiyi reddettiriyordu.
      */
     public static final Set<String> MOUSE_FEATURES = Set.of(
@@ -89,7 +89,7 @@ public final class ScaledManhattan {
             AbstractFeatureExtractor.MOUSE_SPEED_STD,
             AbstractFeatureExtractor.MOUSE_STRAIGHTNESS_MEAN);
 
-    private static final Set<TaskType> TYPING_TASKS = Set.of(TaskType.TYPING, TaskType.CODE_ENTRY);
+    private static final Set<TaskType> TYPING_TASKS = Set.of(TaskType.TYPING, TaskType.CODE_ENTRY, TaskType.LOGIN);
 
     /**
      * Bir özelliğin skora katkısının üst sınırı (MAD cinsinden). Eşik 3.0 civarındayken 10,
@@ -148,7 +148,7 @@ public final class ScaledManhattan {
 
     public static double effectiveMad(String featureName, double mean, double mad) {
         double absoluteFloor;
-        if (FeatureVector.COUNT_FEATURES.contains(featureName)) {
+        if (FeatureVector.isCountFeature(featureName)) {
             absoluteFloor = COUNT_MAD_FLOOR;
         } else if (FeatureVector.isMillisecondFeature(featureName)) {
             absoluteFloor = MS_MAD_FLOOR;

@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.SequencedSet;
+import java.util.function.UnaryOperator;
 
 /**
  * Klavye testi (sabit metni yazma). Ortak özelliklere ek olarak metne bağlı tuş dinamiği:
@@ -54,19 +55,61 @@ public class TypingFeatureExtractor extends AbstractFeatureExtractor {
     @Override
     protected void addTaskSpecificFeatures(ExtractionContext context, FeatureVector.Builder builder) {
         String text = context.taskContent().isBlank() ? DEFAULT_TEXT : context.taskContent();
-        TextLayout layout = TextLayout.of(text);
+        putTextFeatures(List.of(context.events()), text, "", builder);
+    }
 
+    /**
+     * Sabit metnin karakter başına dwell ve çift başına flight özelliklerini {@code prefix} ile ekler.
+     * Olaylar ham tuşlu olmalı; her liste alana bir ziyarettir ve çiftler ziyaret sınırını aşmaz.
+     */
+    static void putTextFeatures(List<List<NewInteractionEvent>> visits, String text, String prefix,
+                                FeatureVector.Builder builder) {
+        TextLayout layout = TextLayout.of(text);
         Map<String, List<Long>> dwells = new HashMap<>();
         Map<String, List<Long>> flights = new HashMap<>();
-        collect(context.events(), layout, dwells, flights);
+        for (List<NewInteractionEvent> events : visits) {
+            collect(events, layout, TypingFeatureExtractor::rawKey, dwells, flights);
+        }
 
         for (String c : layout.characters()) {
-            builder.put(DWELL_PREFIX + token(c), mean(dwells.getOrDefault(c, List.of())));
+            builder.put(prefix + DWELL_PREFIX + token(c), mean(dwells.getOrDefault(c, List.of())));
         }
         for (String pair : layout.pairs()) {
             String[] ab = splitPair(pair);
-            builder.put(FLIGHT_PREFIX + token(ab[0]) + "_" + token(ab[1]), mean(flights.getOrDefault(pair, List.of())));
+            builder.put(prefix + FLIGHT_PREFIX + token(ab[0]) + "_" + token(ab[1]),
+                    mean(flights.getOrDefault(pair, List.of())));
         }
+    }
+
+    /**
+     * Aynı çift mantığı tuş kategorileriyle: {@code <prefix>flight_<A>_<B>}, ör. iban_flight_DIGIT_DIGIT.
+     * Tuşun kendisinin kaydedilmediği alanlar için.
+     */
+    static void putCategoryPairFeatures(List<List<NewInteractionEvent>> visits, List<String[]> pairs, String prefix,
+                                        FeatureVector.Builder builder) {
+        SequencedSet<String> keys = new LinkedHashSet<>();
+        pairs.forEach(ab -> keys.add(pairKey(ab[0], ab[1])));
+        TextLayout layout = new TextLayout(new LinkedHashSet<>(), keys);
+        Map<String, List<Long>> flights = new HashMap<>();
+        for (List<NewInteractionEvent> events : visits) {
+            collect(events, layout, TypingFeatureExtractor::categoryKey, new HashMap<>(), flights);
+        }
+        for (String pair : keys) {
+            String[] ab = splitPair(pair);
+            builder.put(prefix + FLIGHT_PREFIX + ab[0] + "_" + ab[1], mean(flights.getOrDefault(pair, List.of())));
+        }
+    }
+
+    // Yazı tuşunun eşleştirme anahtarı: küçük harfli tuş. Yazı olmayan tuş ya da (ham tuş değil)
+    // kategori değeri için null
+    private static String rawKey(String value) {
+        return KeyCategories.ALL.contains(value) || categoryKey(value) == null ? null : normalize(value);
+    }
+
+    // Yazı tuşunun kategorisi; yazı olmayan tuş için null
+    private static String categoryKey(String value) {
+        String category = KeyCategories.categoryOf(value);
+        return TYPING_CATEGORIES.contains(category) ? category : null;
     }
 
     // Metnin farklı karakterleri ve farklı ardışık çiftleri (küçük harf), ilk görülme sırasıyla
@@ -94,8 +137,9 @@ public class TypingFeatureExtractor extends AbstractFeatureExtractor {
         }
     }
 
-    static void collect(List<NewInteractionEvent> events, TextLayout layout,
-                        Map<String, List<Long>> dwells, Map<String, List<Long>> flights) {
+    // keyOf: olay değeri → eşleştirme anahtarı (yazı olmayan tuş için null: çifti bozar)
+    private static void collect(List<NewInteractionEvent> events, TextLayout layout, UnaryOperator<String> keyOf,
+                                Map<String, List<Long>> dwells, Map<String, List<Long>> flights) {
         // Girdi dizisi: karakter basışları (Press) ve çifti bozan olaylar (null)
         List<Press> sequence = new ArrayList<>();
         Map<String, Deque<Press>> pending = new HashMap<>();
@@ -104,20 +148,19 @@ public class TypingFeatureExtractor extends AbstractFeatureExtractor {
             if (event.eventType() == EventType.DELETION) {
                 sequence.add(null);
             } else if (event.eventType() == EventType.KEYSTROKE) {
-                String category = KeyCategories.categoryOf(event.value());
-                if (category.equals(KeyCategories.MODIFIER)) {
+                if (KeyCategories.categoryOf(event.value()).equals(KeyCategories.MODIFIER)) {
                     continue;
                 }
-                if (!TYPING_CATEGORIES.contains(category) || KeyCategories.ALL.contains(event.value())) {
-                    // Yazı olmayan tuş ya da (ham tuş değil) kategori değeri: çifti bozar
+                String key = event.value() == null ? null : keyOf.apply(event.value());
+                if (key == null) {
                     sequence.add(null);
                     continue;
                 }
-                Press press = new Press(normalize(event.value()), event.timestamp());
+                Press press = new Press(key, event.timestamp());
                 sequence.add(press);
                 pending.computeIfAbsent(press.key, k -> new ArrayDeque<>()).addLast(press);
             } else if (event.eventType() == EventType.KEY_UP && event.value() != null) {
-                Deque<Press> queue = pending.get(normalize(event.value()));
+                Deque<Press> queue = pending.get(keyOf.apply(event.value()));
                 if (queue != null && !queue.isEmpty()) {
                     queue.removeFirst().up = event.timestamp();
                 }

@@ -14,5 +14,6 @@ export const TRANSFER_INSTRUCTION = Object.freeze({
   // Kontrol hanesi 00: geçerli bir IBAN olamaz, gerçek bir hesaba denk gelmez
   iban: 'TR00 0000 1234 5678 9012 3456 78',
   amount: '250,00',
+  // Backend TransferFeatureExtractor.DESCRIPTION_TEXT ile aynı olmalı
   description: 'Aralık ayı kira payı, teşekkürler',
 });

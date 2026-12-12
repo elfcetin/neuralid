@@ -125,6 +125,11 @@ public abstract class AbstractFeatureExtractor implements FeatureExtractor {
         builder.put(FLIGHT_MEAN_MS, mean(flights));
         builder.put(FLIGHT_STD_MS, std(flights));
 
+        putMouseFeatures(events, builder);
+    }
+
+    // Fare hızı (ortalama, sapma) ve düzlüğü; NeuralBank segmentleri de kullanır
+    static void putMouseFeatures(List<NewInteractionEvent> events, FeatureVector.Builder builder) {
         List<List<MousePoint>> segments = mouseSegments(events);
         List<Double> speeds = mouseSpeeds(segments);
         builder.put(MOUSE_SPEED_MEAN, mean(speeds));
@@ -138,7 +143,8 @@ public abstract class AbstractFeatureExtractor implements FeatureExtractor {
     }
 
     /**
-     * Oturum başından ilk gerçek eyleme (PAUSE, KEY_UP, MOUSE_MOVE olmayan ilk olay) kadar geçen süre.
+     * Oturum başından ilk gerçek eyleme (PAUSE, KEY_UP, MOUSE_MOVE ve sekmeye dönüş olmayan ilk olay)
+     * kadar geçen süre.
      *
      * <p>Logger oturum başında saati başlatır; ilk etkileşim 2 sn'den geç gelirse önüne
      * değeri tam olarak bu gecikme olan bir PAUSE yazar. O durumda değer istemci saatiyle
@@ -150,7 +156,7 @@ public abstract class AbstractFeatureExtractor implements FeatureExtractor {
         List<NewInteractionEvent> events = context.events();
         for (int i = 0; i < events.size(); i++) {
             NewInteractionEvent event = events.get(i);
-            if (NON_ACTION_TYPES.contains(event.eventType())) {
+            if (NON_ACTION_TYPES.contains(event.eventType()) || FieldEvents.isTabReturn(event)) {
                 continue;
             }
             if (i > 0 && events.get(i - 1).eventType() == EventType.PAUSE) {

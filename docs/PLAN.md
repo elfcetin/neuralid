@@ -57,7 +57,7 @@ Ayrıntılar, istek/cevap örnekleri ve hata kodları: **[API.md](API.md)**. API
 | `GET /admin/sessions`, `GET /admin/sessions/{id}`, `GET /admin/risk-config` | Analist paneli (`X-Admin-Token`) |
 | `POST /logs/sync` | Değişmeden kalıyor |
 
-Yeni olay tipleri: `FOCUS` (value = alan id'si) ve `PASTE` (value = `"<alan>:<karakter sayısı>"`, içerik kaydedilmez).
+Yeni olay tipleri: `FOCUS` (value = alan id'si; sekmeye dönüşte `page`) ve `PASTE` (value = `"<alan>:<karakter sayısı>"`, içerik kaydedilmez).
 
 ## (b) Veri modeli ve migration taslağı
 
@@ -177,9 +177,9 @@ CREATE TABLE step_up_challenge (
 | # | Adım | Bağımsız test | Süre |
 |---|---|---|---|
 | 1 ✅ | Cherry-pick (b2560f4) ve V6 migration. Enum'lar (`TaskType` +3, `EventType` +FOCUS/PASTE). LOGIC/MATH/PUZZLE extractor'ları, `TaskController` ve görev seçimi kaldırılıyor. TYPING/MOUSE/CODE_ENTRY extractor'ları 2. adımda yeniden kullanılacağı için şimdilik kalıyor. Enum değerleri eski veriyi okuyabilmek için kalıyor. | `./mvnw test`; Flyway'in temiz bir veritabanına ve mevcut veritabanına uygulanması; eski oturumların hâlâ okunabilmesi | 3 sa |
-| 2 | Segment extractor'ları: alanlara bölme, LOGIN/DASHBOARD/TRANSFER extractor'ları, `isScored` uyarlaması (`LOGIN`'de fare skorlanmaz) | Sentetik olay listeleriyle birim testleri (mevcut `FeatureExtractorTest` deseni) | 5 sa |
+| 2 ✅ | Segment extractor'ları: alanlara bölme, LOGIN/DASHBOARD/TRANSFER extractor'ları, `isScored` uyarlaması (`LOGIN`'de fare skorlanmaz) | Sentetik olay listeleriyle birim testleri (mevcut `FeatureExtractorTest` deseni) | 5 sa |
 | 3 | Backend API: register/login (`spring-security-crypto` ile BCrypt, Java UUIDv5), bank_session, segment başlatma ve kapatma (eşzamanlı extract ve verify), profile yalnızca genuine COLLECTION oturumlarının girmesi. Bu adımda kararlar hep ALLOW. | MockMvc ve servis testleri: register → login → 3 segment → `behavior_vector` ve `session_verification` satırları oluşuyor; saldırgan oturumu profile girmiyor | 6 sa |
-| 4 | Frontend kayıt altyapısı: `data-nid-sensitive` işaretli alanlarda kategori, `FOCUS` ve `PASTE` olayları, login tamponu (`CodeEntryBuffer` genelleştirilerek) | Vitest: hassas alanda ham tuş hiç çıkmıyor; PASTE değeri içerik taşımıyor | 3 sa |
+| 4 | Frontend kayıt altyapısı: `data-nid-sensitive` işaretli alanlarda kategori, `FOCUS` (sekmeye dönüşte `page` dahil) ve `PASTE` olayları, login tamponu (`CodeEntryBuffer` genelleştirilerek) | Vitest: hassas alanda ham tuş hiç çıkmıyor; PASTE değeri içerik taşımıyor | 3 sa |
 | 5 | NeuralBank sayfaları: onay ve kendi kodu (actor), kayıt, giriş, ana sayfa, transfer formu, bitiş ekranı. Eski görev arayüzü siliniyor. Talimat kartı her oturumda aynı (ör. "Market harcamasını bul, X'e 250 TL gönder"). | Elle uçtan uca deneme ve SQL kontrol listesi (segment sayıları, `FOCUS`/`PASTE` olayları, şifre alanında ham tuş yok); akış durum makinesi için Vitest | 8 sa |
 | — | **4. gün sonu: veri toplanabilir.** 2 kişiyle pilot (biri gerçek kullanıcı, biri saldırgan) ve analiz için export denemesi. | | 2 sa |
 | 6 | Risk motoru: kurallar, 0–1000 eşleme, aksiyon, nedenler, `risk_assessment` tablosu, yapılandırma. Ayrıca toplanmış oturumlar için yeniden skorlama (backfill) komutu: ham olaylar saklandığı için 5. günden önceki veriler de sonradan skorlanabiliyor. | Tablo tabanlı birim testleri (kural tetikleme, sınır değerler, ağırlıklandırma); backfill çıktısının ikinci çalıştırmada aynı kalması | 6 sa |

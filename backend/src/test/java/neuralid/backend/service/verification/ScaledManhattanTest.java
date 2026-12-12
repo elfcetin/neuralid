@@ -4,6 +4,7 @@ import neuralid.backend.db.TaskType;
 import neuralid.backend.service.extraction.AbstractFeatureExtractor;
 import neuralid.backend.service.extraction.FeatureVector;
 import neuralid.backend.service.extraction.MouseFeatureExtractor;
+import neuralid.backend.service.extraction.SegmentFeatures;
 import neuralid.backend.service.extraction.CodeEntryFeatureExtractor;
 import org.junit.jupiter.api.Test;
 
@@ -130,6 +131,9 @@ class ScaledManhattanTest {
                 AbstractFeatureExtractor.MOUSE_STRAIGHTNESS_MEAN)) {
             assertFalse(ScaledManhattan.isScored(TaskType.TYPING, mouse), mouse);
             assertFalse(ScaledManhattan.isScored(TaskType.CODE_ENTRY, mouse), mouse);
+            assertFalse(ScaledManhattan.isScored(TaskType.LOGIN, mouse), mouse);
+            assertTrue(ScaledManhattan.isScored(TaskType.DASHBOARD, mouse), mouse);
+            assertTrue(ScaledManhattan.isScored(TaskType.TRANSFER, mouse), mouse);
             assertTrue(ScaledManhattan.isScored(TaskType.LOGIC, mouse), mouse);
             assertTrue(ScaledManhattan.isScored(TaskType.PUZZLE, mouse), mouse);
         }
@@ -185,7 +189,19 @@ class ScaledManhattanTest {
                 AbstractFeatureExtractor.PAUSE_COUNT,
                 AbstractFeatureExtractor.NAVIGATION_COUNT,
                 MouseFeatureExtractor.OVERSHOOT_COUNT,
-                CodeEntryFeatureExtractor.CORRECTION_COUNT), FeatureVector.COUNT_FEATURES);
+                CodeEntryFeatureExtractor.CORRECTION_COUNT,
+                SegmentFeatures.PASTE_COUNT,
+                SegmentFeatures.TAB_SWITCH_COUNT), FeatureVector.COUNT_FEATURES);
+    }
+
+    @Test
+    void fieldPrefixedFeaturesGetTheFloorOfTheirBaseName() {
+        for (String count : List.of("pasteCount", "tabSwitchCount", "user_pauseCount", "pwd_correctionCount")) {
+            assertEquals(ScaledManhattan.COUNT_MAD_FLOOR, ScaledManhattan.effectiveMad(count, 0, 0), EPS, count);
+        }
+        for (String ms : List.of("pwd_flightMeanMs", "iban_flight_DIGIT_DIGIT", "desc_dwell_a", "desc_flight_a_r")) {
+            assertEquals(ScaledManhattan.MS_MAD_FLOOR, ScaledManhattan.effectiveMad(ms, 0, 0), EPS, ms);
+        }
     }
 
     @Test
