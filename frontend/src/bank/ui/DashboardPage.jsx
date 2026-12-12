@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import { fakeAccount, formatDate, formatIban, formatTRY } from '../fakeAccount';
 import { DASHBOARD_STEPS } from '../instructions';
+import { Logger } from '../../logging/Logger';
+import { useEventCapture } from '../../logging/useEventCapture';
 import InstructionCard from './InstructionCard';
 
 const UNAVAILABLE = 'Bu bölüm prototipte kullanılamıyor.';
@@ -9,9 +11,10 @@ const UNAVAILABLE = 'Bu bölüm prototipte kullanılamıyor.';
 function DashboardPage({ username, busy, onTransfer, onLogout }) {
   const account = useMemo(() => fakeAccount(username), [username]);
   const [note, setNote] = useState(null);
+  const areaRef = useEventCapture(Logger.getInstance());
 
   return (
-    <div className="dashboard">
+    <div ref={areaRef} className="dashboard">
       <InstructionCard>
         <ol className="instruction-steps">
           {DASHBOARD_STEPS.map((step) => <li key={step}>{step}</li>)}

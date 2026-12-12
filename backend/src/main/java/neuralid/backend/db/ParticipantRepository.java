@@ -18,11 +18,13 @@ public interface ParticipantRepository extends JpaRepository<Participant, UUID> 
     @Query("select p from Participant p where p.participantId = :participantId")
     Optional<Participant> findByIdForUpdate(@Param("participantId") UUID participantId);
 
-    // Onay vermiş katılımcıyı ekler; zaten varsa dokunmaz. ON CONFLICT: eşzamanlı istekler çakışmaz.
+    // Katılımcıyı istekteki onayla ekler; zaten varsa onayı günceller. ON CONFLICT: eşzamanlı istekler
+    // çakışmaz.
     @Modifying
     @Query(value = """
-            INSERT INTO participant (participant_id, consent_given) VALUES (:participantId, true)
-            ON CONFLICT (participant_id) DO NOTHING
+            INSERT INTO participant (participant_id, consent_given) VALUES (:participantId, :consentGiven)
+            ON CONFLICT (participant_id) DO UPDATE SET consent_given = EXCLUDED.consent_given
+            WHERE participant.consent_given IS DISTINCT FROM EXCLUDED.consent_given
             """, nativeQuery = true)
-    void insertIfAbsent(@Param("participantId") UUID participantId);
+    void recordConsent(@Param("participantId") UUID participantId, @Param("consentGiven") boolean consentGiven);
 }

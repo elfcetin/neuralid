@@ -39,9 +39,7 @@ public class AuthService {
 
     @Transactional
     public UUID register(String username, String password, String actorCode, Boolean consentGiven) {
-        if (!Boolean.TRUE.equals(consentGiven)) {
-            throw new BankException(BankError.CONSENT_REQUIRED, "consentGiven must be true");
-        }
+        requireConsent(consentGiven);
         if (!ParticipantIds.isValid(username)) {
             throw new BankException(BankError.VALIDATION, "username must match ^[A-Z0-9-]{2,20}$");
         }
@@ -58,7 +56,7 @@ public class AuthService {
         if (accountRepository.existsById(participantId)) {
             throw usernameTaken();
         }
-        participantRepository.insertIfAbsent(participantId);
+        participantRepository.recordConsent(participantId, consentGiven);
         try {
             accountRepository.saveAndFlush(new BankAccount(participantId, passwordEncoder.encode(password)));
         } catch (DataIntegrityViolationException e) {
@@ -68,9 +66,11 @@ public class AuthService {
         return participantId;
     }
 
-    // Şifreyi doğrular; bank oturumunu ve LOGIN segmentini açar
+    // Şifreyi doğrular; bank oturumunu ve LOGIN segmentini açar. consentGiven klavyedeki kişinin
+    // (actorCode) onay ekranında verdiği onaydır.
     @Transactional
-    public TaskSession login(String username, String password, String actorCode, BankMode mode) {
+    public TaskSession login(String username, String password, String actorCode, Boolean consentGiven, BankMode mode) {
+        requireConsent(consentGiven);
         if (username == null || password == null || mode == null || !ParticipantIds.isValid(actorCode)) {
             throw new BankException(BankError.VALIDATION,
                     "username, password, mode and a valid actorCode are required");
@@ -83,11 +83,16 @@ public class AuthService {
             throw new BankException(BankError.INVALID_CREDENTIALS, "Invalid username or password");
         }
 
-        // Saldırgan rolündeki kişinin kendi hesabı olmayabilir. Kod yalnızca onay ekranı geçilince
-        // girilebildiği için katılımcı onay vermiş olarak eklenir.
+        // Saldırgan rolündeki kişinin kendi hesabı olmayabilir: katılımcı satırı burada oluşur
         UUID actorId = ParticipantIds.of(actorCode);
-        participantRepository.insertIfAbsent(actorId);
+        participantRepository.recordConsent(actorId, consentGiven);
         return bankSessionService.open(account.getParticipantId(), actorId, mode);
+    }
+
+    private static void requireConsent(Boolean consentGiven) {
+        if (!Boolean.TRUE.equals(consentGiven)) {
+            throw new BankException(BankError.CONSENT_REQUIRED, "consentGiven must be true");
+        }
     }
 
     private static boolean exceedsBcryptLimit(String password) {

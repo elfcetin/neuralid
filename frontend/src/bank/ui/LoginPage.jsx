@@ -1,16 +1,31 @@
 import { useState } from 'react';
+import { EventBuffer } from '../../logging/EventBuffer';
+import { useEventCapture } from '../../logging/useEventCapture';
 import * as bankApi from '../../services/bankApi';
 import { normalizeParticipantCode } from '../../services/participantId';
 import { errorMessage } from '../errors';
 import TextField from './TextField';
 
 // LOGIN segmenti. Kullanıcı adı ön doldurulmaz: yazılışı da davranış verisinin parçası.
-// onLoggedIn(result, username) bitene kadar düğme meşgul kalır (App segmenti kapatıp yönlendirir).
-function LoginPage({ actorCode, mode, notice, onLoggedIn, onShowRegister }) {
+// Segment ancak giriş başarılı olunca açıldığı için olaylar tamponda birikir ve onLoggedIn'e verilir.
+// onLoggedIn(result, username, events) bitene kadar düğme meşgul kalır (App segmenti kapatıp yönlendirir).
+function LoginPage({ actorCode, consentGiven, mode, notice, onLoggedIn, onShowRegister }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [buffer] = useState(() => new EventBuffer());
+  const areaRef = useEventCapture(buffer);
+
+  // Hatalı giriş: deneme baştan yazılır. Yalnızca şifre temizlenseydi tampon kullanıcı adı olmadan
+  // dolar, o alanın özellikleri 0 olup profili bozardı. Odak yeniden verilir ki FOCUS işareti oluşsun.
+  function restart() {
+    setUsername('');
+    setPassword('');
+    document.activeElement?.blur?.();
+    buffer.clear();
+    document.getElementById('username')?.focus();
+  }
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -21,20 +36,21 @@ function LoginPage({ actorCode, mode, notice, onLoggedIn, onShowRegister }) {
     setError(null);
     setBusy(true);
     const name = normalizeParticipantCode(username);
+    const events = buffer.snapshot(); // gönderme anına kadar olanlar
     let result;
     try {
-      result = await bankApi.login({ username: name, password, actorCode, mode });
+      result = await bankApi.login({ username: name, password, actorCode, consentGiven, mode });
     } catch (err) {
       setError(errorMessage(err));
-      setPassword('');
+      if (err.code === 'INVALID_CREDENTIALS') restart();
       setBusy(false);
       return;
     }
-    await onLoggedIn(result, name);
+    await onLoggedIn(result, name, events);
   }
 
   return (
-    <form className="bank-panel" onSubmit={handleSubmit} noValidate>
+    <form ref={areaRef} className="bank-panel" onSubmit={handleSubmit} noValidate>
       <h2>İnternet Şubesi Girişi</h2>
       {notice && <p className="notice" role="status">{notice}</p>}
       <TextField

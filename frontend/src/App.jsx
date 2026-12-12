@@ -1,4 +1,6 @@
 import { useRef, useState } from 'react';
+import { sendBufferedEvents } from './logging/EventBuffer';
+import { Logger } from './logging/Logger';
 import * as bankApi from './services/bankApi';
 import { errorMessage } from './bank/errors';
 import { Mode, Screen, modeFromSearch, routeAfterSegment, routeAfterTransfer, segmentForScreen } from './bank/flow';
@@ -20,6 +22,7 @@ const MODE = modeFromSearch(window.location.search);
 const INITIAL = {
   screen: Screen.CONSENT,
   actorCode: null,        // klavyedeki kişinin kendi kodu (onay ekranı)
+  consentGiven: false,    // onay ekranındaki açık onay; kayıt ve giriş isteğiyle gider
   username: null,         // giriş yapılan hesap (hesap sahibinin kodu)
   bankSessionId: null,
   segmentSessionId: null, // açık DASHBOARD/TRANSFER segmenti
@@ -66,6 +69,7 @@ function App() {
     if (segment) {
       ({ sessionId: segmentSessionId } = await bankApi.startSegment(bankSessionId, segment));
       if (!isCurrent()) return;
+      Logger.getInstance().startSession(segmentSessionId, bankApi.syncEvents);
     }
     update({ screen, segmentSessionId, challenge: null, stepUpThen: null });
   }
@@ -80,8 +84,8 @@ function App() {
     await enter(route.screen, bankSessionId, isCurrent);
   }
 
-  function handleConsent(actorCode) {
-    update({ actorCode, screen: Screen.LOGIN, notice: null });
+  function handleConsent({ actorCode, consentGiven }) {
+    update({ actorCode, consentGiven, screen: Screen.LOGIN, notice: null });
   }
 
   function handleRegistered(username) {
@@ -92,9 +96,13 @@ function App() {
   }
 
   // Giriş başarılı: LOGIN segmentini kapat, karara göre ana sayfaya ya da SMS'e geç
-  function handleLoggedIn(result, username) {
+  // Olaylar segment kapanmadan gönderilir; gönderilemezse hata ekranı çıkar ve oturum bırakılır,
+  // böylece eksik veri profile girmez.
+  function handleLoggedIn(result, username, events) {
     return run(async (isCurrent) => {
       update({ username, bankSessionId: result.bankSessionId, notice: null });
+      await sendBufferedEvents(result.loginSegment.sessionId, events, bankApi.syncEvents);
+      if (!isCurrent()) return;
       const assessment = await bankApi.completeSegment(result.bankSessionId, result.loginSegment.sessionId);
       if (!isCurrent()) return;
       recordAssessment(assessment);
@@ -105,6 +113,8 @@ function App() {
   function handleGoToTransfer() {
     const { bankSessionId, segmentSessionId } = state;
     return run(async (isCurrent) => {
+      await Logger.getInstance().endSession();
+      if (!isCurrent()) return;
       const assessment = await bankApi.completeSegment(bankSessionId, segmentSessionId);
       if (!isCurrent()) return;
       recordAssessment(assessment);
@@ -115,6 +125,8 @@ function App() {
   function handleSubmitTransfer() {
     const { bankSessionId, segmentSessionId } = state;
     return run(async (isCurrent) => {
+      await Logger.getInstance().endSession();
+      if (!isCurrent()) return;
       const result = await bankApi.submitTransfer(bankSessionId, { sessionId: segmentSessionId });
       if (!isCurrent()) return;
       recordAssessment(result);
@@ -134,8 +146,11 @@ function App() {
   // Çıkış, "Değiştir", "Yeni oturum" ve hata sonrası: oturumu kapat (arka planda), başa dön
   function handleReset() {
     const { bankSessionId } = state;
+    // Önce olaylar: /end'den sonra segment kapalıdır, /logs/sync 409 döner
+    const flushed = Logger.getInstance().endSession()
+      .catch((err) => console.warn('[App] olaylar gönderilemedi', err));
     if (bankSessionId) {
-      bankApi.endBankSession(bankSessionId).catch((err) => console.warn('[App] oturum kapatılamadı', err));
+      flushed.then(() => bankApi.endBankSession(bankSessionId)).catch((err) => console.warn('[App] oturum kapatılamadı', err));
     }
     runRef.current += 1;
     setBusy(false);
@@ -160,6 +175,7 @@ function App() {
         content = (
           <RegisterPage
             actorCode={state.actorCode}
+            consentGiven={state.consentGiven}
             onRegistered={handleRegistered}
             onShowLogin={() => update({ screen: Screen.LOGIN, notice: null })}
           />
@@ -169,6 +185,7 @@ function App() {
         content = (
           <LoginPage
             actorCode={state.actorCode}
+            consentGiven={state.consentGiven}
             mode={MODE}
             notice={state.notice}
             onLoggedIn={handleLoggedIn}

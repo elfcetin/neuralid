@@ -1,5 +1,5 @@
 // Çalıştırma: npm test
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { MARKET_DESCRIPTION, fakeAccount, formatDate, formatIban, formatTRY, seededRandom } from './fakeAccount.js';
 

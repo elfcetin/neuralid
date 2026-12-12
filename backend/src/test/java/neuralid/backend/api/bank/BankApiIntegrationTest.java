@@ -227,7 +227,47 @@ class BankApiIntegrationTest {
         expectError(loginRequest(newCode(), PASSWORD, code, "COLLECTION"), 401, "INVALID_CREDENTIALS");
         expectError(loginRequest(code, PASSWORD, "!", "COLLECTION"), 400, "VALIDATION");
         expectError(loginRequest(code, PASSWORD, code, "OTHER"), 400, "VALIDATION");
-        expectError(postJson("/api/v1/auth/login", "{}"), 400, "VALIDATION");
+        expectError(postJson("/api/v1/auth/login", "{\"consentGiven\":true}"), 400, "VALIDATION");
+    }
+
+    @Test
+    void loginWithoutConsentIsRejectedAndLeavesNoTrace() throws Exception {
+        String owner = register();
+        String attacker = newCode();
+        String body = """
+                {"username":"%s","password":"%s","actorCode":"%s","mode":"COLLECTION"%s}""";
+
+        for (String consent : List.of(",\"consentGiven\":false", ",\"consentGiven\":null", "")) {
+            expectError(postJson("/api/v1/auth/login", body.formatted(owner, PASSWORD, attacker, consent)),
+                    400, "CONSENT_REQUIRED");
+        }
+
+        assertEquals(0, participants(attacker));
+        assertEquals(0, count("SELECT count(*) FROM bank_session WHERE account_id = ?",
+                ParticipantIds.of(owner).toString()));
+    }
+
+    @Test
+    void consentIsWrittenFromTheRequest() throws Exception {
+        String owner = register();
+        assertEquals("true", consent(owner));
+
+        // Hesabı olmayan kişi: satır girişte oluşur
+        String attacker = newCode();
+        login(owner, attacker, "COLLECTION");
+        assertEquals("true", consent(attacker));
+
+        // Önceden onaysız kalmış satır yeni onayla güncellenir
+        String earlier = newCode();
+        jdbc.update("INSERT INTO participant (participant_id, consent_given) VALUES (?, false)",
+                ParticipantIds.of(earlier));
+        login(owner, earlier, "COLLECTION");
+        assertEquals("true", consent(earlier));
+
+        // Onaysız kayıt katılımcı satırı bırakmaz
+        String refused = newCode();
+        expectError(register(refused, PASSWORD, refused, false), 400, "CONSENT_REQUIRED");
+        assertEquals(0, participants(refused));
     }
 
     // --- Segment ve oturum durumları -----------------------------------------------
@@ -342,7 +382,7 @@ class BankApiIntegrationTest {
 
     private ResultActions loginRequest(String username, String password, String actor, String mode) throws Exception {
         return postJson("/api/v1/auth/login", """
-                {"username":"%s","password":"%s","actorCode":"%s","mode":"%s"}"""
+                {"username":"%s","password":"%s","actorCode":"%s","consentGiven":true,"mode":"%s"}"""
                 .formatted(username, password, actor, mode));
     }
 
@@ -421,6 +461,15 @@ class BankApiIntegrationTest {
 
     private int count(String sql, String id) {
         return jdbc.queryForObject(sql, Integer.class, UUID.fromString(id));
+    }
+
+    private String consent(String code) {
+        return text("SELECT consent_given::text FROM participant WHERE participant_id = ?",
+                ParticipantIds.of(code).toString());
+    }
+
+    private int participants(String code) {
+        return count("SELECT count(*) FROM participant WHERE participant_id = ?", ParticipantIds.of(code).toString());
     }
 
     private int profiles(String code) {

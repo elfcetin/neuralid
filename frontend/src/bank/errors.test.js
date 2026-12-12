@@ -1,5 +1,5 @@
 // Çalıştırma: npm test
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { ApiError } from '../services/apiClient.js';
 import { errorMessage } from './errors.js';

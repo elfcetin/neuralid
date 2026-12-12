@@ -1,5 +1,5 @@
 // Çalıştırma: npm test
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { TRANSFER_INSTRUCTION } from './instructions.js';
 import { isValidIbanFormat, normalizeIban, parseAmount, validateTransfer } from './transferForm.js';

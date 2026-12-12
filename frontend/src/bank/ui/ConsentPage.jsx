@@ -3,7 +3,8 @@ import { isValidParticipantCode, normalizeParticipantCode } from '../../services
 import TextField from './TextField';
 
 // Onay ve klavyedeki kişinin kendi kodu (actor). Hesap sahibi giriş ekranında ayrıca yazılır;
-// ikisi farklıysa oturum saldırgan denemesi olarak etiketlenir.
+// ikisi farklıysa oturum saldırgan denemesi olarak etiketlenir. Onay, kayıt ve giriş isteğinde
+// consentGiven olarak sunucuya gider.
 function ConsentPage({ onAccept }) {
   const [checked, setChecked] = useState(false);
   const [code, setCode] = useState('');
@@ -14,7 +15,7 @@ function ConsentPage({ onAccept }) {
   function handleSubmit(e) {
     e.preventDefault();
     if (!checked || !codeValid) return;
-    onAccept(normalizeParticipantCode(code));
+    onAccept({ actorCode: normalizeParticipantCode(code), consentGiven: checked });
   }
 
   return (

@@ -1,5 +1,5 @@
 // NeuralBank ekran akışı: hangi segmentten sonra hangi ekrana gidileceği. React'ten bağımsız,
-// böylece node --test ile test edilir.
+// böylece DOM'suz test edilir.
 //
 // Sıra: onay (kendi kodu) → giriş / kayıt → ana sayfa → transfer → bitiş.
 // Kararlar (SMS, durdurma) yalnızca DEMO modunda uygulanır. COLLECTION modunda sunucu zaten her

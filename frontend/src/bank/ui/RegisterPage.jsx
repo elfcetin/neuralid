@@ -9,7 +9,7 @@ const MAX_PASSWORD = 64;
 
 // İlk giriş: kullanıcı adı (= kendi katılımcı kodu) ve demo şifresi (iki kez).
 // Kayıt ekranı bir segment değil; davranışı kaydedilmez.
-function RegisterPage({ actorCode, onRegistered, onShowLogin }) {
+function RegisterPage({ actorCode, consentGiven, onRegistered, onShowLogin }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [repeat, setRepeat] = useState('');
@@ -39,7 +39,7 @@ function RegisterPage({ actorCode, onRegistered, onShowLogin }) {
         username: normalizeParticipantCode(username),
         password,
         actorCode,
-        consentGiven: true,
+        consentGiven,
       });
       onRegistered(result.username);
     } catch (err) {

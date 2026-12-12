@@ -22,11 +22,14 @@ Durum: kimlik, bank oturumu, segment, `transfer`, `end` ve talimat uç noktalar�
 
 | Tip | value | Ne zaman |
 |---|---|---|
-| `FOCUS` | alan id'si: `username`, `password`, `recipient`, `iban`, `amount`, `description` | input odak alınca |
+| `FOCUS` | alan id'si: `username`, `password`, `recipient`, `iban`, `amount`, `description` | input odak alınca. Odak alan olmayan bir elemana (ör. düğme) geçince olay yok |
 | `FOCUS` | `page` | katılımcı başka sekmeden ya da pencereden geri dönünce (`tabSwitchCount`). Fare hareketi gibi, `PAUSE` üretmez ve duraksama sayacını sıfırlamaz |
 | `PASTE` | `"<alan>:<karakter sayısı>"`, ör. `"iban:26"` | `paste` olayı (içerik kaydedilmez) |
 
 `KEYSTROKE` ve `KEY_UP` olaylarının value alanı, `data-nid-sensitive` işaretli alanlarda kategori olur (`LETTER`, `DIGIT`, …). Bu, mevcut CODE_ENTRY kuralının aynısı. Açıklama alanı dışındaki tüm form alanları bu işareti taşır.
+
+- `KEY_UP` değerini tuşun **basıldığı** alan belirler: tutar alanında basılıp açıklamada bırakılan tuş kategori olarak gider.
+- Yalnızca form alanlarındaki basışlar kaydedilir. Düğmede basılan Enter tuş olayı üretmez (oluşan tıklama `MOUSE_CLICK` olarak görünür).
 
 ## Kimlik
 
@@ -54,21 +57,22 @@ Durum: kimlik, bank oturumu, segment, `transfer`, `end` ve talimat uç noktalar�
 
 ```json
 // istek
-{"username":"P07","password":"demo-sifre-1","actorCode":"P12","mode":"COLLECTION"}
+{"username":"P07","password":"demo-sifre-1","actorCode":"P12","consentGiven":true,"mode":"COLLECTION"}
 // 201
 {"bankSessionId":"c3d…","loginSegment":{"sessionId":"a10…","segment":"LOGIN","startedAt":"2026-12-16T10:02:11Z"}}
 ```
 
 | Durum | code | Ne zaman |
 |---|---|---|
+| 400 | `CONSENT_REQUIRED` | `consentGiven` true değil; önce bu kontrol edilir ve hiçbir satır yazılmaz |
 | 401 | `INVALID_CREDENTIALS` | kullanıcı yok ya da şifre yanlış; ikisi için aynı mesaj |
 | 400 | `VALIDATION` | eksik alan, geçersiz `actorCode` ya da `mode` |
 | 429 | `TOO_MANY_ATTEMPTS` | isteğe bağlı, uygulanmadı: aynı kullanıcı adıyla 5 dakikada 10 hatalı deneme |
 
 Akışın ayrıntıları:
 
-- `actorCode` için `participant` satırı yoksa `consent_given = true` ile oluşturulur (saldırgan rolündeki kişinin hesabı olmayabilir). İstekte ayrı bir onay alanı yok; kod yalnızca onay ekranı geçilince girilebildiği için onay var sayılır.
-- Login sayfasındaki olaylar, mevcut `CodeEntryBuffer` deseniyle istemcide birikir. Başarılı girişten sonra `loginSegment.sessionId` ile `/logs/sync`'e gönderilir, ardından segment `complete` edilir. 401 gelirse tampon temizlenir.
+- `consentGiven`, klavyedeki kişinin (`actorCode`) onay ekranında verdiği açık onaydır ve `participant.consent_given` alanına yazılır. `participant` satırı yoksa oluşturulur (saldırgan rolündeki kişinin hesabı olmayabilir), varsa onay güncellenir. `/auth/register` de aynısını yapar.
+- Login sayfasındaki olaylar istemcide `EventBuffer`'da birikir. Başarılı girişten sonra, gönderme anına kadar olanlar `loginSegment.sessionId` ile `/logs/sync`'e gönderilir, ardından segment `complete` edilir. 401 gelirse tampon ve iki alan da temizlenir: deneme baştan yazılır, yoksa kullanıcı adı alanı boş kalıp profili bozardı. Tampon `PAUSE` üretmez.
 - Sunucu `participantId = UUIDv5(username, NEURALID_NAMESPACE)` değerini kendisi hesaplar; kullanıcı adının düz hâli saklanmaz. Java'daki karşılığı `participantId.test.js` içindeki sabit örnekle test edilir.
 
 ## Bank oturumu ve segmentler

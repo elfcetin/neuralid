@@ -1,5 +1,5 @@
 // NeuralBank API'sinin bellek içi sahtesi. İmzalar, cevaplar ve hata kodları docs/API.md ile aynı;
-// 3. adımda bankApi.js bunun yerine gerçek istemciyi dışa aktaracak, arayüz değişmeyecek.
+// 5. adımda bankApi.js bunun yerine gerçek istemciyi dışa aktaracak, arayüz değişmeyecek.
 //
 // Mock'a özgü: ?mock=ok|stepup|block (yalnızca DEMO modunda anlamlı) sahte risk senaryosunu seçer.
 // Hesaplar yalnızca bellekte tutulur; sayfa yenilenince sıfırlanır. Gerçek sunucu şifreyi
@@ -169,8 +169,9 @@ export async function register({ username, password, actorCode, consentGiven }) 
 }
 
 // POST /auth/login
-export async function login({ username, password, actorCode, mode }) {
+export async function login({ username, password, actorCode, consentGiven, mode }) {
   await delay();
+  if (consentGiven !== true) fail(400, 'CONSENT_REQUIRED', 'consentGiven must be true');
   if (!MODES.includes(mode) || !isValidParticipantCode(actorCode) || typeof password !== 'string') {
     fail(400, 'VALIDATION', 'Invalid login request');
   }
@@ -296,4 +297,12 @@ export async function getRisk(bankSessionId) {
   const session = requireSession(bankSessionId);
   if (session.mode !== 'DEMO' || !session.lastRisk) fail(404, 'RISK_NOT_AVAILABLE', 'No risk available');
   return copy(session.lastRisk);
+}
+
+// POST /logs/sync. Gerçek istemcide keepalive seçeneği de iletilir;
+// burada olaylar atılır, yalnızca segmentin açık olduğu kontrol edilir.
+export async function syncEvents({ sessionID }) {
+  const segment = [...db.sessions.values()].map((s) => s.segments.get(sessionID)).find(Boolean);
+  if (!segment) fail(404, null, 'Session not found');
+  if (segment.status !== 'ACTIVE') fail(409, null, 'Session is not active');
 }

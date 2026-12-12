@@ -1,5 +1,5 @@
-// Çalıştırma: npm test  (Node'un yerleşik test koşucusu; ek bağımlılık yok)
-import { test } from 'node:test';
+// Çalıştırma: npm test
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { validate, version } from 'uuid';
 import {

@@ -1,6 +1,6 @@
 // Çalıştırma: npm test
-// Mock'un docs/API.md'deki davranışı: 3. adımda gerçek istemci aynı sözleşmeyi karşılamalı.
-import { beforeEach, test } from 'node:test';
+// Mock'un docs/API.md'deki davranışı: gerçek istemci aynı sözleşmeyi karşılamalı.
+import { afterEach, beforeEach, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import { ApiError } from './apiClient.js';
 import * as api from './bankApi.mock.js';
@@ -9,6 +9,8 @@ beforeEach(() => {
   api.resetMock();
   api.configureMock({ delayMs: 0, scenario: 'ok' });
 });
+
+afterEach(() => vi.restoreAllMocks());
 
 async function rejectsWith(promise, status, code) {
   await assert.rejects(promise, (err) => {
@@ -26,7 +28,7 @@ async function registered(username = 'P07', password = 'demo-sifre-1') {
 
 async function loggedIn(mode, { actorCode = 'P07' } = {}) {
   await registered();
-  return api.login({ username: 'P07', password: 'demo-sifre-1', actorCode, mode });
+  return api.login({ username: 'P07', password: 'demo-sifre-1', actorCode, consentGiven: true, mode });
 }
 
 // Giriş → ana sayfa → transfer segmentine kadar
@@ -53,15 +55,22 @@ test('kayıt hataları: onay, kısa şifre, başkası adına kayıt', async () =
 
 test('giriş: yanlış şifre ve olmayan kullanıcı aynı 401', async () => {
   await registered();
-  await rejectsWith(api.login({ username: 'P07', password: 'yanlis', actorCode: 'P07', mode: 'COLLECTION' }), 401, 'INVALID_CREDENTIALS');
-  await rejectsWith(api.login({ username: 'P99', password: 'demo-sifre-1', actorCode: 'P07', mode: 'COLLECTION' }), 401, 'INVALID_CREDENTIALS');
+  await rejectsWith(api.login({ username: 'P07', password: 'yanlis', actorCode: 'P07', consentGiven: true, mode: 'COLLECTION' }), 401, 'INVALID_CREDENTIALS');
+  await rejectsWith(api.login({ username: 'P99', password: 'demo-sifre-1', actorCode: 'P07', consentGiven: true, mode: 'COLLECTION' }), 401, 'INVALID_CREDENTIALS');
+});
+
+test('giriş: onay yoksa istek reddedilir', async () => {
+  await registered();
+  for (const consentGiven of [false, undefined]) {
+    await rejectsWith(api.login({ username: 'P07', password: 'demo-sifre-1', actorCode: 'P07', consentGiven, mode: 'COLLECTION' }), 400, 'CONSENT_REQUIRED');
+  }
 });
 
 test('giriş LOGIN segmentini açar; başkası da (saldırgan) şifreyle girebilir', async () => {
   const own = await loggedIn('COLLECTION');
   assert.equal(own.loginSegment.segment, 'LOGIN');
   assert.ok(own.bankSessionId);
-  const attacker = await api.login({ username: 'P07', password: 'demo-sifre-1', actorCode: 'P12', mode: 'COLLECTION' });
+  const attacker = await api.login({ username: 'P07', password: 'demo-sifre-1', actorCode: 'P12', consentGiven: true, mode: 'COLLECTION' });
   assert.notEqual(attacker.bankSessionId, own.bankSessionId);
 });
 
@@ -89,7 +98,7 @@ test('veri toplama: ilk 3 girişte profil ENROLLING, sonra SCORED', async () => 
   await registered();
   const statuses = [];
   for (let i = 0; i < 4; i++) {
-    const { bankSessionId, loginSegment } = await api.login({ username: 'P07', password: 'demo-sifre-1', actorCode: 'P07', mode: 'COLLECTION' });
+    const { bankSessionId, loginSegment } = await api.login({ username: 'P07', password: 'demo-sifre-1', actorCode: 'P07', consentGiven: true, mode: 'COLLECTION' });
     const r = await api.completeSegment(bankSessionId, loginSegment.sessionId);
     statuses.push([r.profileStatus, r.enrolledCount, r.requiredSessions]);
   }
@@ -145,12 +154,12 @@ test('demo: yanlış kod kalan hakkı söyler, üçüncüde 429 ve transfer BLOC
   await rejectsWith(api.verifyStepUp(bankSessionId, { challengeId, code: simulatedCode }), 409, 'BANK_SESSION_CLOSED');
 });
 
-test('demo: süresi dolan kod 410', async (t) => {
+test('demo: süresi dolan kod 410', async () => {
   api.configureMock({ scenario: 'stepup' });
   const { bankSessionId, transfer } = await toTransfer('DEMO');
   await api.submitTransfer(bankSessionId, { sessionId: transfer.sessionId });
   const { challengeId, simulatedCode } = await api.startStepUp(bankSessionId);
-  t.mock.method(Date, 'now', () => Date.parse('2999-01-01T00:00:00Z'));
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2999-01-01T00:00:00Z'));
   await rejectsWith(api.verifyStepUp(bankSessionId, { challengeId, code: simulatedCode }), 410, 'CHALLENGE_EXPIRED');
 });
 

@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { TRANSFER_INSTRUCTION } from '../instructions';
 import { validateTransfer } from '../transferForm';
+import { Logger } from '../../logging/Logger';
+import { useEventCapture } from '../../logging/useEventCapture';
 import InstructionCard from './InstructionCard';
 import TextField from './TextField';
 
@@ -11,6 +13,7 @@ const EMPTY = { recipient: '', iban: '', amount: '', description: '' };
 function TransferPage({ busy, onSubmit }) {
   const [values, setValues] = useState(EMPTY);
   const [errors, setErrors] = useState({});
+  const areaRef = useEventCapture(Logger.getInstance());
 
   function bind(name) {
     return {
@@ -28,7 +31,7 @@ function TransferPage({ busy, onSubmit }) {
   }
 
   return (
-    <div className="transfer">
+    <div ref={areaRef} className="transfer">
       <InstructionCard>
         <p>Aşağıdaki bilgileri forma <strong>kendiniz yazarak</strong> girin:</p>
         <dl className="instruction-values">

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { isValidParticipantCode, normalizeParticipantCode } from '../services/participantId';
-import { CodeEntryBuffer } from '../logging/CodeEntryBuffer';
+import { EventBuffer } from '../logging/EventBuffer';
+import { useEventCapture } from '../logging/useEventCapture';
 
 // onAccept(code, codeEntryEvents): codeEntryEvents = kod yazılırken tamponlanan olaylar
 // (tuş kategorileri; kodun kendisi değil). App bunları CODE_ENTRY oturumuna gönderir.
@@ -8,7 +9,8 @@ function ConsentScreen({ onAccept }) {
   const [checked, setChecked] = useState(false);
   const [code, setCode] = useState('');
   // Ekran ömrü boyunca tek tampon ("Değiştir" ekranı yeniden kurar, tampon da sıfırlanır)
-  const [buffer] = useState(() => new CodeEntryBuffer());
+  const [buffer] = useState(() => new EventBuffer());
+  const areaRef = useEventCapture(buffer);
 
   const codeValid = isValidParticipantCode(code);
   // Boşken hata gösterme; kullanıcı bir şey yazıp kural dışı kalırsa göster
@@ -21,7 +23,7 @@ function ConsentScreen({ onAccept }) {
   }
 
   return (
-    <form className="consent" onSubmit={handleSubmit} noValidate>
+    <form ref={areaRef} className="consent" onSubmit={handleSubmit} noValidate>
       <h2>Katılım Onayı</h2>
       <p>
         Bu çalışma, problem çözerken nasıl davrandığınızı (yazma, silme,
@@ -42,8 +44,8 @@ function ConsentScreen({ onAccept }) {
           type="text"
           value={code}
           onChange={(e) => setCode(e.target.value)}
-          onKeyDown={(e) => buffer.keyDown(e.key, e.repeat)}
-          onKeyUp={(e) => buffer.keyUp(e.key)}
+          data-nid-field="participant-code"
+          data-nid-sensitive=""
           placeholder="ör. P07"
           maxLength={40}
           autoComplete="off"

@@ -1,5 +1,6 @@
 // Etiketli metin alanı. data-nid-field (alan id'si) ve data-nid-sensitive (tuşun kendisi değil
-// yalnızca kategorisi kaydedilir) 4. adımda Logger tarafından okunacak; şimdilik yalnızca işaret.
+// yalnızca kategorisi kaydedilir) logging/captureEvents tarafından okunur. Alanlar varsayılan olarak
+// hassastır; ham tuş için açıkça sensitive={false} gerekir.
 function TextField({ id, label, hint, error, sensitive = true, ...inputProps }) {
   const describedBy = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ') || undefined;
   return (
