@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { ACTION_LABELS, riskLevel } from '../flow';
-import { IS_MOCK } from '../../services/bankApi';
 
-// Yalnızca demo modunda: son segment sonundaki risk skoru (0–1000), karar ve nedenler
+// Yalnızca demo modunda: son segment sonundaki risk skoru (0–1000), karar ve nedenler. Sunucu risk
+// döndürmediyse (null) karar da gösterilmez: ölçüm yokken "Geçir" yanıltıcı olurdu.
 function RiskGauge({ risk, action }) {
   const [open, setOpen] = useState(false);
   const score = typeof risk?.score === 'number' ? risk.score : null;
@@ -20,8 +20,7 @@ function RiskGauge({ risk, action }) {
         <div className="risk-bar-fill" style={{ width: `${score === null ? 0 : score / 10}%` }} />
       </div>
       <p className="risk-action">
-        {action ? ACTION_LABELS[action] : 'Henüz ölçüm yok'}
-        {IS_MOCK && <span className="risk-mock"> · örnek değer</span>}
+        {score === null ? 'Henüz ölçüm yok' : ACTION_LABELS[action]}
       </p>
       {reasons.length > 0 && (
         <>

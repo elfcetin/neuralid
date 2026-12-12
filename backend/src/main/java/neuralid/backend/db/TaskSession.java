@@ -25,6 +25,7 @@ public class TaskSession {
     @Column(name = "status", nullable = false)
     private SessionStatus status;
 
+    // Yalnızca eski görev oturumlarında dolu
     @Column(name = "final_answer")
     private String finalAnswer;
 
@@ -45,15 +46,11 @@ public class TaskSession {
         // JPA için gerekli boş constructor
     }
 
-    public TaskSession(Participant participant, Task task) {
+    public TaskSession(Participant participant, Task task, UUID bankSessionId) {
         this.participant = participant;
         this.task = task;
         this.status = SessionStatus.STARTED;
         this.startedAt = OffsetDateTime.now();
-    }
-
-    public TaskSession(Participant participant, Task task, UUID bankSessionId) {
-        this(participant, task);
         this.bankSessionId = bankSessionId;
     }
 
@@ -68,7 +65,5 @@ public class TaskSession {
     public UUID getBankSessionId() { return bankSessionId; }
 
     public void setStatus(SessionStatus status) { this.status = status; }
-    public void setFinalAnswer(String finalAnswer) { this.finalAnswer = finalAnswer; }
-    public void setCorrect(Boolean correct) { this.correct = correct; }
     public void setSubmittedAt(OffsetDateTime submittedAt) { this.submittedAt = submittedAt; }
 }

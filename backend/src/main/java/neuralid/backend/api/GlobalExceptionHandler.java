@@ -1,7 +1,6 @@
 package neuralid.backend.api;
 
 import jakarta.validation.ConstraintViolationException;
-import neuralid.backend.service.InvalidSessionRequestException;
 import neuralid.backend.service.SessionNotActiveException;
 import neuralid.backend.service.SessionNotFoundException;
 import neuralid.backend.service.TaskNotFoundException;
@@ -43,16 +42,10 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.NOT_FOUND, ex.getMessage());
     }
 
-    // 409: oturum STARTED değil. Frontend submit'te 409'u başarı sayıyor, kod değişmemeli.
+    // 409: /logs/sync kapanmış segmente olay gönderdi
     @ExceptionHandler(SessionNotActiveException.class)
     public ResponseEntity<ApiErrorResponse> handleNotActive(SessionNotActiveException ex) {
         return build(HttpStatus.CONFLICT, ex.getMessage());
-    }
-
-    // 400: servis katmanındaki istek kontrolleri
-    @ExceptionHandler(InvalidSessionRequestException.class)
-    public ResponseEntity<ApiErrorResponse> handleInvalidRequest(InvalidSessionRequestException ex) {
-        return build(HttpStatus.BAD_REQUEST, ex.getMessage());
     }
 
     // 400: @Valid @RequestBody hataları

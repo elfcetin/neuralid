@@ -4,8 +4,11 @@ import assert from 'node:assert/strict';
 import { TRANSFER_INSTRUCTION } from './instructions.js';
 import { isValidIbanFormat, normalizeIban, parseAmount, validateTransfer } from './transferForm.js';
 
+// Açıklama sunucudan gelir; burada herhangi bir metin yeter
+const FILLED = { ...TRANSFER_INSTRUCTION, description: 'kira' };
+
 test('talimat kartındaki değerler formu geçer', () => {
-  assert.deepEqual(validateTransfer(TRANSFER_INSTRUCTION), {});
+  assert.deepEqual(validateTransfer(FILLED), {});
 });
 
 test('boş form her alan için hata verir', () => {
@@ -33,13 +36,13 @@ test('tutar: Türkçe biçim', () => {
 });
 
 test('tutar sıfır ya da çok büyükse hata', () => {
-  const base = { ...TRANSFER_INSTRUCTION };
+  const base = FILLED;
   assert.ok(validateTransfer({ ...base, amount: '0' }).amount);
   assert.ok(validateTransfer({ ...base, amount: '0,00' }).amount);
   assert.ok(validateTransfer({ ...base, amount: '2.000.000' }).amount);
 });
 
 test('yalnızca boşluktan oluşan alıcı ve açıklama geçersiz', () => {
-  const errors = validateTransfer({ ...TRANSFER_INSTRUCTION, recipient: '   ', description: ' ' });
+  const errors = validateTransfer({ ...FILLED, recipient: '   ', description: ' ' });
   assert.deepEqual(Object.keys(errors).sort(), ['description', 'recipient']);
 });

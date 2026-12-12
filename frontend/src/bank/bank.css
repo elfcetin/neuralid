@@ -513,11 +513,6 @@
   font-weight: 600;
 }
 
-.risk-mock {
-  font-weight: 400;
-  color: var(--color-text-muted);
-}
-
 .risk-toggle {
   font-size: 0.8rem;
   margin-top: 2px;

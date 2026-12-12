@@ -10,7 +10,8 @@ const EMPTY = { recipient: '', iban: '', amount: '', description: '' };
 
 // TRANSFER segmenti. Form içeriği tarayıcıda kalır; onSubmit yalnızca "gönderildi" der.
 // Açıklama alanı hassas değil: talimattaki sabit, kurgusal metin yazılır ve ham tuş kaydedilir.
-function TransferPage({ busy, onSubmit }) {
+// description: o metin, sunucudan (GET /bank/instructions).
+function TransferPage({ description, busy, onSubmit }) {
   const [values, setValues] = useState(EMPTY);
   const [errors, setErrors] = useState({});
   const areaRef = useEventCapture(Logger.getInstance());
@@ -38,7 +39,7 @@ function TransferPage({ busy, onSubmit }) {
           <dt>Alıcı</dt><dd>{TRANSFER_INSTRUCTION.recipient}</dd>
           <dt>IBAN</dt><dd className="mono">{TRANSFER_INSTRUCTION.iban}</dd>
           <dt>Tutar</dt><dd>{TRANSFER_INSTRUCTION.amount} TL</dd>
-          <dt>Açıklama</dt><dd>{TRANSFER_INSTRUCTION.description}</dd>
+          <dt>Açıklama</dt><dd>{description}</dd>
         </dl>
       </InstructionCard>
 

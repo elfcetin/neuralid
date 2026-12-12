@@ -1,7 +1,6 @@
 import { EventType } from './EventType';
 import { PAGE_RETURN } from './captureEvents';
 import { createEvent, nowMs } from './InteractionEvent';
-import { post } from '../services/apiClient';
 
 const FLUSH_THRESHOLD = 50;
 const FLUSH_INTERVAL_MS = 5000;
@@ -9,9 +8,6 @@ const PAUSE_THRESHOLD_MS = 2000;
 const MAX_BATCH_SIZE = 500;      // backend @Size(max = 500)
 const MAX_KEEPALIVE_BATCH = 200; // keepalive gövde sınırı 64 KB, güvenli pay
 const MAX_SYNC_ATTEMPTS = 3;     // LLD: en fazla 3 deneme
-
-// Varsayılan gönderici. NeuralBank ekranları bankApi.syncEvents verir (mock'ken ağa çıkılmaz).
-const postLogs = (body, options) => post('/api/v1/logs/sync', body, options);
 
 // Duraksamayı kesmeyen olaylar: fare hareketi ve sekmeye dönüş bir eylem değildir
 function isPassive(event) {
@@ -42,7 +38,7 @@ export class Logger {
     this.sequenceNo = 0;
     this.lastEventTime = null;
     this.timer = null;
-    this.send = postLogs;
+    this.send = null;
     // Sekme kapanınca / arka plana geçince buffer'ı keepalive ile gönder
     this.handlePageHide = () => this.flushOnExit();
     this.handleVisibilityChange = () => {
@@ -50,8 +46,8 @@ export class Logger {
     };
   }
 
-  // send: ({ sessionID, events }, { keepalive }) => Promise
-  startSession(sessionId, send = postLogs) {
+  // send: ({ sessionID, events }, { keepalive }) => Promise (bankApi.syncEvents)
+  startSession(sessionId, send) {
     // önceki oturum açık kaldıysa kapat
     this.endSession().catch((err) => console.warn('[Logger] önceki oturum gönderilemedi', err));
     this.sessionId = sessionId;

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { sendBufferedEvents } from './logging/EventBuffer';
 import { Logger } from './logging/Logger';
 import * as bankApi from './services/bankApi';
@@ -27,6 +27,7 @@ const INITIAL = {
   bankSessionId: null,
   segmentSessionId: null, // açık DASHBOARD/TRANSFER segmenti
   challenge: null,        // SMS ekranının ilk kodu
+  transferDescription: null, // talimat kartındaki sabit açıklama (sunucudan)
   stepUpThen: null,       // SMS doğrulanınca gidilecek ekran
   risk: null,             // yalnızca demo: son risk ({ score, segmentScore, reasons })
   action: null,           // yalnızca demo: son karar
@@ -41,6 +42,18 @@ function App() {
   const runRef = useRef(0);
 
   const update = (patch) => setState((s) => ({ ...s, ...patch }));
+
+  // Sekme kapanışı ya da yenileme: açık segment ve oturum ABANDONED olsun. Tamamlanmış oturumda
+  // sunucu bunu yok sayar.
+  const { bankSessionId: openBankSessionId } = state;
+  useEffect(() => {
+    if (!openBankSessionId) return undefined;
+    const handlePageHide = () => {
+      bankApi.endBankSession(openBankSessionId).catch((err) => console.warn('[App] oturum kapatılamadı', err));
+    };
+    window.addEventListener('pagehide', handlePageHide);
+    return () => window.removeEventListener('pagehide', handlePageHide);
+  }, [openBankSessionId]);
 
   // Segmentler effect'te değil, olay fonksiyonlarında açılır: StrictMode effect'leri iki kez
   // çalıştırır, bu da aynı segmenti iki kez açmaya çalışırdı.
@@ -59,19 +72,26 @@ function App() {
 
   function recordAssessment(result) {
     if (MODE !== Mode.DEMO) return;
-    setState((s) => ({ ...s, risk: result.risk ?? s.risk, action: result.action }));
+    update({ risk: result.risk, action: result.action });
   }
 
   // Ekrana geçer; DASHBOARD/TRANSFER ise önce segmentini açar
   async function enter(screen, bankSessionId, isCurrent) {
     const segment = segmentForScreen(screen);
     let segmentSessionId = null;
+    const patch = {};
+    if (screen === Screen.TRANSFER) {
+      // Segment açılmadan önce: metin alınamazsa yarım segment kalmasın
+      const instructions = await bankApi.getInstructions();
+      if (!isCurrent()) return;
+      patch.transferDescription = instructions.transfer.description;
+    }
     if (segment) {
       ({ sessionId: segmentSessionId } = await bankApi.startSegment(bankSessionId, segment));
       if (!isCurrent()) return;
       Logger.getInstance().startSession(segmentSessionId, bankApi.syncEvents);
     }
-    update({ screen, segmentSessionId, challenge: null, stepUpThen: null });
+    update({ ...patch, screen, segmentSessionId, challenge: null, stepUpThen: null });
   }
 
   async function follow(route, bankSessionId, isCurrent) {
@@ -199,7 +219,9 @@ function App() {
         );
         break;
       case Screen.TRANSFER:
-        content = <TransferPage busy={busy} onSubmit={handleSubmitTransfer} />;
+        content = (
+          <TransferPage description={state.transferDescription} busy={busy} onSubmit={handleSubmitTransfer} />
+        );
         break;
       case Screen.STEP_UP:
         content = (

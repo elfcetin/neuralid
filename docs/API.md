@@ -95,7 +95,7 @@ Akışın ayrıntıları:
 
 ### `POST /bank-sessions/{bankSessionId}/segments/{sessionId}/complete`
 
-Segmenti kapatır. Özellik çıkarma, doğrulama ve risk hesabı **bu istek içinde, sırayla** yapılır; mevcut async listener'ın yerini bu alır. Üç segment için de çalışır; TRANSFER bununla kapatılırsa transfer de `COMPLETED` olur (`/transfer` aynı işi yapar, cevabında ayrıca `transferStatus` döner; arayüz onu kullanır).
+Segmenti kapatır. Özellik çıkarma, doğrulama ve risk hesabı **bu istek içinde, sırayla** yapılır; arka planda iş kalmaz. Üç segment için de çalışır; TRANSFER bununla kapatılırsa transfer de `COMPLETED` olur (`/transfer` aynı işi yapar, cevabında ayrıca `transferStatus` döner; arayüz onu kullanır).
 
 `profileStatus`: `ENROLLING` (profil henüz yok ya da bu segment profile girdi) | `SCORED` | `UNSCORED` (doğrulama yapılamadı; `enrolledCount` 0). Profile yalnızca hesap sahibinin COLLECTION oturumları girer; saldırgan ve demo oturumları `enrolledCount`'u artırmaz.
 
@@ -186,7 +186,7 @@ Son risk değeri; demo göstergesinin yenilenmesi için. COLLECTION modunda 404.
 
 ### `GET /bank/instructions`
 
-Transfer açıklama alanına yazılacak sabit metin. Tek kaynağı backend'deki `TransferFeatureExtractor.DESCRIPTION_TEXT`; `desc_*` özellikleri aynı metinden türetilir. Frontend 5. adımda bunu kullanacak.
+Transfer açıklama alanına yazılacak sabit metin. Tek kaynağı backend'deki `TransferFeatureExtractor.DESCRIPTION_TEXT`; `desc_*` özellikleri aynı metinden türetilir. Arayüz, transfer sayfasını açmadan önce buradan okur.
 
 ```json
 // 200
@@ -219,9 +219,7 @@ Etkin eşikleri ve kural puanlarını salt okunur olarak döner.
 
 ## Kaldırılanlar ve kalanlar
 
-Kaldırıldı: `GET /tasks`, `GET /tasks/next`, `GET /tasks/code-entry`, `GET /tasks/{id}`.
-
-Eski arayüzle birlikte 5. adımda kaldırılacak: `POST /sessions/start`, `POST /sessions/submit`, `POST /sessions/{id}/abandon`. Bunlarla açılan oturumlar profile girmez.
+Kaldırıldı: `GET /tasks`, `GET /tasks/next`, `GET /tasks/code-entry`, `GET /tasks/{id}`, `POST /sessions/start`, `POST /sessions/submit`, `POST /sessions/{id}/abandon`.
 
 Kalıyor:
 

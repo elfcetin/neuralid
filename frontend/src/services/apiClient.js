@@ -3,7 +3,7 @@ const TIMEOUT_MS = 10000;
 
 // Non-2xx cevaplarda fırlatılır (LLD: ApiError(status, message)).
 // code: docs/API.md'deki makine kodu (ör. INVALID_CREDENTIALS); details: koda özgü ek alanlar
-// (ör. WRONG_CODE için { attemptsLeft }). Gövdeden okunması 5. adımda eklenecek.
+// (ör. WRONG_CODE için { attemptsLeft }). Gövde JSON değilse (ör. proxy hatası) ikisi de null.
 export class ApiError extends Error {
   constructor(status, message, code = null, details = null) {
     super(message);
@@ -14,6 +14,21 @@ export class ApiError extends Error {
   }
 }
 
+async function toApiError(response) {
+  let body = null;
+  try {
+    body = JSON.parse(await response.text());
+  } catch {
+    // JSON olmayan gövde
+  }
+  if (body === null || typeof body !== 'object') return new ApiError(response.status, `HTTP ${response.status}`);
+  const { code = null, message, ...details } = body;
+  delete details.status;
+  delete details.error;
+  return new ApiError(response.status, message ?? `HTTP ${response.status}`, code,
+    Object.keys(details).length > 0 ? details : null);
+}
+
 async function request(path, options = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
@@ -21,7 +36,7 @@ async function request(path, options = {}) {
   try {
     const response = await fetch(path, { ...options, signal: controller.signal });
     if (!response.ok) {
-      throw new ApiError(response.status, `HTTP ${response.status}`);
+      throw await toApiError(response);
     }
     // 202/204 gibi cevaplarda gövde boş olabilir
     const text = await response.text();
@@ -39,8 +54,8 @@ export function get(path) {
 export function post(path, body, { keepalive = false } = {}) {
   return request(path, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
     keepalive,
   });
 }
