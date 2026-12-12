@@ -1,0 +1,100 @@
+package neuralid.backend.service.bank;
+
+import neuralid.backend.db.BankAccount;
+import neuralid.backend.db.BankAccountRepository;
+import neuralid.backend.db.BankMode;
+import neuralid.backend.db.ParticipantRepository;
+import neuralid.backend.db.TaskSession;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
+
+// Demo hesapları. Kullanıcı adının düz hâli ne saklanır ne loglanır.
+@Service
+public class AuthService {
+
+    static final int MIN_PASSWORD_LENGTH = 6;
+    static final int MAX_PASSWORD_LENGTH = 64;
+    // BCrypt yalnızca ilk 72 baytı kullanır (Türkçe harfler 2 bayt)
+    static final int MAX_PASSWORD_BYTES = 72;
+
+    private final BankAccountRepository accountRepository;
+    private final ParticipantRepository participantRepository;
+    private final BankSessionService bankSessionService;
+    private final PasswordEncoder passwordEncoder;
+
+    public AuthService(BankAccountRepository accountRepository,
+                       ParticipantRepository participantRepository,
+                       BankSessionService bankSessionService,
+                       PasswordEncoder passwordEncoder) {
+        this.accountRepository = accountRepository;
+        this.participantRepository = participantRepository;
+        this.bankSessionService = bankSessionService;
+        this.passwordEncoder = passwordEncoder;
+    }
+
+    @Transactional
+    public UUID register(String username, String password, String actorCode, Boolean consentGiven) {
+        if (!Boolean.TRUE.equals(consentGiven)) {
+            throw new BankException(BankError.CONSENT_REQUIRED, "consentGiven must be true");
+        }
+        if (!ParticipantIds.isValid(username)) {
+            throw new BankException(BankError.VALIDATION, "username must match ^[A-Z0-9-]{2,20}$");
+        }
+        if (password == null || password.length() < MIN_PASSWORD_LENGTH || password.length() > MAX_PASSWORD_LENGTH
+                || exceedsBcryptLimit(password)) {
+            throw new BankException(BankError.VALIDATION, "password must be " + MIN_PASSWORD_LENGTH + "-"
+                    + MAX_PASSWORD_LENGTH + " characters and at most " + MAX_PASSWORD_BYTES + " bytes");
+        }
+        if (!ParticipantIds.normalize(username).equals(ParticipantIds.normalize(actorCode))) {
+            throw new BankException(BankError.ACTOR_MISMATCH, "Only the account owner can register");
+        }
+
+        UUID participantId = ParticipantIds.of(username);
+        if (accountRepository.existsById(participantId)) {
+            throw usernameTaken();
+        }
+        participantRepository.insertIfAbsent(participantId);
+        try {
+            accountRepository.saveAndFlush(new BankAccount(participantId, passwordEncoder.encode(password)));
+        } catch (DataIntegrityViolationException e) {
+            // Aynı anda gelen ikinci kayıt isteği
+            throw usernameTaken();
+        }
+        return participantId;
+    }
+
+    // Şifreyi doğrular; bank oturumunu ve LOGIN segmentini açar
+    @Transactional
+    public TaskSession login(String username, String password, String actorCode, BankMode mode) {
+        if (username == null || password == null || mode == null || !ParticipantIds.isValid(actorCode)) {
+            throw new BankException(BankError.VALIDATION,
+                    "username, password, mode and a valid actorCode are required");
+        }
+        BankAccount account = ParticipantIds.isValid(username)
+                ? accountRepository.findById(ParticipantIds.of(username)).orElse(null)
+                : null;
+        if (account == null || exceedsBcryptLimit(password)
+                || !passwordEncoder.matches(password, account.getPasswordHash())) {
+            throw new BankException(BankError.INVALID_CREDENTIALS, "Invalid username or password");
+        }
+
+        // Saldırgan rolündeki kişinin kendi hesabı olmayabilir. Kod yalnızca onay ekranı geçilince
+        // girilebildiği için katılımcı onay vermiş olarak eklenir.
+        UUID actorId = ParticipantIds.of(actorCode);
+        participantRepository.insertIfAbsent(actorId);
+        return bankSessionService.open(account.getParticipantId(), actorId, mode);
+    }
+
+    private static boolean exceedsBcryptLimit(String password) {
+        return password.getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES;
+    }
+
+    private static BankException usernameTaken() {
+        return new BankException(BankError.USERNAME_TAKEN, "Account already exists");
+    }
+}

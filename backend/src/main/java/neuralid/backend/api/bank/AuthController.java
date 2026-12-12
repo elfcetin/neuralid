@@ -1,0 +1,40 @@
+package neuralid.backend.api.bank;
+
+import neuralid.backend.db.TaskSession;
+import neuralid.backend.service.bank.AuthService;
+import neuralid.backend.service.bank.ParticipantIds;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api/v1/auth")
+public class AuthController {
+
+    private final AuthService authService;
+
+    public AuthController(AuthService authService) {
+        this.authService = authService;
+    }
+
+    @PostMapping("/register")
+    @ResponseStatus(HttpStatus.CREATED)
+    public RegisterResponse register(@RequestBody RegisterRequest request) {
+        UUID participantId = authService.register(
+                request.username(), request.password(), request.actorCode(), request.consentGiven());
+        return new RegisterResponse(participantId, ParticipantIds.normalize(request.username()));
+    }
+
+    @PostMapping("/login")
+    @ResponseStatus(HttpStatus.CREATED)
+    public LoginResponse login(@RequestBody LoginRequest request) {
+        TaskSession segment = authService.login(
+                request.username(), request.password(), request.actorCode(), request.mode());
+        return new LoginResponse(segment.getBankSessionId(), SegmentResponse.of(segment));
+    }
+}

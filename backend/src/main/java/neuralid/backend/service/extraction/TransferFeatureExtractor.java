@@ -25,8 +25,9 @@ import static neuralid.backend.service.extraction.KeyCategories.SPACE;
 public class TransferFeatureExtractor implements FeatureExtractor {
 
     /**
-     * Talimat kartındaki sabit açıklama; frontend/src/bank/instructions.js TRANSFER_INSTRUCTION.description
-     * ile aynı olmalı. Değişirse özellik adları da değişir ve mevcut TRANSFER profilleri geçersiz olur.
+     * Talimat kartındaki sabit açıklamanın tek kaynağı; istemciye GET /bank/instructions ile verilir
+     * (frontend/src/bank/instructions.js 5. adımda oradan okuyacak, o zamana kadar aynı metni taşır).
+     * Değişirse özellik adları da değişir ve mevcut TRANSFER profilleri geçersiz olur.
      */
     public static final String DESCRIPTION_TEXT = "Aralık ayı kira payı, teşekkürler";
 

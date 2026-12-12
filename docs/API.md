@@ -1,6 +1,6 @@
-# NeuralBank API (taslak)
+# NeuralBank API
 
-Durum: taslak, henüz uygulanmadı. Plan ve gerekçeler: [PLAN.md](PLAN.md).
+Durum: kimlik, bank oturumu, segment, `transfer`, `end` ve talimat uç noktaları uygulandı (3. adım). Risk motoru 6. adımda (o zamana kadar DEMO'da da `action` hep `ALLOW`, `risk` hep `null`), step-up ve `GET …/risk` 7. adımda, `/admin` 8. adımda. Plan ve gerekçeler: [PLAN.md](PLAN.md).
 
 ## Genel kurallar
 
@@ -10,6 +10,8 @@ Durum: taslak, henüz uygulanmadı. Plan ve gerekçeler: [PLAN.md](PLAN.md).
   ```json
   {"status":409,"error":"Conflict","code":"SEGMENT_OUT_OF_ORDER","message":"..."}
   ```
+
+  NeuralBank hatalarında ve istek biçimi hatalarında (`VALIDATION`) `code` her zaman vardır; diğer hatalarda (ör. `/logs/sync` 404/409) alan hiç yazılmaz.
 
 - Mevcut `POST /logs/sync` isteği **değişmiyor** (alan adı `sessionID` olarak kalıyor). Yeni uç noktalarda alan adları `sessionId` biçiminde.
 - Form içerikleri sunucuya hiç gitmez: IBAN, tutar, alıcı ve açıklama tarayıcıda kalır. Sunucu yalnızca olayları ve "DONE" bilgisini alır.
@@ -30,7 +32,7 @@ Durum: taslak, henüz uygulanmadı. Plan ve gerekçeler: [PLAN.md](PLAN.md).
 
 ### `POST /auth/register`
 
-İlk girişte hesap oluşturur. Yalnızca hesabın sahibi kaydolabilir: `actorCode` ile `username` aynı olmalı.
+İlk girişte hesap oluşturur. Yalnızca hesabın sahibi kaydolabilir: `actorCode` ile `username` aynı olmalı. İki kod da karşılaştırılmadan önce kırpılıp büyük harfe çevrilir (`" p07 "` → `P07`); cevaptaki `username` bu hâlidir.
 
 ```json
 // istek
@@ -41,7 +43,7 @@ Durum: taslak, henüz uygulanmadı. Plan ve gerekçeler: [PLAN.md](PLAN.md).
 
 | Durum | code | Ne zaman |
 |---|---|---|
-| 400 | `VALIDATION` | şifre 6–64 karakter değil, ya da kod deseni (`^[A-Z0-9-]{2,20}$`) tutmuyor |
+| 400 | `VALIDATION` | şifre 6–64 karakter değil ya da UTF-8 olarak 72 bayttan uzun (BCrypt sınırı; Türkçe harfler 2 bayt), ya da kod deseni (`^[A-Z0-9-]{2,20}$`) tutmuyor |
 | 400 | `CONSENT_REQUIRED` | `consentGiven` true değil |
 | 403 | `ACTOR_MISMATCH` | `actorCode` ≠ `username` |
 | 409 | `USERNAME_TAKEN` | hesap zaten var |
@@ -60,11 +62,12 @@ Durum: taslak, henüz uygulanmadı. Plan ve gerekçeler: [PLAN.md](PLAN.md).
 | Durum | code | Ne zaman |
 |---|---|---|
 | 401 | `INVALID_CREDENTIALS` | kullanıcı yok ya da şifre yanlış; ikisi için aynı mesaj |
-| 400 | `VALIDATION` | eksik ya da geçersiz alan |
-| 429 | `TOO_MANY_ATTEMPTS` | isteğe bağlı: aynı kullanıcı adıyla 5 dakikada 10 hatalı deneme |
+| 400 | `VALIDATION` | eksik alan, geçersiz `actorCode` ya da `mode` |
+| 429 | `TOO_MANY_ATTEMPTS` | isteğe bağlı, uygulanmadı: aynı kullanıcı adıyla 5 dakikada 10 hatalı deneme |
 
 Akışın ayrıntıları:
 
+- `actorCode` için `participant` satırı yoksa `consent_given = true` ile oluşturulur (saldırgan rolündeki kişinin hesabı olmayabilir). İstekte ayrı bir onay alanı yok; kod yalnızca onay ekranı geçilince girilebildiği için onay var sayılır.
 - Login sayfasındaki olaylar, mevcut `CodeEntryBuffer` deseniyle istemcide birikir. Başarılı girişten sonra `loginSegment.sessionId` ile `/logs/sync`'e gönderilir, ardından segment `complete` edilir. 401 gelirse tampon temizlenir.
 - Sunucu `participantId = UUIDv5(username, NEURALID_NAMESPACE)` değerini kendisi hesaplar; kullanıcı adının düz hâli saklanmaz. Java'daki karşılığı `participantId.test.js` içindeki sabit örnekle test edilir.
 
@@ -84,11 +87,13 @@ Akışın ayrıntıları:
 | 404 | `BANK_SESSION_NOT_FOUND` | |
 | 409 | `BANK_SESSION_CLOSED` | oturum ACTIVE değil |
 | 409 | `SEGMENT_OUT_OF_ORDER` | sıra LOGIN → DASHBOARD → TRANSFER ve her segment bir kez |
-| 400 | `VALIDATION` | bilinmeyen segment |
+| 400 | `VALIDATION` | `DASHBOARD` ya da `TRANSFER` değil (LOGIN'i `/auth/login` açar) |
 
 ### `POST /bank-sessions/{bankSessionId}/segments/{sessionId}/complete`
 
-Segmenti kapatır. Özellik çıkarma, doğrulama ve risk hesabı **bu istek içinde, sırayla** yapılır; mevcut async listener'ın yerini bu alır.
+Segmenti kapatır. Özellik çıkarma, doğrulama ve risk hesabı **bu istek içinde, sırayla** yapılır; mevcut async listener'ın yerini bu alır. Üç segment için de çalışır; TRANSFER bununla kapatılırsa transfer de `COMPLETED` olur (`/transfer` aynı işi yapar, cevabında ayrıca `transferStatus` döner; arayüz onu kullanır).
+
+`profileStatus`: `ENROLLING` (profil henüz yok ya da bu segment profile girdi) | `SCORED` | `UNSCORED` (doğrulama yapılamadı; `enrolledCount` 0). Profile yalnızca hesap sahibinin COLLECTION oturumları girer; saldırgan ve demo oturumları `enrolledCount`'u artırmaz.
 
 ```json
 // 200, DEMO modu
@@ -117,7 +122,7 @@ Segmenti kapatır. Özellik çıkarma, doğrulama ve risk hesabı **bu istek iç
 |---|---|---|
 | 404 | `BANK_SESSION_NOT_FOUND` / `SEGMENT_NOT_FOUND` | |
 | 409 | `SEGMENT_NOT_ACTIVE` | segment zaten kapalı; istemci tekrar gönderimde bunu başarı sayabilir (mevcut submit davranışı gibi) |
-| 500 | `EXTRACTION_FAILED` | segment FAILED olur, akış ALLOW ile devam eder |
+| 500 | `EXTRACTION_FAILED` | segment FAILED olur; istemci ALLOW gibi devam eder, sonraki segment açılabilir |
 
 ### `POST /bank-sessions/{bankSessionId}/transfer`
 
@@ -135,8 +140,11 @@ TRANSFER segmentini kapatır ve transfer kararını verir.
 | Durum | code |
 |---|---|
 | 404 | `BANK_SESSION_NOT_FOUND` / `SEGMENT_NOT_FOUND` |
+| 400 | `VALIDATION` (`sessionId` yok) |
+| 409 | `SEGMENT_OUT_OF_ORDER` (segment TRANSFER değil; açık kalır) |
 | 409 | `SEGMENT_NOT_ACTIVE` |
-| 409 | `BANK_SESSION_CLOSED` |
+| 409 | `BANK_SESSION_CLOSED` (tamamlanmış transferin tekrarı da bunu alır) |
+| 500 | `EXTRACTION_FAILED` (transfer yine `COMPLETED` olur) |
 
 ### `POST /bank-sessions/{bankSessionId}/step-up`
 
@@ -164,11 +172,22 @@ Simüle SMS kodu üretir. SMS gerçek değil, o yüzden kod cevapta döner. Yaln
 
 ### `POST /bank-sessions/{bankSessionId}/end`
 
-Çıkış ya da sekme kapanışı. Açık segmentler ABANDONED olur. Cevap 204; tekrar çağrı da 204 döner.
+Çıkış ya da sekme kapanışı. Açık segmentler ve ACTIVE oturum ABANDONED olur; COMPLETED ya da BLOCKED oturum değişmez. Cevap 204; tekrar çağrı da 204 döner. Oturum yoksa 404 `BANK_SESSION_NOT_FOUND`.
 
 ### `GET /bank-sessions/{bankSessionId}/risk`
 
 Son risk değeri; demo göstergesinin yenilenmesi için. COLLECTION modunda 404.
+
+## Talimat metni
+
+### `GET /bank/instructions`
+
+Transfer açıklama alanına yazılacak sabit metin. Tek kaynağı backend'deki `TransferFeatureExtractor.DESCRIPTION_TEXT`; `desc_*` özellikleri aynı metinden türetilir. Frontend 5. adımda bunu kullanacak.
+
+```json
+// 200
+{"transfer":{"description":"Aralık ayı kira payı, teşekkürler"}}
+```
 
 ## Analist
 
@@ -196,7 +215,9 @@ Etkin eşikleri ve kural puanlarını salt okunur olarak döner.
 
 ## Kaldırılanlar ve kalanlar
 
-Kaldırılıyor: `GET /tasks`, `GET /tasks/next`, `GET /tasks/code-entry`, `GET /tasks/{id}`, `POST /sessions/start`, `POST /sessions/submit`, `POST /sessions/{id}/abandon`.
+Kaldırıldı: `GET /tasks`, `GET /tasks/next`, `GET /tasks/code-entry`, `GET /tasks/{id}`.
+
+Eski arayüzle birlikte 5. adımda kaldırılacak: `POST /sessions/start`, `POST /sessions/submit`, `POST /sessions/{id}/abandon`. Bunlarla açılan oturumlar profile girmez.
 
 Kalıyor:
 

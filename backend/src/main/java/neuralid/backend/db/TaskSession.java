@@ -37,6 +37,10 @@ public class TaskSession {
     @Column(name = "submitted_at")
     private OffsetDateTime submittedAt;
 
+    // NeuralBank segmentinin bank oturumu; eski görev oturumlarında null
+    @Column(name = "bank_session_id")
+    private UUID bankSessionId;
+
     protected TaskSession() {
         // JPA için gerekli boş constructor
     }
@@ -48,6 +52,11 @@ public class TaskSession {
         this.startedAt = OffsetDateTime.now();
     }
 
+    public TaskSession(Participant participant, Task task, UUID bankSessionId) {
+        this(participant, task);
+        this.bankSessionId = bankSessionId;
+    }
+
     public UUID getSessionId() { return sessionId; }
     public Participant getParticipant() { return participant; }
     public Task getTask() { return task; }
@@ -56,6 +65,7 @@ public class TaskSession {
     public Boolean getCorrect() { return correct; }
     public OffsetDateTime getStartedAt() { return startedAt; }
     public OffsetDateTime getSubmittedAt() { return submittedAt; }
+    public UUID getBankSessionId() { return bankSessionId; }
 
     public void setStatus(SessionStatus status) { this.status = status; }
     public void setFinalAnswer(String finalAnswer) { this.finalAnswer = finalAnswer; }

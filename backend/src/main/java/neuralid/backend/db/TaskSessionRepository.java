@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -16,4 +17,11 @@ public interface TaskSessionRepository extends JpaRepository<TaskSession, UUID> 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select s from TaskSession s join fetch s.task where s.sessionId = :sessionId")
     Optional<TaskSession> findByIdForUpdate(@Param("sessionId") UUID sessionId);
+
+    int countByBankSessionId(UUID bankSessionId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from TaskSession s where s.bankSessionId = :bankSessionId and s.status = :status")
+    List<TaskSession> findOpenSegmentsForUpdate(@Param("bankSessionId") UUID bankSessionId,
+                                                @Param("status") SessionStatus status);
 }

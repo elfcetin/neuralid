@@ -1,0 +1,436 @@
+package neuralid.backend.api.bank;
+
+import neuralid.backend.service.bank.ParticipantIds;
+import neuralid.backend.service.extraction.TransferFeatureExtractor;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.flyway.autoconfigure.FlywayMigrationStrategy;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Bean;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * NeuralBank API'si uçtan uca: HTTP → servis → gerçek PostgreSQL. Geliştirme verisine dokunmaz: her şey
+ * ayrı {@value #SCHEMA} şemasında çalışır, şema baştan kurulur ve sonunda silinir. Her test kendi
+ * katılımcı kodlarını kullanır.
+ */
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:postgresql://localhost:5432/${DB_NAME}?currentSchema=" + BankApiIntegrationTest.SCHEMA,
+        "spring.flyway.default-schema=" + BankApiIntegrationTest.SCHEMA,
+        "spring.flyway.schemas=" + BankApiIntegrationTest.SCHEMA,
+        "spring.flyway.clean-disabled=false",
+        "neuralid.verification.enroll-sessions=3"
+})
+@AutoConfigureMockMvc
+@DirtiesContext
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class BankApiIntegrationTest {
+
+    static final String SCHEMA = "neuralbank_test";
+
+    private static final String PASSWORD = "demo-şifre-1";
+    private static final AtomicInteger CODES = new AtomicInteger();
+
+    @TestConfiguration
+    static class CleanSchema {
+        @Bean
+        FlywayMigrationStrategy cleanTestSchema() {
+            return flyway -> {
+                // clean yalnızca test şemasında çalışabilir
+                assertEquals(List.of(SCHEMA), List.of(flyway.getConfiguration().getSchemas()));
+                flyway.clean();
+                flyway.migrate();
+            };
+        }
+    }
+
+    @Autowired
+    private MockMvc mockMvc;
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    private final ObjectMapper json = new ObjectMapper();
+
+    @AfterAll
+    void dropSchema() {
+        jdbc.execute("DROP SCHEMA " + SCHEMA + " CASCADE");
+    }
+
+    // --- Ana senaryo -----------------------------------------------------------
+
+    @Test
+    void registerLoginAndThreeSegmentsProduceVectorsAndVerifications() throws Exception {
+        String owner = register();
+
+        JsonNode login = login(owner, owner, "COLLECTION");
+        String bank = login.path("bankSessionId").asString();
+        String loginSegment = login.path("loginSegment").path("sessionId").asString();
+        assertEquals("LOGIN", login.path("loginSegment").path("segment").asString());
+        assertTrue(login.path("loginSegment").path("startedAt").asString().endsWith("Z"));
+
+        sync(loginSegment, """
+                {"eventType":"FOCUS","timestamp":1000,"value":"password","sequenceNo":0},
+                {"eventType":"KEYSTROKE","timestamp":1100,"value":"LETTER","sequenceNo":1},
+                {"eventType":"KEY_UP","timestamp":1190,"value":"LETTER","sequenceNo":2},
+                {"eventType":"PASTE","timestamp":1300,"value":"password:12","sequenceNo":3}""");
+        complete(bank, loginSegment)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.segment").value("LOGIN"))
+                .andExpect(jsonPath("$.profileStatus").value("ENROLLING"))
+                .andExpect(jsonPath("$.enrolledCount").value(1))
+                .andExpect(jsonPath("$.requiredSessions").value(3))
+                .andExpect(jsonPath("$.action").value("ALLOW"))
+                .andExpect(jsonPath("$.risk").isEmpty())
+                .andExpect(jsonPath("$.length()").value(6));
+
+        String dashboard = startSegment(bank, "DASHBOARD");
+        complete(bank, dashboard).andExpect(status().isOk());
+        String transfer = startSegment(bank, "TRANSFER");
+        transfer(bank, transfer)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.transferStatus").value("COMPLETED"))
+                .andExpect(jsonPath("$.action").value("ALLOW"))
+                .andExpect(jsonPath("$.risk").isEmpty())
+                .andExpect(jsonPath("$.length()").value(3));
+
+        // Cevap döndüğünde satırlar hazır: işlem eşzamanlı
+        for (String segment : List.of(loginSegment, dashboard, transfer)) {
+            assertEquals("PROCESSED", text("SELECT status FROM task_session WHERE session_id = ?", segment));
+            assertEquals(1, count("SELECT count(*) FROM behavior_vector WHERE session_id = ?", segment));
+            assertEquals("ENROLLING", text("SELECT status FROM session_verification WHERE session_id = ?", segment));
+        }
+        assertEquals(90.0, feature(loginSegment, "pwd_dwellMeanMs"));
+        assertEquals(1.0, feature(loginSegment, "pasteCount"));
+        assertEquals("COMPLETED", text("SELECT status FROM bank_session WHERE bank_session_id = ?", bank));
+        assertEquals("COMPLETED", text("SELECT transfer_status FROM bank_session WHERE bank_session_id = ?", bank));
+    }
+
+    @Test
+    void completeAlsoClosesTheTransferSegment() throws Exception {
+        String owner = register();
+        Visit visit = openUntilTransfer(owner, owner, "COLLECTION");
+
+        complete(visit.bank, visit.transfer)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.segment").value("TRANSFER"));
+
+        assertEquals("COMPLETED", text("SELECT status FROM bank_session WHERE bank_session_id = ?", visit.bank));
+    }
+
+    // --- Profile giren oturumlar -------------------------------------------------
+
+    @Test
+    void profileIsBuiltOnlyFromGenuineCollectionSessions() throws Exception {
+        String owner = register();
+        String attacker = newCode();     // hesabı yok, yalnızca kendi kodu var
+        List<UUID> genuine = new ArrayList<>();
+
+        genuine.add(visitLogin(owner, owner, "COLLECTION", "ENROLLING", 1));
+        visitLogin(owner, attacker, "COLLECTION", "ENROLLING", 1);       // saldırgan: sayılmaz
+        visitLogin(owner, owner, "DEMO", "ENROLLING", 1);                // demo: sayılmaz
+        genuine.add(visitLogin(owner, owner, "COLLECTION", "ENROLLING", 2));
+        visitLogin(owner, attacker, "DEMO", "ENROLLING", 2);
+        assertEquals(0, profiles(owner));
+        genuine.add(visitLogin(owner, owner, "COLLECTION", "ENROLLING", 3));
+
+        assertEquals(1, profiles(owner));
+        UUID[] used = jdbc.queryForObject("SELECT session_ids FROM participant_profile WHERE participant_id = ?",
+                (rs, i) -> (UUID[]) rs.getArray(1).getArray(), ParticipantIds.of(owner));
+        assertEquals(genuine, List.of(used));
+
+        // Profil varken hepsi skorlanır; saldırgan oturumu da hesap sahibinin profiliyle
+        UUID attack = visitLogin(owner, attacker, "COLLECTION", "SCORED", 3);
+        visitLogin(owner, owner, "DEMO", "SCORED", 3);
+        visitLogin(owner, owner, "COLLECTION", "SCORED", 3);
+        assertEquals(1, count("SELECT count(*) FROM session_verification WHERE score IS NOT NULL AND session_id = ?",
+                attack.toString()));
+        assertEquals(ParticipantIds.of(owner).toString(),
+                text("SELECT participant_id::text FROM task_session WHERE session_id = ?", attack.toString()));
+        assertEquals(0, profiles(attacker));
+        assertEquals(1, profiles(owner));
+    }
+
+    @Test
+    void genuineIsDerivedFromAccountAndActor() throws Exception {
+        String owner = register();
+        String attacker = newCode();
+
+        String own = login(owner, " " + owner.toLowerCase() + " ", "COLLECTION").path("bankSessionId").asString();
+        String other = login(owner, attacker, "DEMO").path("bankSessionId").asString();
+
+        assertEquals("t", text("SELECT CASE WHEN genuine THEN 't' ELSE 'f' END FROM bank_session WHERE bank_session_id = ?", own));
+        assertEquals("f", text("SELECT CASE WHEN genuine THEN 't' ELSE 'f' END FROM bank_session WHERE bank_session_id = ?", other));
+        assertEquals("DEMO", text("SELECT mode FROM bank_session WHERE bank_session_id = ?", other));
+        assertEquals(ParticipantIds.of(attacker).toString(),
+                text("SELECT actor_id::text FROM bank_session WHERE bank_session_id = ?", other));
+    }
+
+    // --- Kimlik ------------------------------------------------------------------
+
+    @Test
+    void registerStoresOnlyBcryptHash() throws Exception {
+        String code = newCode();
+        register(code.toLowerCase(), PASSWORD, code, true)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.participantId").value(ParticipantIds.of(code).toString()))
+                .andExpect(jsonPath("$.username").value(code));
+
+        String hash = jdbc.queryForObject("SELECT password_hash FROM bank_account WHERE participant_id = ?",
+                String.class, ParticipantIds.of(code));
+        assertTrue(hash.startsWith("$2"));
+        assertTrue(new BCryptPasswordEncoder().matches(PASSWORD, hash));
+    }
+
+    @Test
+    void registerErrors() throws Exception {
+        String code = register();
+
+        expectError(register(code, PASSWORD, code, true), 409, "USERNAME_TAKEN");
+        expectError(register(newCode(), PASSWORD, code, true), 403, "ACTOR_MISMATCH");
+        expectError(register(newCode(), PASSWORD, code, false), 400, "CONSENT_REQUIRED");
+        expectError(register("P", PASSWORD, "P", true), 400, "VALIDATION");
+        String fresh = newCode();
+        expectError(register(fresh, "12345", fresh, true), 400, "VALIDATION");
+        expectError(register(fresh, "x".repeat(65), fresh, true), 400, "VALIDATION");
+        expectError(register(fresh, "ş".repeat(37), fresh, true), 400, "VALIDATION");   // 74 bayt > BCrypt sınırı
+        register(fresh, "x".repeat(64), fresh, true).andExpect(status().isCreated());
+    }
+
+    @Test
+    void loginErrors() throws Exception {
+        String code = register();
+
+        expectError(loginRequest(code, "yanlis-sifre", code, "COLLECTION"), 401, "INVALID_CREDENTIALS");
+        expectError(loginRequest(newCode(), PASSWORD, code, "COLLECTION"), 401, "INVALID_CREDENTIALS");
+        expectError(loginRequest(code, PASSWORD, "!", "COLLECTION"), 400, "VALIDATION");
+        expectError(loginRequest(code, PASSWORD, code, "OTHER"), 400, "VALIDATION");
+        expectError(postJson("/api/v1/auth/login", "{}"), 400, "VALIDATION");
+    }
+
+    // --- Segment ve oturum durumları -----------------------------------------------
+
+    @Test
+    void segmentsOpenInOrderAndOnlyOnce() throws Exception {
+        String owner = register();
+        String bank = login(owner, owner, "COLLECTION").path("bankSessionId").asString();
+
+        expectError(startSegmentRequest(bank, "TRANSFER"), 409, "SEGMENT_OUT_OF_ORDER");
+        expectError(startSegmentRequest(bank, "LOGIN"), 400, "VALIDATION");
+        expectError(startSegmentRequest(bank, "OTHER"), 400, "VALIDATION");
+        startSegment(bank, "DASHBOARD");
+        expectError(startSegmentRequest(bank, "DASHBOARD"), 409, "SEGMENT_OUT_OF_ORDER");
+        expectError(startSegmentRequest(UUID.randomUUID().toString(), "DASHBOARD"), 404, "BANK_SESSION_NOT_FOUND");
+    }
+
+    @Test
+    void completeErrors() throws Exception {
+        String owner = register();
+        JsonNode first = login(owner, owner, "COLLECTION");
+        JsonNode second = login(owner, owner, "COLLECTION");
+        String bank = first.path("bankSessionId").asString();
+        String segment = first.path("loginSegment").path("sessionId").asString();
+
+        expectError(complete(UUID.randomUUID().toString(), segment), 404, "BANK_SESSION_NOT_FOUND");
+        expectError(complete(bank, UUID.randomUUID().toString()), 404, "SEGMENT_NOT_FOUND");
+        // Başka bank oturumunun segmenti
+        expectError(complete(second.path("bankSessionId").asString(), segment), 404, "SEGMENT_NOT_FOUND");
+        complete(bank, segment).andExpect(status().isOk());
+        expectError(complete(bank, segment), 409, "SEGMENT_NOT_ACTIVE");
+    }
+
+    @Test
+    void transferRequiresTheTransferSegmentAndAnOpenSession() throws Exception {
+        String owner = register();
+        JsonNode login = login(owner, owner, "COLLECTION");
+        String bank = login.path("bankSessionId").asString();
+        String loginSegment = login.path("loginSegment").path("sessionId").asString();
+
+        expectError(transfer(bank, loginSegment), 409, "SEGMENT_OUT_OF_ORDER");
+        // Reddedilen istek segmenti kapatmaz
+        assertEquals("STARTED", text("SELECT status FROM task_session WHERE session_id = ?", loginSegment));
+        expectError(postJson("/api/v1/bank-sessions/" + bank + "/transfer", "{}"), 400, "VALIDATION");
+
+        Visit visit = openUntilTransfer(owner, owner, "COLLECTION");
+        transfer(visit.bank, visit.transfer).andExpect(status().isOk());
+        expectError(transfer(visit.bank, visit.transfer), 409, "BANK_SESSION_CLOSED");
+    }
+
+    @Test
+    void endAbandonsOpenSegmentsAndIsIdempotent() throws Exception {
+        String owner = register();
+        JsonNode login = login(owner, owner, "COLLECTION");
+        String bank = login.path("bankSessionId").asString();
+        String loginSegment = login.path("loginSegment").path("sessionId").asString();
+        complete(bank, loginSegment).andExpect(status().isOk());
+        String dashboard = startSegment(bank, "DASHBOARD");
+
+        end(bank).andExpect(status().isNoContent());
+        end(bank).andExpect(status().isNoContent());
+
+        assertEquals("PROCESSED", text("SELECT status FROM task_session WHERE session_id = ?", loginSegment));
+        assertEquals("ABANDONED", text("SELECT status FROM task_session WHERE session_id = ?", dashboard));
+        assertEquals("ABANDONED", text("SELECT status FROM bank_session WHERE bank_session_id = ?", bank));
+        assertEquals(1, count("SELECT count(*) FROM bank_session WHERE ended_at IS NOT NULL AND bank_session_id = ?", bank));
+        expectError(startSegmentRequest(bank, "TRANSFER"), 409, "BANK_SESSION_CLOSED");
+        expectError(complete(bank, dashboard), 409, "SEGMENT_NOT_ACTIVE");
+        expectError(end(UUID.randomUUID().toString()), 404, "BANK_SESSION_NOT_FOUND");
+    }
+
+    @Test
+    void endDoesNotChangeACompletedSession() throws Exception {
+        String owner = register();
+        Visit visit = openUntilTransfer(owner, owner, "DEMO");
+        transfer(visit.bank, visit.transfer).andExpect(status().isOk());
+
+        end(visit.bank).andExpect(status().isNoContent());
+
+        assertEquals("COMPLETED", text("SELECT status FROM bank_session WHERE bank_session_id = ?", visit.bank));
+    }
+
+    // --- Talimat metni -------------------------------------------------------------
+
+    @Test
+    void instructionsReturnTheTextUsedForExtraction() throws Exception {
+        mockMvc.perform(get("/api/v1/bank/instructions"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.transfer.description").value(TransferFeatureExtractor.DESCRIPTION_TEXT));
+    }
+
+    // --- Yardımcılar ---------------------------------------------------------------
+
+    private record Visit(String bank, String transfer) {
+    }
+
+    private static String newCode() {
+        return "T" + CODES.incrementAndGet() + "-X";
+    }
+
+    private String register() throws Exception {
+        String code = newCode();
+        register(code, PASSWORD, code, true).andExpect(status().isCreated());
+        return code;
+    }
+
+    private ResultActions register(String username, String password, String actor, boolean consent) throws Exception {
+        return postJson("/api/v1/auth/register", """
+                {"username":"%s","password":"%s","actorCode":"%s","consentGiven":%s}"""
+                .formatted(username, password, actor, consent));
+    }
+
+    private ResultActions loginRequest(String username, String password, String actor, String mode) throws Exception {
+        return postJson("/api/v1/auth/login", """
+                {"username":"%s","password":"%s","actorCode":"%s","mode":"%s"}"""
+                .formatted(username, password, actor, mode));
+    }
+
+    private JsonNode login(String username, String actor, String mode) throws Exception {
+        return body(loginRequest(username, PASSWORD, actor, mode).andExpect(status().isCreated()));
+    }
+
+    // Giriş yapar ve LOGIN segmentini kapatır; segmentin session_id'sini döner
+    private UUID visitLogin(String account, String actor, String mode, String profileStatus, int enrolled)
+            throws Exception {
+        JsonNode login = login(account, actor, mode);
+        String segment = login.path("loginSegment").path("sessionId").asString();
+        complete(login.path("bankSessionId").asString(), segment)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.profileStatus").value(profileStatus))
+                .andExpect(jsonPath("$.enrolledCount").value(enrolled))
+                .andExpect(jsonPath("$.action").value("ALLOW"));
+        return UUID.fromString(segment);
+    }
+
+    private Visit openUntilTransfer(String account, String actor, String mode) throws Exception {
+        JsonNode login = login(account, actor, mode);
+        String bank = login.path("bankSessionId").asString();
+        complete(bank, login.path("loginSegment").path("sessionId").asString()).andExpect(status().isOk());
+        complete(bank, startSegment(bank, "DASHBOARD")).andExpect(status().isOk());
+        return new Visit(bank, startSegment(bank, "TRANSFER"));
+    }
+
+    private ResultActions startSegmentRequest(String bank, String segment) throws Exception {
+        return postJson("/api/v1/bank-sessions/" + bank + "/segments", "{\"segment\":\"" + segment + "\"}");
+    }
+
+    private String startSegment(String bank, String segment) throws Exception {
+        JsonNode body = body(startSegmentRequest(bank, segment)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.segment").value(segment))
+                .andExpect(jsonPath("$.startedAt").isNotEmpty()));
+        return body.path("sessionId").asString();
+    }
+
+    private ResultActions complete(String bank, String segment) throws Exception {
+        return mockMvc.perform(post("/api/v1/bank-sessions/{b}/segments/{s}/complete", bank, segment));
+    }
+
+    private ResultActions transfer(String bank, String segment) throws Exception {
+        return postJson("/api/v1/bank-sessions/" + bank + "/transfer", "{\"sessionId\":\"" + segment + "\"}");
+    }
+
+    private ResultActions end(String bank) throws Exception {
+        return mockMvc.perform(post("/api/v1/bank-sessions/{b}/end", bank));
+    }
+
+    private void sync(String segment, String events) throws Exception {
+        postJson("/api/v1/logs/sync", "{\"sessionID\":\"" + segment + "\",\"events\":[" + events + "]}")
+                .andExpect(status().isAccepted());
+    }
+
+    private ResultActions postJson(String path, String body) throws Exception {
+        return mockMvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    private static void expectError(ResultActions result, int status, String code) throws Exception {
+        result.andExpect(status().is(status))
+                .andExpect(jsonPath("$.status").value(status))
+                .andExpect(jsonPath("$.code").value(code))
+                .andExpect(jsonPath("$.message").isNotEmpty());
+    }
+
+    private JsonNode body(ResultActions result) throws Exception {
+        return json.readTree(result.andReturn().getResponse().getContentAsString());
+    }
+
+    private String text(String sql, String id) {
+        return jdbc.queryForObject(sql, String.class, UUID.fromString(id));
+    }
+
+    private int count(String sql, String id) {
+        return jdbc.queryForObject(sql, Integer.class, UUID.fromString(id));
+    }
+
+    private int profiles(String code) {
+        return count("SELECT count(*) FROM participant_profile WHERE participant_id = ?",
+                ParticipantIds.of(code).toString());
+    }
+
+    private double feature(String segment, String name) {
+        return jdbc.queryForObject(
+                "SELECT features[array_position(feature_names, ?)] FROM behavior_vector WHERE session_id = ?",
+                Double.class, name, UUID.fromString(segment));
+    }
+}

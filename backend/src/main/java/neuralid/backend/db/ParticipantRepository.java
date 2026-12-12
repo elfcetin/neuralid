@@ -3,6 +3,7 @@ package neuralid.backend.db;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -16,4 +17,12 @@ public interface ParticipantRepository extends JpaRepository<Participant, UUID> 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Participant p where p.participantId = :participantId")
     Optional<Participant> findByIdForUpdate(@Param("participantId") UUID participantId);
+
+    // Onay vermiş katılımcıyı ekler; zaten varsa dokunmaz. ON CONFLICT: eşzamanlı istekler çakışmaz.
+    @Modifying
+    @Query(value = """
+            INSERT INTO participant (participant_id, consent_given) VALUES (:participantId, true)
+            ON CONFLICT (participant_id) DO NOTHING
+            """, nativeQuery = true)
+    void insertIfAbsent(@Param("participantId") UUID participantId);
 }

@@ -5,6 +5,8 @@ import neuralid.backend.service.InvalidSessionRequestException;
 import neuralid.backend.service.SessionNotActiveException;
 import neuralid.backend.service.SessionNotFoundException;
 import neuralid.backend.service.TaskNotFoundException;
+import neuralid.backend.service.bank.BankError;
+import neuralid.backend.service.bank.BankException;
 import neuralid.backend.service.verification.VerificationNotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,6 +28,13 @@ import java.util.stream.Collectors;
 public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+    private static final String VALIDATION = BankError.VALIDATION.name();
+
+    // NeuralBank hataları: durum ve code docs/API.md'deki gibi
+    @ExceptionHandler(BankException.class)
+    public ResponseEntity<ApiErrorResponse> handleBank(BankException ex) {
+        return build(HttpStatusCode.valueOf(ex.getError().status()), ex.getError().name(), ex.getMessage());
+    }
 
     // 404: görev, oturum veya doğrulama kaydı yok
     @ExceptionHandler({TaskNotFoundException.class, SessionNotFoundException.class,
@@ -55,7 +64,7 @@ public class GlobalExceptionHandler {
         if (message.isEmpty()) {
             message = "Validation failed";
         }
-        return build(HttpStatus.BAD_REQUEST, message);
+        return build(HttpStatus.BAD_REQUEST, VALIDATION, message);
     }
 
     // 400: metot parametresi doğrulama hataları (@PathVariable / @RequestParam üzerindeki kısıtlar)
@@ -64,7 +73,7 @@ public class GlobalExceptionHandler {
         String message = ex.getAllErrors().stream()
                 .map(error -> error.getDefaultMessage() != null ? error.getDefaultMessage() : error.toString())
                 .collect(Collectors.joining("; "));
-        return build(HttpStatus.BAD_REQUEST, message.isEmpty() ? "Validation failed" : message);
+        return build(HttpStatus.BAD_REQUEST, VALIDATION, message.isEmpty() ? "Validation failed" : message);
     }
 
     @ExceptionHandler(ConstraintViolationException.class)
@@ -72,19 +81,19 @@ public class GlobalExceptionHandler {
         String message = ex.getConstraintViolations().stream()
                 .map(v -> v.getPropertyPath() + ": " + v.getMessage())
                 .collect(Collectors.joining("; "));
-        return build(HttpStatus.BAD_REQUEST, message.isEmpty() ? "Validation failed" : message);
+        return build(HttpStatus.BAD_REQUEST, VALIDATION, message.isEmpty() ? "Validation failed" : message);
     }
 
     // 400: bozuk JSON, geçersiz UUID/enum gövdede
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiErrorResponse> handleUnreadable(HttpMessageNotReadableException ex) {
-        return build(HttpStatus.BAD_REQUEST, "Malformed request body");
+        return build(HttpStatus.BAD_REQUEST, VALIDATION, "Malformed request body");
     }
 
     // 400: path'te geçersiz UUID vb.
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ApiErrorResponse> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
-        return build(HttpStatus.BAD_REQUEST, "Invalid value for parameter '" + ex.getName() + "'");
+        return build(HttpStatus.BAD_REQUEST, VALIDATION, "Invalid value for parameter '" + ex.getName() + "'");
     }
 
     // Geri kalanlar: Spring'in kendi HTTP hataları (404 route yok, 405, 415...) kendi
@@ -105,6 +114,10 @@ public class GlobalExceptionHandler {
     }
 
     private static ResponseEntity<ApiErrorResponse> build(HttpStatusCode status, String message) {
-        return ResponseEntity.status(status).body(ApiErrorResponse.of(status, message));
+        return build(status, null, message);
+    }
+
+    private static ResponseEntity<ApiErrorResponse> build(HttpStatusCode status, String code, String message) {
+        return ResponseEntity.status(status).body(ApiErrorResponse.of(status, code, message));
     }
 }

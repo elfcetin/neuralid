@@ -61,7 +61,9 @@ public class VerificationService {
     /**
      * PROCESSED oturumu katılımcının o görev tipindeki profiline göre değerlendirir ve
      * session_verification'a yazar. Profil yoksa oturum kayıt (ENROLLING) sayılır; K'ya ulaşınca
-     * ilk K oturumdan profil oluşturulur. Oturum zaten değerlendirildiyse hiçbir şey yapmaz.
+     * ilk K oturumdan profil oluşturulur. Profile yalnızca hesap sahibinin COLLECTION modundaki
+     * oturumları girer ({@link BehaviorVectorRepository#findForParticipant}); saldırgan ve demo
+     * oturumları profil varsa skorlanır, yoksa ENROLLING yazılır ama sayılmaz. Oturum zaten değerlendirildiyse hiçbir şey yapmaz.
      */
     @Transactional
     public void verify(UUID sessionId) {
