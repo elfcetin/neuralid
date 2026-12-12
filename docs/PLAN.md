@@ -206,7 +206,7 @@ Toplam yaklaşık 43 saat.
 - Saldırgan denemesi: B katılımcısına A'nın kullanıcı adı ve şifresi veriliyor; B, onay ekranına kendi kodunu (actor), giriş ekranına A'nın bilgilerini yazıyor. `genuine` sütunu bu ikisinden hesaplanıyor.
 - Katılımcılara gerçek şifrelerini **kullanmamaları** açıkça söylenmeli, çünkü şifre saldırgan senaryosu için başka katılımcılara verilecek. Bu, onay metnine eklenmeli.
 - Veri toplama yeni, boş bir veritabanında yapılıyor; eski görev verisi (7 katılımcı, 155 oturum) ayrı kalıyor.
-- Tarayıcının şifre otomatik doldurması kapatılmalı (`autocomplete="off"`), yoksa tuş olayı oluşmuyor.
+- Tarayıcının şifre otomatik doldurması kapatılmalı, yoksa tuş olayı oluşmuyor. Şifre alanlarında `autocomplete="new-password"` kullanılıyor (Chrome `off` değerini şifre alanlarında bazen yok sayıyor); pilotta yine de kontrol edilmeli.
 
 ## Kararlar (2026-12-12)
 

@@ -1,12 +1,16 @@
 // Backend ile konuşan ince katman (LLD: ApiClient)
 const TIMEOUT_MS = 10000;
 
-// Non-2xx cevaplarda fırlatılır (LLD: ApiError(status, message))
+// Non-2xx cevaplarda fırlatılır (LLD: ApiError(status, message)).
+// code: docs/API.md'deki makine kodu (ör. INVALID_CREDENTIALS); details: koda özgü ek alanlar
+// (ör. WRONG_CODE için { attemptsLeft }). Gövdeden okunması 3. adımda eklenecek.
 export class ApiError extends Error {
-  constructor(status, message) {
+  constructor(status, message, code = null, details = null) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.code = code;
+    this.details = details;
   }
 }
 

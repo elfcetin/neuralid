@@ -1,0 +1,539 @@
+/* NeuralBank: index.css'teki renk değişkenleri ve form öğeleri (.field, .text-input, .btn-primary…)
+   üzerine kurulu. Sade, lacivert ağırlıklı; kurgusal marka, gerçek bir bankanın görünümü değil. */
+
+.bank-app {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---------- Üst bar ---------- */
+.bank-header {
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.bank-header-inner {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 12px 20px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.brand-mark {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: var(--color-accent);
+  color: #fff;
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+
+.brand-name {
+  display: block;
+  font-weight: 650;
+  font-size: 1.1rem;
+  line-height: 1.2;
+  color: var(--color-accent);
+}
+
+.brand-tagline {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+}
+
+.bank-header-side {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.bank-header-side .participant-badge {
+  margin: 6px 0 0;
+}
+
+.demo-pill {
+  margin-top: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.btn-secondary {
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  border-radius: 8px;
+  padding: 8px 14px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.btn-secondary:hover {
+  background: var(--color-bg);
+}
+
+.btn-small {
+  padding: 5px 12px;
+  font-size: 0.875rem;
+  margin-top: 2px;
+}
+
+.btn-block {
+  width: 100%;
+}
+
+/* ---------- Gövde ---------- */
+.bank-main {
+  flex: 1;
+  width: 100%;
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 32px 20px 48px;
+}
+
+.bank-footer {
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+  padding: 16px 20px 24px;
+}
+
+.bank-panel {
+  max-width: 480px;
+  margin: 0 auto;
+  background: var(--color-surface);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  padding: 32px;
+}
+
+.bank-panel.consent {
+  max-width: 640px;
+}
+
+.bank-panel-wide {
+  max-width: 560px;
+}
+
+.bank-panel h2 {
+  margin-top: 0;
+}
+
+.panel-lead {
+  color: var(--color-text-muted);
+  margin-top: -4px;
+}
+
+.panel-switch {
+  margin: 16px 0 0;
+  text-align: center;
+  font-size: 0.9rem;
+  color: var(--color-text-muted);
+}
+
+/* index.css'teki .form-error yalnızca boşluk veriyor; bank ekranlarında hata kırmızı */
+.bank-panel .form-error {
+  color: var(--color-error);
+  margin: 0 0 16px;
+}
+
+.notice {
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-size: 0.9rem;
+}
+
+.consent-warning {
+  padding: 12px 14px;
+  border-left: 4px solid #d97706;
+  background: #fffbeb;
+  border-radius: 6px;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: 0.02em;
+}
+
+/* ---------- Talimat kartı (araştırmanın parçası, bankanın değil) ---------- */
+.instruction-card {
+  max-width: 560px;
+  margin: 0 auto 20px;
+  padding: 14px 18px;
+  border: 1px dashed #d97706;
+  border-radius: var(--radius);
+  background: #fffbeb;
+  font-size: 0.95rem;
+}
+
+.dashboard .instruction-card {
+  max-width: none;
+}
+
+.instruction-title {
+  margin: 0 0 6px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #92400e;
+}
+
+.instruction-card p {
+  margin: 0 0 8px;
+}
+
+.instruction-steps {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.instruction-values {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 0;
+}
+
+.instruction-values dt {
+  color: #92400e;
+  font-weight: 600;
+}
+
+.instruction-values dd {
+  margin: 0;
+}
+
+/* ---------- Ana sayfa ---------- */
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  gap: 24px;
+  align-items: start;
+}
+
+.bank-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius);
+  padding: 8px;
+}
+
+.menu-item {
+  text-align: left;
+  border: 0;
+  background: transparent;
+  border-radius: 6px;
+  padding: 10px 12px;
+  font: inherit;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.menu-item:hover:not(:disabled) {
+  background: var(--color-accent-soft);
+}
+
+.menu-item[aria-current="page"] {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-weight: 600;
+}
+
+.menu-item:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.menu-item-muted {
+  color: var(--color-text-muted);
+  border-top: 1px solid var(--color-divider);
+  border-radius: 0 0 6px 6px;
+  margin-top: 4px;
+}
+
+.dashboard-greeting {
+  margin: 0 0 16px;
+  font-size: 1.25rem;
+}
+
+.balance-card {
+  background: linear-gradient(135deg, var(--color-accent), #2c4fa8);
+  color: #fff;
+  border-radius: var(--radius);
+  padding: 22px 24px;
+  margin-bottom: 24px;
+  box-shadow: var(--shadow-card);
+}
+
+.balance-label {
+  margin: 0;
+  font-size: 0.9rem;
+  opacity: 0.85;
+}
+
+.balance-amount {
+  margin: 4px 0;
+  font-size: 2rem;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+.balance-iban {
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+  opacity: 0.85;
+}
+
+.transactions {
+  background: var(--color-surface);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius);
+  padding: 18px 20px;
+}
+
+.transactions h3 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+}
+
+.transaction-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.transaction {
+  display: grid;
+  grid-template-columns: 110px 1fr auto;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--color-divider);
+  font-size: 0.95rem;
+}
+
+.transaction:first-child {
+  border-top: 0;
+}
+
+.transaction-date {
+  color: var(--color-text-muted);
+}
+
+.transaction-amount {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.transaction-amount.is-debit {
+  color: var(--color-text);
+}
+
+.transaction-amount.is-credit {
+  color: var(--color-success);
+}
+
+@media (max-width: 720px) {
+  .dashboard-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .bank-menu {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .menu-item-muted {
+    border-top: 0;
+    margin-top: 0;
+  }
+
+  .transaction {
+    grid-template-columns: 1fr auto;
+  }
+
+  .transaction-date {
+    grid-column: 1 / -1;
+    font-size: 0.8rem;
+  }
+}
+
+/* ---------- SMS ---------- */
+.sms-preview {
+  margin: 8px 0 20px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #eef2f7;
+  border: 1px solid var(--color-divider);
+}
+
+.sms-meta {
+  margin: 0 0 4px;
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+}
+
+.sms-body {
+  margin: 0;
+}
+
+.code-input {
+  font-size: 1.25rem;
+  letter-spacing: 0.3em;
+  max-width: 200px;
+}
+
+/* ---------- Sonuç ekranları ---------- */
+.result {
+  text-align: center;
+}
+
+.result-icon {
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 12px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 1.6rem;
+  font-weight: 700;
+  color: #fff;
+}
+
+.result-done .result-icon {
+  background: var(--color-success);
+}
+
+.result-blocked .result-icon {
+  background: var(--color-error);
+}
+
+.result-reasons {
+  text-align: left;
+  margin: 16px 0 20px;
+  padding: 12px 16px;
+  background: var(--color-bg);
+  border-radius: 8px;
+  font-size: 0.9rem;
+}
+
+.result-reasons-title {
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+
+.result-reasons ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+/* ---------- Risk göstergesi (demo) ---------- */
+.risk-gauge {
+  position: relative;
+  width: 220px;
+  padding: 8px 12px;
+  border: 1px solid var(--color-divider);
+  border-radius: 8px;
+  background: var(--color-surface);
+  font-size: 0.8rem;
+}
+
+.risk-gauge-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.risk-gauge-label {
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+.risk-gauge-score {
+  font-size: 1.3rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.risk-gauge-max {
+  color: var(--color-text-muted);
+}
+
+.risk-bar {
+  height: 6px;
+  margin: 4px 0 6px;
+  border-radius: 999px;
+  background: var(--color-divider);
+  overflow: hidden;
+}
+
+.risk-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--color-border);
+  transition: width 0.4s ease;
+}
+
+.risk-low .risk-bar-fill { background: var(--color-success); }
+.risk-medium .risk-bar-fill { background: #d97706; }
+.risk-high .risk-bar-fill { background: var(--color-error); }
+.risk-medium .risk-action { color: #92400e; }
+.risk-high .risk-action { color: var(--color-error); }
+
+.risk-action {
+  margin: 0;
+  font-weight: 600;
+}
+
+.risk-mock {
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
+.risk-toggle {
+  font-size: 0.8rem;
+  margin-top: 2px;
+}
+
+/* Nedenler üst barı uzatmasın: göstergenin altında açılır */
+.risk-reasons {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 10;
+  width: 280px;
+  margin: 0;
+  padding: 10px 12px 10px 28px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-divider);
+  border-radius: 8px;
+  box-shadow: var(--shadow-card);
+}
