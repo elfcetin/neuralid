@@ -1,0 +1,217 @@
+# NeuralBank planı
+
+Hedef: NeuralID'yi, BioCatch benzeri pasif ve sürekli davranışsal doğrulama yapan bir prototipe dönüştürmek. Kurgusal banka "NeuralBank" (gerçek banka adı ya da logosu yok). Senaryo hesap ele geçirme: biri çalıntı şifreyle girerse davranışından tanınsın.
+
+Kısıtlar: tek kişi, 1 hafta. 5. günden itibaren insanlardan veri toplanacak, yani **4. günün sonunda veri toplanabilir bir sistem** gerekiyor. Analist paneli ve risk nedenleri sona kalabilir.
+
+Durum: plan onaylandı (2026-12-12). 1. adım uygulandı, commit edilmedi. Dal: `feature/neuralbank`.
+
+## 0. ScaledManhattan değişikliğini bu dala almak
+
+- 20 ms MAD tabanı ve kopya özelliklerin skordan çıkarılması `feature/two-per-type` dalındaki **b2560f4** commit'inde ("Harden Scaled Manhattan scoring"). Commit push'lu.
+  - 20 ms taban: `ScaledManhattan.MS_MAD_FLOOR`; `FeatureVector.isMillisecondFeature` (`*Ms`, `dwell_*`, `flight_*`).
+  - Kopya özellikler: `UNSCORED_FEATURES` (`meanHesitationMs`, `backtrackingFrequency`).
+  - Yazma görevlerinde fare özellikleri skorlanmıyor: `isScored(taskType, name)`.
+- Bu commit `adc605c` adlı başka bir commit'in üstünde duruyor. O commit görev havuzunu ve `V6__two_tasks_per_cognitive_type.sql` dosyasını getiriyor; NeuralBank'e **gerekmiyor**.
+- Cherry-pick atılabilir bir worktree'de denendi: `feature/neuralbank` üzerine **çakışmasız uygulanıyor**. Testler orada çalıştırılmadı.
+
+```bash
+git cherry-pick -x b2560f4
+(cd backend && ./mvnw test) && (cd analysis && pytest)
+```
+
+- Commit `analysis/rescore_p10.py` dosyasını da getiriyor. Zararı yok; istenmezse `git cherry-pick -n` ile alınıp bu dosya çıkarılabilir.
+- Taşıdıktan sonra bir uyarlama gerekiyor: `isScored` içindeki `TYPING_TASKS = {TYPING, CODE_ENTRY}` kümesine `LOGIN` eklenmeli. Böylece fare özellikleri girişte skora girmez; DASHBOARD ve TRANSFER'de girer. Bu iş 2. adımda.
+- **Migration numarası:** yerel veritabanında yalnızca V1–V5 uygulanmış (`flyway_schema_history`), V6 boşta. NeuralBank migration'ı **V6** oluyor. Karşılığında `feature/two-per-type` dalı bir daha olduğu gibi main'e merge edilmemeli, yoksa iki farklı V6 olur. Görevler kalktığı için o dalın geri kalanına zaten ihtiyaç yok.
+
+## Kapsam
+
+Özellikler:
+
+1. **Pasif ve sürekli izleme:** kayıt/giriş, ana sayfa (bakiye, son işlemler, menü) ve para transferi formu (alıcı, IBAN, tutar, açıklama). Her sayfa bir segment: LOGIN, DASHBOARD, TRANSFER. Mevcut Logger her sayfada çalışıyor; yapıştırma (paste) olayı da kaydediliyor.
+2. **Kendi şifresi:** katılımcı ilk girişte kullanıcı adını (katılımcı kodu) ve kendi demo şifresini belirliyor. Şifre yalnızca hash olarak saklanıyor. Şifre ve kullanıcı adı alanlarında tuşun kendisi kaydedilmiyor, yalnızca kategori ve zamanlama (mevcut CODE_ENTRY mantığı).
+3. **Kişisel profil:** segment başına, ilk 3 oturumdan; mevcut Scaled Manhattan (20 ms MAD tabanı, kopya özellikler hariç).
+4. **Popülasyon kuralları:** şifre ya da IBAN yapıştırma, bot hızında ya da aşırı düzenli yazma, şifreden önce uzun tereddüt.
+5. **Risk motoru:** segment skorları ve kurallar → 0–1000 risk skoru, her segment sonunda güncelleniyor. Eşiklere göre aksiyon: geçir / simüle SMS kodu / transferi durdur. Her karar insanın okuyabileceği nedenlerle dönüyor (en çok katkı yapan özellikler ve tetiklenen kurallar). Eşikler yapılandırılabilir.
+6. **Analist paneli (`/admin`):** oturum listesi; oturum detayında segment segment risk, karar ve nedenler.
+7. **Demo modu (`?demo=1`):** risk göstergesini ve kararları gösteriyor. Veri toplama modunda kararlar yalnızca kaydediliyor; SMS ve durdurma hiç uygulanmıyor, katılımcıya karar gösterilmiyor.
+
+Kaldırılanlar: LOGIC, MATH, PUZZLE, TYPING, MOUSE görevleri ve ilgili arayüz.
+
+Yeniden kullanılanlar: Logger, `logs/sync`, olay tipleri, feature extractor altyapısı (CodeEntry, Typing ve Mouse extractor'larının mantığı), profil ve doğrulama, `analysis/`.
+
+## (a) API
+
+Ayrıntılar, istek/cevap örnekleri ve hata kodları: **[API.md](API.md)**. API'nin tek kaynağı orası; aşağıdaki tablo yalnızca özet.
+
+| Uç nokta | Amaç |
+|---|---|
+| `POST /auth/register` | İlk girişte hesap (kullanıcı adı = katılımcı kodu, bcrypt hash) |
+| `POST /auth/login` | Şifre doğrulama; bank oturumu ve LOGIN segmenti açılır |
+| `POST /bank-sessions/{id}/segments` | DASHBOARD ya da TRANSFER segmentini açar |
+| `POST /bank-sessions/{id}/segments/{sid}/complete` | Segmenti kapatır; çıkarma, doğrulama ve risk eşzamanlı |
+| `POST /bank-sessions/{id}/transfer` | TRANSFER segmentini kapatır, transfer kararını verir |
+| `POST /bank-sessions/{id}/step-up`, `…/step-up/verify` | Simüle SMS kodu |
+| `POST /bank-sessions/{id}/end` | Çıkış ya da sekme kapanışı |
+| `GET /bank-sessions/{id}/risk` | Demo göstergesi |
+| `GET /admin/sessions`, `GET /admin/sessions/{id}`, `GET /admin/risk-config` | Analist paneli (`X-Admin-Token`) |
+| `POST /logs/sync` | Değişmeden kalıyor |
+
+Yeni olay tipleri: `FOCUS` (value = alan id'si) ve `PASTE` (value = `"<alan>:<karakter sayısı>"`, içerik kaydedilmez).
+
+## (b) Veri modeli ve migration taslağı
+
+**Ana karar: segment mevcut `TaskType` olarak modelleniyor.** LOGIN, DASHBOARD ve TRANSFER birer `task` satırı oluyor. Böylece `task_session`, `behavior_vector`, `participant_profile` ve `session_verification` tabloları ve `(participant, task_type)` anahtarlı profil kodu **değişmeden** segment başına çalışıyor. API'de "task" kelimesi geçmiyor, yalnızca "segment".
+
+`task_session.participant_id` her zaman **hesap sahibini** gösteriyor; profil ve skor onun profiline göre yapılıyor. Klavyedeki gerçek kişi (`actor`) bank oturumunda tutuluyor. Saldırgan denemelerinin profile karışmaması için bu ayrım şart.
+
+```sql
+-- V6__neuralbank.sql
+-- Eski görev tipleri CHECK'lerde kalıyor (eski oturumlar onlara bağlı), yalnızca active=false.
+
+-- 1. Segment tipleri
+ALTER TABLE task DROP CONSTRAINT chk_task_type;
+ALTER TABLE task ADD CONSTRAINT chk_task_type CHECK (task_type IN
+  ('LOGIC','MATH','PUZZLE','TYPING','MOUSE','CODE_ENTRY','LOGIN','DASHBOARD','TRANSFER'));
+-- participant_profile.chk_profile_task_type ve session_verification.chk_verification_task_type için aynı değişiklik
+
+UPDATE task SET active = false;
+INSERT INTO task (task_id, task_type, difficulty, content, correct_answer, active) VALUES
+  ('aaaaaaaa-0000-0000-0000-000000000001','LOGIN',    1,'NeuralBank giriş',    'DONE', true),
+  ('aaaaaaaa-0000-0000-0000-000000000002','DASHBOARD',1,'NeuralBank ana sayfa','DONE', true),
+  ('aaaaaaaa-0000-0000-0000-000000000003','TRANSFER', 1,'NeuralBank transfer', 'DONE', true);
+
+-- 2. Yeni olay tipleri
+ALTER TABLE interaction_event DROP CONSTRAINT chk_event_type;
+ALTER TABLE interaction_event ADD CONSTRAINT chk_event_type CHECK (event_type IN
+  ('KEYSTROKE','DELETION','PAUSE','MOUSE_CLICK','KEY_UP','MOUSE_MOVE','MOUSE_DOWN','MOUSE_UP','FOCUS','PASTE'));
+
+-- 3. Demo hesabı: kullanıcı adı saklanmaz (participant_id = UUIDv5(kod)), yalnızca bcrypt hash
+CREATE TABLE bank_account (
+  participant_id UUID PRIMARY KEY REFERENCES participant (participant_id),
+  password_hash  VARCHAR(100) NOT NULL,
+  created_at     TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+
+-- 4. Bir giriş ziyareti = bir bank oturumu
+CREATE TABLE bank_session (
+  bank_session_id UUID PRIMARY KEY,
+  account_id      UUID NOT NULL REFERENCES bank_account (participant_id),  -- iddia edilen kimlik
+  actor_id        UUID NOT NULL REFERENCES participant (participant_id),   -- klavyedeki gerçek kişi
+  genuine         BOOLEAN GENERATED ALWAYS AS (account_id = actor_id) STORED,
+  mode            VARCHAR(12) NOT NULL CHECK (mode IN ('COLLECTION','DEMO')),
+  status          VARCHAR(12) NOT NULL DEFAULT 'ACTIVE'
+                  CHECK (status IN ('ACTIVE','COMPLETED','BLOCKED','ABANDONED')),
+  step_up_passed  BOOLEAN NOT NULL DEFAULT false,
+  transfer_status VARCHAR(16) NULL CHECK (transfer_status IN ('COMPLETED','PENDING_STEP_UP','BLOCKED')),
+  started_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  ended_at        TIMESTAMPTZ NULL
+);
+CREATE INDEX ix_bank_session_started ON bank_session (started_at DESC);
+
+-- 5. Segment = task_session; eski satırlarda NULL
+ALTER TABLE task_session ADD COLUMN bank_session_id UUID NULL REFERENCES bank_session (bank_session_id);
+CREATE UNIQUE INDEX uq_segment_per_bank_session ON task_session (bank_session_id, task_id)
+  WHERE bank_session_id IS NOT NULL;
+
+-- 6. Her segment sonunda risk kararı
+CREATE TABLE risk_assessment (
+  session_id      UUID PRIMARY KEY REFERENCES task_session (session_id),
+  bank_session_id UUID NOT NULL REFERENCES bank_session (bank_session_id),
+  segment         VARCHAR(20) NOT NULL,
+  profile_status  VARCHAR(12) NOT NULL CHECK (profile_status IN ('ENROLLING','SCORED','UNSCORED')),
+  behavior_score  DOUBLE PRECISION NULL,          -- Scaled Manhattan (ENROLLING'de NULL)
+  segment_risk    INT NULL CHECK (segment_risk BETWEEN 0 AND 1000),
+  rule_points     INT NOT NULL DEFAULT 0,
+  risk_score      INT NOT NULL CHECK (risk_score BETWEEN 0 AND 1000),  -- bu segmentten sonraki birikimli değer
+  action          VARCHAR(10) NOT NULL CHECK (action IN ('ALLOW','STEP_UP','BLOCK')),
+  rules_fired     TEXT[] NOT NULL DEFAULT '{}',   -- SQL ile analiz için
+  reasons         JSONB NOT NULL,                 -- [{kind,feature|rule,contribution|points,text,…}]
+  config          JSONB NOT NULL,                 -- kullanılan eşik/kural puanları (yeniden üretilebilirlik)
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX ix_risk_bank_session ON risk_assessment (bank_session_id);
+
+-- 7. Simüle SMS
+CREATE TABLE step_up_challenge (
+  challenge_id    UUID PRIMARY KEY,
+  bank_session_id UUID NOT NULL REFERENCES bank_session (bank_session_id),
+  code            CHAR(6) NOT NULL,               -- simüle, gerçek SMS yok
+  attempts        INT NOT NULL DEFAULT 0,
+  expires_at      TIMESTAMPTZ NOT NULL,
+  verified_at     TIMESTAMPTZ NULL
+);
+```
+
+### Modelin davranışı
+
+- **Profil için gereken oturum sayısı** yapılandırılabilir: mevcut `neuralid.verification.enroll-sessions` (varsayılan 3), segment başına uygulanıyor.
+- **Profile giren oturumlar:** profil yalnızca `genuine = true AND mode = 'COLLECTION'` olan oturumlardan kuruluyor. `VerificationService.findForParticipant` sorgusuna bu join ekleniyor. Saldırgan oturumları ve demo oturumları profile hiç girmiyor.
+- **Risk formülü** (değerler `neuralbank.risk.*` altında, değiştirilebilir):
+  - Segment riski: `segmentRisk = round(1000 · min(score / (2·threshold), 1))`. Bu formülde mevcut 3.0 eşiği 500'e denk geliyor.
+  - Davranış riski: skorlanmış segmentlerin ağırlıklı ortalaması (LOGIN 0.35, DASHBOARD 0.15, TRANSFER 0.5).
+  - Toplam risk: `min(1000, davranış riski + kural puanları)`.
+  - Aksiyon: 500'ün altı ALLOW, 500 ve üstü STEP_UP, 800 ve üstü BLOCK. BLOCK yalnızca transferde uygulanıyor.
+  - **Aksiyonlar yalnızca DEMO modunda uygulanıyor.** COLLECTION modunda karar `risk_assessment`'a yazılıyor ama istemciye her zaman `ALLOW` dönüyor; SMS adımı ve transfer durdurma hiç yok. Böylece toplanan davranış verisi müdahaleyle bozulmuyor.
+  - SMS doğrulaması bir kez geçildiyse sonraki STEP_UP kararları ALLOW sayılıyor; BLOCK yine uygulanıyor.
+- **Popülasyon kuralları** (profil gerektirmiyor, kayıt aşamasında da çalışıyor):
+
+  | Kural | Koşul | Puan |
+  |---|---|---|
+  | `PASTE_PASSWORD` | şifre alanına yapıştırma | +350 |
+  | `PASTE_IBAN` | IBAN alanına yapıştırma | +150 (gerçek kullanıcı da yapıştırır, zayıf sinyal) |
+  | `BOT_TYPING` | bir alanda en az 8 flight varken flight ortalaması < 25 ms ya da değişim katsayısı < 0.08 | +400 |
+  | `PASSWORD_HESITATION` | şifre alanına odaklandıktan sonra ilk tuşa kadar > 5000 ms | +150 |
+
+- **Nedenler:** en çok katkı yapan 3 özellik (katkısı en az 2 MAD olanlar) ve tetiklenen kurallar. Okunur etiketler (`FeatureLabels` haritası, ör. `pwd_flightMeanMs` → "Şifre yazma ritmi") metin olarak yazılıyor.
+- **Tuş değerleri:** kullanıcı adı, şifre, alıcı, IBAN ve tutar alanlarında yalnızca kategori. **Açıklama alanında ham tuş** tutuluyor: katılımcı talimat kartındaki sabit, kurgusal metni yazıyor, yani içerik kişisel veri değil. Bu alanda Typing extractor'ın karakter başına `dwell_*` ve çift başına `flight_*` özellikleri kullanılıyor.
+- **Özellik setleri:** olaylar `FOCUS` işaretlerinden alanlara bölünüyor. Her alana mevcut `CodeEntryFeatureExtractor` mantığı uygulanıyor ve özellik adlarına önek ekleniyor: `user_*`, `pwd_*`, `iban_*`, `amt_*`, `rcpt_*`, `desc_*`.
+  - Kategori çiftleri (ör. `flight_DIGIT_DIGIT`) Typing extractor mantığından geliyor. Adları `flight_` ile başladığı için 20 ms tabanı bunlara kendiliğinden uygulanıyor.
+  - Bunlara `pasteCount` ve `tabSwitchCount` ekleniyor. Bu ikisi `FeatureVector.COUNT_FEATURES` kümesine girmeli.
+  - DASHBOARD'da ortak özellikler (fare hızı ve düzlüğü, ilk eylem gecikmesi) ve Mouse extractor'ın hedefe hareket süresi (menü tıklaması) kullanılıyor.
+- **Kayıt ekranı** LOGIN segmenti sayılmıyor (yeni şifre, iki kez yazılıyor; davranış girişten farklı) ve kaydedilmiyor.
+- **Ana sayfa verisi** (bakiye, son işlemler) sahte; istemcide, katılımcı koduna göre tohumlanarak üretiliyor. Sunucu uç noktası yok.
+
+## (c) Uygulama sırası
+
+| # | Adım | Bağımsız test | Süre |
+|---|---|---|---|
+| 1 ✅ | Cherry-pick (b2560f4) ve V6 migration. Enum'lar (`TaskType` +3, `EventType` +FOCUS/PASTE). LOGIC/MATH/PUZZLE extractor'ları, `TaskController` ve görev seçimi kaldırılıyor. TYPING/MOUSE/CODE_ENTRY extractor'ları 2. adımda yeniden kullanılacağı için şimdilik kalıyor. Enum değerleri eski veriyi okuyabilmek için kalıyor. | `./mvnw test`; Flyway'in temiz bir veritabanına ve mevcut veritabanına uygulanması; eski oturumların hâlâ okunabilmesi | 3 sa |
+| 2 | Segment extractor'ları: alanlara bölme, LOGIN/DASHBOARD/TRANSFER extractor'ları, `isScored` uyarlaması (`LOGIN`'de fare skorlanmaz) | Sentetik olay listeleriyle birim testleri (mevcut `FeatureExtractorTest` deseni) | 5 sa |
+| 3 | Backend API: register/login (`spring-security-crypto` ile BCrypt, Java UUIDv5), bank_session, segment başlatma ve kapatma (eşzamanlı extract ve verify), profile yalnızca genuine COLLECTION oturumlarının girmesi. Bu adımda kararlar hep ALLOW. | MockMvc ve servis testleri: register → login → 3 segment → `behavior_vector` ve `session_verification` satırları oluşuyor; saldırgan oturumu profile girmiyor | 6 sa |
+| 4 | Frontend kayıt altyapısı: `data-nid-sensitive` işaretli alanlarda kategori, `FOCUS` ve `PASTE` olayları, login tamponu (`CodeEntryBuffer` genelleştirilerek) | Vitest: hassas alanda ham tuş hiç çıkmıyor; PASTE değeri içerik taşımıyor | 3 sa |
+| 5 | NeuralBank sayfaları: onay ve kendi kodu (actor), kayıt, giriş, ana sayfa, transfer formu, bitiş ekranı. Eski görev arayüzü siliniyor. Talimat kartı her oturumda aynı (ör. "Market harcamasını bul, X'e 250 TL gönder"). | Elle uçtan uca deneme ve SQL kontrol listesi (segment sayıları, `FOCUS`/`PASTE` olayları, şifre alanında ham tuş yok); akış durum makinesi için Vitest | 8 sa |
+| — | **4. gün sonu: veri toplanabilir.** 2 kişiyle pilot (biri gerçek kullanıcı, biri saldırgan) ve analiz için export denemesi. | | 2 sa |
+| 6 | Risk motoru: kurallar, 0–1000 eşleme, aksiyon, nedenler, `risk_assessment` tablosu, yapılandırma. Ayrıca toplanmış oturumlar için yeniden skorlama (backfill) komutu: ham olaylar saklandığı için 5. günden önceki veriler de sonradan skorlanabiliyor. | Tablo tabanlı birim testleri (kural tetikleme, sınır değerler, ağırlıklandırma); backfill çıktısının ikinci çalıştırmada aynı kalması | 6 sa |
+| 7 | Simüle SMS doğrulaması, transferin durdurulması (yalnızca DEMO modu), `?demo=1` risk göstergesi ve karar paneli | MockMvc (yanlış kod, süre aşımı, 3 hata sonrası BLOCK); demo ve veri toplama modlarında cevap alanları | 4 sa |
+| 8 | `/admin` paneli (liste ve segment detayı, token koruması) ve analiz uyarlaması: `export.sh`'a `genuine`/`actor`/`mode` sütunları, gerçek kullanıcı ile saldırgan arasında segment bazında EER, eşik kalibrasyonu | MockMvc (401, filtreler); `analysis/` altında pytest | 6 sa |
+
+**Takvim**
+
+| Gün | İş |
+|---|---|
+| 1 | Adım 1–2 |
+| 2 | Adım 3 |
+| 3 | Adım 4–5 |
+| 4 | Adım 5'in kalanı, pilot |
+| 5 | Adım 6 (veri toplama başlıyor) |
+| 6 | Adım 7 |
+| 7 | Adım 8 |
+
+Toplam yaklaşık 43 saat.
+
+### Veri toplama protokolü
+
+- **Kişi başı 5 gerçek oturum:** ilk 3'ü profili kuruyor, son 2'si gerçek kullanıcı skorlarını (yanlış ret oranı) veriyor. Saldırgan denemeleri, hedef hesabın profili kurulduktan sonra anlamlı. Oturumlar arka arkaya yapılırsa profil fazla dar çıkar; oturumlar arasına mola konmalı.
+- Saldırgan denemesi: B katılımcısına A'nın kullanıcı adı ve şifresi veriliyor; B, onay ekranına kendi kodunu (actor), giriş ekranına A'nın bilgilerini yazıyor. `genuine` sütunu bu ikisinden hesaplanıyor.
+- Katılımcılara gerçek şifrelerini **kullanmamaları** açıkça söylenmeli, çünkü şifre saldırgan senaryosu için başka katılımcılara verilecek. Bu, onay metnine eklenmeli.
+- Veri toplama yeni, boş bir veritabanında yapılıyor; eski görev verisi (7 katılımcı, 155 oturum) ayrı kalıyor.
+- Tarayıcının şifre otomatik doldurması kapatılmalı (`autocomplete="off"`), yoksa tuş olayı oluşmuyor.
+
+## Kararlar (2026-12-12)
+
+1. **Veri toplama modunda SMS ve durdurma uygulanmıyor;** kararlar yalnızca kaydediliyor. Aksiyonlar yalnızca DEMO modunda.
+2. **Transfer açıklaması** talimat kartındaki sabit, kurgusal metin; bu alanda ham tuş tutuluyor. Diğer transfer alanlarında yalnızca kategori.
+3. **Veritabanı:** veri toplama için yeni, sıfırlanmış bir veritabanı.
+4. **Profil için gereken oturum sayısı** yapılandırılabilir (`neuralid.verification.enroll-sessions`, varsayılan 3).
+5. **Protokol:** kişi başı 5 gerçek oturum.

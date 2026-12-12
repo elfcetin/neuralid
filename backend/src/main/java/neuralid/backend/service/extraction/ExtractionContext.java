@@ -37,7 +37,7 @@ public record ExtractionContext(
 
     /**
      * Olaylar, KEYSTROKE ve KEY_UP değerleri {@link KeyCategories} ile kategoriye çevrilmiş hâliyle.
-     * Kategori temelli özellikler (ortak özellikler, LOGIC/MATH/PUZZLE) bunu kullanır; böylece
+     * Kategori temelli özellikler (ortak özellikler, CODE_ENTRY) bunu kullanır; böylece
      * ham tuş da eski kategori verisi de aynı sonucu verir.
      */
     public List<NewInteractionEvent> categorized() {

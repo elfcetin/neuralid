@@ -1,16 +1,20 @@
 package neuralid.backend.service.verification;
 
+import neuralid.backend.db.TaskType;
+import neuralid.backend.service.extraction.AbstractFeatureExtractor;
 import neuralid.backend.service.extraction.FeatureVector;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * Scaled Manhattan doğrulayıcısı (Killourhy &amp; Maxion, 2009), az kayıt oturumu için
  * sağlamlaştırılmış hâliyle.
  * <p>
  * Profil: özellik başına ortalama ve ortalama mutlak sapma (MAD), {@link #fit} ile.
- * Skor: özellik başına {@code min(|x - mean| / madEff, MAX_FEATURE_CONTRIBUTION)} değerlerinin
- * ortalaması. Düşük skor = profile yakın.
+ * Skor: skorlanan özellikler ({@link #isScored}) üzerinden özellik başına
+ * {@code min(|x - mean| / madEff, MAX_FEATURE_CONTRIBUTION)} değerlerinin ortalaması.
+ * Düşük skor = profile yakın.
  * <p>
  * Neden sağlamlaştırma: profil yalnızca K (varsayılan 3) oturumdan çıkar. Bu kadar az örnekte
  * MAD sıkça sıfıra yakın olur; özellikle sayım özellikleri (ör. pauseCount) üç oturumda da aynı
@@ -18,11 +22,14 @@ import java.util.List;
  * çıkarır ve gerçek kullanıcı reddedilir. Bunu iki şey önler:
  * <ol>
  *   <li><b>Sapma tabanı</b> ({@link #effectiveMad}): {@code madEff = max(mad, RELATIVE_MAD_FLOOR * |mean|,
- *       taban)}; taban sayım özelliklerinde {@link #COUNT_MAD_FLOOR}, diğerlerinde
- *       {@link #CONTINUOUS_MAD_FLOOR}.</li>
+ *       taban)}; taban sayım özelliklerinde {@link #COUNT_MAD_FLOOR}, milisaniye özelliklerinde
+ *       {@link #MS_MAD_FLOOR}, diğerlerinde {@link #CONTINUOUS_MAD_FLOOR}.</li>
  *   <li><b>Katkı üst sınırı</b> ({@link #MAX_FEATURE_CONTRIBUTION}): tek bir özellik skoru tek
  *       başına ele geçiremez; ret kararı birden fazla özellikteki sapmadan gelmek zorunda kalır.</li>
  * </ol>
+ * Skordan çıkarılan özellikler ({@link #isScored}) vektörde ve profilde kalır; yalnızca skora
+ * girmez. Böylece kural değişse de mevcut profiller geçerli kalır.
+ * <p>
  * Sabitler bilerek kodda (application.properties'te değil): eşikten farklı olarak bunlar
  * algoritmanın parçası; değiştirmek skor ölçeğini değiştirir ve eşiğin yeniden kalibre
  * edilmesini gerektirir.
@@ -53,6 +60,36 @@ public final class ScaledManhattan {
      * özelliğin (ör. 0 olan bir oran) göreli tabanı da 0 olur; bu durumda sıfıra bölmeyi önler.
      */
     public static final double CONTINUOUS_MAD_FLOOR = 1e-3;
+
+    /**
+     * Milisaniye özellikleri ({@link FeatureVector#isMillisecondFeature}) için mutlak taban.
+     * Ortalaması ~0 olan süreler (ör. tuşlar üst üste basılınca negatife inen flight_a_b) göreli
+     * tabandan da sıfıra yakın bir sapma alır; 3 kayıt oturumunda effMAD birkaç ms'e inebilir ve
+     * 100 ms'lik doğal bir duraksama tavana vurur. 20 ms bir insanın tuş zamanlamasındaki
+     * oturumdan oturuma olağan oynamanın altındadır.
+     */
+    public static final double MS_MAD_FLOOR = 20.0;
+
+    /**
+     * Hiçbir görev tipinde skora girmeyen özellikler. meanHesitationMs gerçek verinin büyük
+     * kısmında firstActionLatencyMs ile aynı değeri alıyor (tek uzun duraksama ilk eylemden
+     * önceki olduğunda), yani aynı sapmayı iki kez sayıyor. backtrackingFrequency
+     * writingDeletingRatio'yla aynı silme davranışını ölçüyor.
+     */
+    public static final Set<String> UNSCORED_FEATURES = Set.of(
+            AbstractFeatureExtractor.MEAN_HESITATION_MS,
+            AbstractFeatureExtractor.BACKTRACKING_FREQUENCY);
+
+    /**
+     * Yazma görevlerinde (TYPING, CODE_ENTRY) skora girmeyen fare özellikleri: bu görevlerde fare
+     * kullanımı tesadüfi (dokunulmayabilir de) ve kayıtta dar çıkan aralık gerçek kişiyi reddettiriyordu.
+     */
+    public static final Set<String> MOUSE_FEATURES = Set.of(
+            AbstractFeatureExtractor.MOUSE_SPEED_MEAN,
+            AbstractFeatureExtractor.MOUSE_SPEED_STD,
+            AbstractFeatureExtractor.MOUSE_STRAIGHTNESS_MEAN);
+
+    private static final Set<TaskType> TYPING_TASKS = Set.of(TaskType.TYPING, TaskType.CODE_ENTRY);
 
     /**
      * Bir özelliğin skora katkısının üst sınırı (MAD cinsinden). Eşik 3.0 civarındayken 10,
@@ -102,10 +139,22 @@ public final class ScaledManhattan {
         return new Stats(means, mads);
     }
 
+    public static boolean isScored(TaskType taskType, String featureName) {
+        if (UNSCORED_FEATURES.contains(featureName)) {
+            return false;
+        }
+        return !(TYPING_TASKS.contains(taskType) && MOUSE_FEATURES.contains(featureName));
+    }
+
     public static double effectiveMad(String featureName, double mean, double mad) {
-        double absoluteFloor = FeatureVector.COUNT_FEATURES.contains(featureName)
-                ? COUNT_MAD_FLOOR
-                : CONTINUOUS_MAD_FLOOR;
+        double absoluteFloor;
+        if (FeatureVector.COUNT_FEATURES.contains(featureName)) {
+            absoluteFloor = COUNT_MAD_FLOOR;
+        } else if (FeatureVector.isMillisecondFeature(featureName)) {
+            absoluteFloor = MS_MAD_FLOOR;
+        } else {
+            absoluteFloor = CONTINUOUS_MAD_FLOOR;
+        }
         return Math.max(mad, Math.max(RELATIVE_MAD_FLOOR * Math.abs(mean), absoluteFloor));
     }
 
@@ -113,7 +162,7 @@ public final class ScaledManhattan {
         return Math.min(Math.abs(x - mean) / effectiveMad(featureName, mean, mad), MAX_FEATURE_CONTRIBUTION);
     }
 
-    public static double score(String[] names, double[] x, double[] means, double[] mads) {
+    public static double score(TaskType taskType, String[] names, double[] x, double[] means, double[] mads) {
         if (x.length != names.length || x.length != means.length || x.length != mads.length) {
             throw new IllegalArgumentException("Names, vector, means and mads must have the same length");
         }
@@ -121,9 +170,16 @@ public final class ScaledManhattan {
             throw new IllegalArgumentException("Cannot score an empty vector");
         }
         double sum = 0;
+        int scored = 0;
         for (int i = 0; i < x.length; i++) {
-            sum += contribution(names[i], x[i], means[i], mads[i]);
+            if (isScored(taskType, names[i])) {
+                sum += contribution(names[i], x[i], means[i], mads[i]);
+                scored++;
+            }
         }
-        return sum / x.length;
+        if (scored == 0) {
+            throw new IllegalArgumentException("No scored features for " + taskType);
+        }
+        return sum / scored;
     }
 }

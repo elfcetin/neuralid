@@ -1,0 +1,203 @@
+# NeuralBank API (taslak)
+
+Durum: taslak, henüz uygulanmadı. Plan ve gerekçeler: [PLAN.md](PLAN.md).
+
+## Genel kurallar
+
+- Tüm uç noktalar `/api/v1` altında.
+- Hatalar mevcut `ApiErrorResponse` biçiminde döner. Biçime bir `code` alanı ekleniyor; eski istemciyi bozmaz:
+
+  ```json
+  {"status":409,"error":"Conflict","code":"SEGMENT_OUT_OF_ORDER","message":"..."}
+  ```
+
+- Mevcut `POST /logs/sync` isteği **değişmiyor** (alan adı `sessionID` olarak kalıyor). Yeni uç noktalarda alan adları `sessionId` biçiminde.
+- Form içerikleri sunucuya hiç gitmez: IBAN, tutar, alıcı ve açıklama tarayıcıda kalır. Sunucu yalnızca olayları ve "DONE" bilgisini alır.
+- Kullanıcı adı, şifre, alıcı, IBAN ve tutar alanlarında tuşun kendisi değil, yalnızca kategorisi kaydedilir. Tek istisna transfer açıklaması: katılımcı talimat kartındaki sabit, kurgusal metni yazar ve bu alanda ham tuş kaydedilir.
+- **Modlar:** `DEMO` modunda kararlar uygulanır ve risk bilgisi döner. `COLLECTION` modunda kararlar yalnızca kaydedilir: `action` her zaman `ALLOW`, `risk` her zaman `null`, transfer her zaman `COMPLETED`; SMS uç noktaları kullanılmaz.
+
+## Olay tipleri (eklemeler)
+
+| Tip | value | Ne zaman |
+|---|---|---|
+| `FOCUS` | alan id'si: `username`, `password`, `recipient`, `iban`, `amount`, `description` | input odak alınca |
+| `PASTE` | `"<alan>:<karakter sayısı>"`, ör. `"iban:26"` | `paste` olayı (içerik kaydedilmez) |
+
+`KEYSTROKE` ve `KEY_UP` olaylarının value alanı, `data-nid-sensitive` işaretli alanlarda kategori olur (`LETTER`, `DIGIT`, …). Bu, mevcut CODE_ENTRY kuralının aynısı. Açıklama alanı dışındaki tüm form alanları bu işareti taşır.
+
+## Kimlik
+
+### `POST /auth/register`
+
+İlk girişte hesap oluşturur. Yalnızca hesabın sahibi kaydolabilir: `actorCode` ile `username` aynı olmalı.
+
+```json
+// istek
+{"username":"P07","password":"demo-sifre-1","actorCode":"P07","consentGiven":true}
+// 201
+{"participantId":"9b1e…","username":"P07"}
+```
+
+| Durum | code | Ne zaman |
+|---|---|---|
+| 400 | `VALIDATION` | şifre 6–64 karakter değil, ya da kod deseni (`^[A-Z0-9-]{2,20}$`) tutmuyor |
+| 400 | `CONSENT_REQUIRED` | `consentGiven` true değil |
+| 403 | `ACTOR_MISMATCH` | `actorCode` ≠ `username` |
+| 409 | `USERNAME_TAKEN` | hesap zaten var |
+
+### `POST /auth/login`
+
+Şifreyi doğrular, bir bank oturumu ve onun LOGIN segmentini açar.
+
+```json
+// istek
+{"username":"P07","password":"demo-sifre-1","actorCode":"P12","mode":"COLLECTION"}
+// 201
+{"bankSessionId":"c3d…","loginSegment":{"sessionId":"a10…","segment":"LOGIN","startedAt":"2026-12-16T10:02:11Z"}}
+```
+
+| Durum | code | Ne zaman |
+|---|---|---|
+| 401 | `INVALID_CREDENTIALS` | kullanıcı yok ya da şifre yanlış; ikisi için aynı mesaj |
+| 400 | `VALIDATION` | eksik ya da geçersiz alan |
+| 429 | `TOO_MANY_ATTEMPTS` | isteğe bağlı: aynı kullanıcı adıyla 5 dakikada 10 hatalı deneme |
+
+Akışın ayrıntıları:
+
+- Login sayfasındaki olaylar, mevcut `CodeEntryBuffer` deseniyle istemcide birikir. Başarılı girişten sonra `loginSegment.sessionId` ile `/logs/sync`'e gönderilir, ardından segment `complete` edilir. 401 gelirse tampon temizlenir.
+- Sunucu `participantId = UUIDv5(username, NEURALID_NAMESPACE)` değerini kendisi hesaplar; kullanıcı adının düz hâli saklanmaz. Java'daki karşılığı `participantId.test.js` içindeki sabit örnekle test edilir.
+
+## Bank oturumu ve segmentler
+
+### `POST /bank-sessions/{bankSessionId}/segments`
+
+```json
+// istek
+{"segment":"DASHBOARD"}
+// 201
+{"sessionId":"d20…","segment":"DASHBOARD","startedAt":"…"}
+```
+
+| Durum | code | Ne zaman |
+|---|---|---|
+| 404 | `BANK_SESSION_NOT_FOUND` | |
+| 409 | `BANK_SESSION_CLOSED` | oturum ACTIVE değil |
+| 409 | `SEGMENT_OUT_OF_ORDER` | sıra LOGIN → DASHBOARD → TRANSFER ve her segment bir kez |
+| 400 | `VALIDATION` | bilinmeyen segment |
+
+### `POST /bank-sessions/{bankSessionId}/segments/{sessionId}/complete`
+
+Segmenti kapatır. Özellik çıkarma, doğrulama ve risk hesabı **bu istek içinde, sırayla** yapılır; mevcut async listener'ın yerini bu alır.
+
+```json
+// 200, DEMO modu
+{
+  "segment":"LOGIN","profileStatus":"SCORED","enrolledCount":3,"requiredSessions":3,
+  "action":"STEP_UP",
+  "risk":{
+    "score":610,"segmentScore":3.9,
+    "reasons":[
+      {"kind":"FEATURE","feature":"pwd_flightMeanMs","label":"Şifre yazma ritmi",
+       "contribution":7.4,"value":212,"profileMean":118,
+       "text":"Şifre tuşları arası süre profilden 7.4 MAD uzak (212 ms, profil 118 ms)"},
+      {"kind":"RULE","rule":"PASSWORD_HESITATION","points":150,
+       "text":"Şifreye başlamadan 9.2 sn beklendi"}
+    ]
+  }
+}
+```
+
+```json
+// 200, COLLECTION modu: karar yalnızca kaydedilir; action hep ALLOW, risk hep null
+{"segment":"LOGIN","profileStatus":"ENROLLING","enrolledCount":1,"requiredSessions":3,"action":"ALLOW","risk":null}
+```
+
+| Durum | code | Ne zaman |
+|---|---|---|
+| 404 | `BANK_SESSION_NOT_FOUND` / `SEGMENT_NOT_FOUND` | |
+| 409 | `SEGMENT_NOT_ACTIVE` | segment zaten kapalı; istemci tekrar gönderimde bunu başarı sayabilir (mevcut submit davranışı gibi) |
+| 500 | `EXTRACTION_FAILED` | segment FAILED olur, akış ALLOW ile devam eder |
+
+### `POST /bank-sessions/{bankSessionId}/transfer`
+
+TRANSFER segmentini kapatır ve transfer kararını verir.
+
+```json
+// istek
+{"sessionId":"e30…"}
+// 200
+{"transferStatus":"COMPLETED","action":"ALLOW","risk":null}
+```
+
+`transferStatus`: `COMPLETED` | `PENDING_STEP_UP` | `BLOCKED`. `PENDING_STEP_UP` ve `BLOCKED` yalnızca DEMO modunda; COLLECTION modunda her zaman `COMPLETED`. `risk` yalnızca DEMO modunda dolu.
+
+| Durum | code |
+|---|---|
+| 404 | `BANK_SESSION_NOT_FOUND` / `SEGMENT_NOT_FOUND` |
+| 409 | `SEGMENT_NOT_ACTIVE` |
+| 409 | `BANK_SESSION_CLOSED` |
+
+### `POST /bank-sessions/{bankSessionId}/step-up`
+
+Simüle SMS kodu üretir. SMS gerçek değil, o yüzden kod cevapta döner. Yalnızca DEMO modunda; COLLECTION oturumunda 409 `DEMO_ONLY`. Aynısı `…/step-up/verify` için de geçerli.
+
+```json
+// 201
+{"challengeId":"f1…","simulatedCode":"482913","expiresAt":"…"}
+```
+
+### `POST /bank-sessions/{bankSessionId}/step-up/verify`
+
+```json
+// istek
+{"challengeId":"f1…","code":"482913"}
+// 200
+{"verified":true,"transferStatus":"COMPLETED"}
+```
+
+| Durum | code | Ne zaman |
+|---|---|---|
+| 422 | `WRONG_CODE` | gövdede `attemptsLeft` |
+| 410 | `CHALLENGE_EXPIRED` | |
+| 429 | `TOO_MANY_ATTEMPTS` | 3 hatadan sonra; oturum BLOCKED olur |
+
+### `POST /bank-sessions/{bankSessionId}/end`
+
+Çıkış ya da sekme kapanışı. Açık segmentler ABANDONED olur. Cevap 204; tekrar çağrı da 204 döner.
+
+### `GET /bank-sessions/{bankSessionId}/risk`
+
+Son risk değeri; demo göstergesinin yenilenmesi için. COLLECTION modunda 404.
+
+## Analist
+
+Tüm `/admin` uç noktaları `X-Admin-Token` başlığı ister; değer `.env`'deki `NEURALBANK_ADMIN_TOKEN` ile eşleşmeli, yoksa 401 `ADMIN_TOKEN_INVALID`.
+
+### `GET /admin/sessions?mode=COLLECTION&genuine=false&action=BLOCK&limit=50&before=<ISO zaman>`
+
+```json
+{
+  "items":[
+    {"bankSessionId":"c3d…","account":"9b1e…","actor":"5f0…","genuine":false,"mode":"COLLECTION",
+     "startedAt":"…","status":"BLOCKED","finalRisk":840,"finalAction":"BLOCK","rulesFired":["PASTE_PASSWORD"]}
+  ],
+  "nextBefore":"…"
+}
+```
+
+### `GET /admin/sessions/{bankSessionId}`
+
+Oturumun kendisini ve sırayla segmentlerini döner. Her segmentte `segment`, `status`, `profileStatus`, `behaviorScore`, `segmentRisk`, `rulePoints`, `riskScore`, `action`, `reasons[]`, `config` (o an kullanılan eşikler) ve `eventCount` bulunur.
+
+### `GET /admin/risk-config`
+
+Etkin eşikleri ve kural puanlarını salt okunur olarak döner.
+
+## Kaldırılanlar ve kalanlar
+
+Kaldırılıyor: `GET /tasks`, `GET /tasks/next`, `GET /tasks/code-entry`, `GET /tasks/{id}`, `POST /sessions/start`, `POST /sessions/submit`, `POST /sessions/{id}/abandon`.
+
+Kalıyor:
+
+- `POST /logs/sync`: değişmeden.
+- `GET /sessions/{id}/verification`: segment bazında ham doğrulama sonucu.

@@ -15,12 +15,20 @@ public final class FeatureVector {
     public static final Set<String> COUNT_FEATURES = Set.of(
             AbstractFeatureExtractor.PAUSE_COUNT,
             AbstractFeatureExtractor.NAVIGATION_COUNT,
-            LogicFeatureExtractor.ANSWER_REVISION_COUNT,
-            PuzzleFeatureExtractor.PUZZLE_CELL_CLICK_COUNT,
-            PuzzleFeatureExtractor.DISTINCT_PUZZLE_CELL_COUNT,
             MouseFeatureExtractor.OVERSHOOT_COUNT,
             CodeEntryFeatureExtractor.CORRECTION_COUNT
     );
+
+    /**
+     * Değeri milisaniye cinsinden süre olan özellikler: adı "Ms" ile bitenler ve TYPING'in tuş
+     * başına (dwell_*) ve çift başına (flight_*) süreleri. Doğrulamada bunlara ms tabanı uygulanır:
+     * bkz. {@code ScaledManhattan}. Yeni bir süre özelliğine bu kurala uyan bir ad verilmeli.
+     */
+    public static boolean isMillisecondFeature(String name) {
+        return name.endsWith("Ms")
+                || name.startsWith(TypingFeatureExtractor.DWELL_PREFIX)
+                || name.startsWith(TypingFeatureExtractor.FLIGHT_PREFIX);
+    }
 
     private final Map<String, Double> features;
 
