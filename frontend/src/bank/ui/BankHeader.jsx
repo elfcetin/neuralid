@@ -2,7 +2,7 @@ import { Mode } from '../flow';
 import RiskGauge from './RiskGauge';
 
 // Üst bar: kurgusal marka, katılımcı, çıkış ve (demo modunda) sağ üstte risk göstergesi
-function BankHeader({ mode, actorCode, signedIn, risk, action, onChangeParticipant, onLogout }) {
+function BankHeader({ mode, actorCode, signedIn, risk, onChangeParticipant, onLogout }) {
   return (
     <header className="bank-header">
       <div className="bank-header-inner">
@@ -25,7 +25,7 @@ function BankHeader({ mode, actorCode, signedIn, risk, action, onChangeParticipa
           {signedIn && (
             <button type="button" className="btn-secondary btn-small" onClick={onLogout}>Çıkış yap</button>
           )}
-          {mode === Mode.DEMO && <RiskGauge risk={risk} action={action} />}
+          {mode === Mode.DEMO && <RiskGauge risk={risk} />}
         </div>
       </div>
     </header>

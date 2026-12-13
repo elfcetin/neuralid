@@ -29,8 +29,8 @@ const INITIAL = {
   challenge: null,        // SMS ekranının ilk kodu
   transferDescription: null, // talimat kartındaki sabit açıklama (sunucudan)
   stepUpThen: null,       // SMS doğrulanınca gidilecek ekran
-  risk: null,             // yalnızca demo: son risk ({ score, segmentScore, reasons })
-  action: null,           // yalnızca demo: son karar
+  risk: null,             // yalnızca demo: GET …/risk cevabı (gösterge ve karar paneli)
+  wrongCodes: false,      // oturum SMS denemeleri bittiği için durduruldu
   notice: null,
   error: null,
 };
@@ -70,9 +70,17 @@ function App() {
     }
   }
 
-  function recordAssessment(result) {
+  // Demo göstergesini sunucudaki son kararla yeniler. Gösterge akışı kesmez: okunamazsa eski değer
+  // güncelmiş gibi durmasın diye boşaltılır.
+  async function refreshRisk(bankSessionId, isCurrent) {
     if (MODE !== Mode.DEMO) return;
-    update({ risk: result.risk, action: result.action });
+    let risk = null;
+    try {
+      risk = await bankApi.getRisk(bankSessionId);
+    } catch (err) {
+      console.warn('[App] risk okunamadı', err);
+    }
+    if (isCurrent()) update({ risk });
   }
 
   // Ekrana geçer; DASHBOARD/TRANSFER ise önce segmentini açar
@@ -124,8 +132,8 @@ function App() {
       await sendBufferedEvents(result.loginSegment.sessionId, events, bankApi.syncEvents);
       if (!isCurrent()) return;
       const assessment = await bankApi.completeSegment(result.bankSessionId, result.loginSegment.sessionId);
+      await refreshRisk(result.bankSessionId, isCurrent);
       if (!isCurrent()) return;
-      recordAssessment(assessment);
       await follow(routeAfterSegment('LOGIN', assessment.action, MODE), result.bankSessionId, isCurrent);
     });
   }
@@ -136,8 +144,8 @@ function App() {
       await Logger.getInstance().endSession();
       if (!isCurrent()) return;
       const assessment = await bankApi.completeSegment(bankSessionId, segmentSessionId);
+      await refreshRisk(bankSessionId, isCurrent);
       if (!isCurrent()) return;
-      recordAssessment(assessment);
       await follow(routeAfterSegment('DASHBOARD', assessment.action, MODE), bankSessionId, isCurrent);
     });
   }
@@ -148,19 +156,25 @@ function App() {
       await Logger.getInstance().endSession();
       if (!isCurrent()) return;
       const result = await bankApi.submitTransfer(bankSessionId, { sessionId: segmentSessionId });
+      await refreshRisk(bankSessionId, isCurrent);
       if (!isCurrent()) return;
-      recordAssessment(result);
       await follow(routeAfterTransfer(result.transferStatus, MODE), bankSessionId, isCurrent);
     });
   }
 
   function handleStepUpVerified() {
     const { bankSessionId, stepUpThen } = state;
-    return run((isCurrent) => enter(stepUpThen, bankSessionId, isCurrent));
+    return run(async (isCurrent) => {
+      await refreshRisk(bankSessionId, isCurrent);
+      if (!isCurrent()) return;
+      await enter(stepUpThen, bankSessionId, isCurrent);
+    });
   }
 
   function handleStepUpBlocked() {
-    update({ screen: Screen.BLOCKED, challenge: null, stepUpThen: null });
+    const { bankSessionId } = state;
+    update({ screen: Screen.BLOCKED, wrongCodes: true, challenge: null, stepUpThen: null });
+    return run((isCurrent) => refreshRisk(bankSessionId, isCurrent));
   }
 
   // Çıkış, "Değiştir", "Yeni oturum" ve hata sonrası: oturumu kapat (arka planda), başa dön
@@ -234,7 +248,7 @@ function App() {
         );
         break;
       case Screen.BLOCKED:
-        content = <BlockedPage risk={state.risk} onExit={handleReset} />;
+        content = <BlockedPage risk={state.risk} wrongCodes={state.wrongCodes} onExit={handleReset} />;
         break;
       case Screen.DONE:
         content = <DonePage onRestart={handleReset} />;
@@ -253,7 +267,6 @@ function App() {
         actorCode={state.actorCode}
         signedIn={signedIn && !state.error}
         risk={state.risk}
-        action={state.action}
         onChangeParticipant={handleReset}
         onLogout={handleReset}
       />

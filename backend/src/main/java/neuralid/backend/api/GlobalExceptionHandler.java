@@ -32,7 +32,9 @@ public class GlobalExceptionHandler {
     // NeuralBank hataları: durum ve code docs/API.md'deki gibi
     @ExceptionHandler(BankException.class)
     public ResponseEntity<ApiErrorResponse> handleBank(BankException ex) {
-        return build(HttpStatusCode.valueOf(ex.getError().status()), ex.getError().name(), ex.getMessage());
+        HttpStatusCode status = HttpStatusCode.valueOf(ex.getError().status());
+        return ResponseEntity.status(status).body(
+                ApiErrorResponse.of(status, ex.getError().name(), ex.getMessage(), ex.getAttemptsLeft()));
     }
 
     // 404: görev, oturum veya doğrulama kaydı yok

@@ -114,10 +114,26 @@ public class BankSessionService {
         if (session.getStatus() != BankSessionStatus.ACTIVE) {
             return;
         }
+        abandonOpenSegments(bankSessionId);
+        session.close(BankSessionStatus.ABANDONED);
+    }
+
+    // Güvenlik nedeniyle durdurma (SMS denemeleri bitti); bekleyen transfer gönderilmez
+    @Transactional
+    public void block(UUID bankSessionId) {
+        BankSession session = lock(bankSessionId);
+        requireActive(session);
+        abandonOpenSegments(bankSessionId);
+        if (session.getTransferStatus() == TransferStatus.PENDING_STEP_UP) {
+            session.setTransferStatus(TransferStatus.BLOCKED);
+        }
+        session.close(BankSessionStatus.BLOCKED);
+    }
+
+    private void abandonOpenSegments(UUID bankSessionId) {
         for (TaskSession segment : taskSessionRepository.findOpenSegmentsForUpdate(bankSessionId, SessionStatus.STARTED)) {
             segment.setStatus(SessionStatus.ABANDONED);
         }
-        session.close(BankSessionStatus.ABANDONED);
     }
 
     private TaskSession openSegment(BankSession session, TaskType type) {
@@ -140,13 +156,14 @@ public class BankSessionService {
         return segment.getTask().getTaskType();
     }
 
-    private BankSession lock(UUID bankSessionId) {
+    // Çağıranın transaction'ı içinde
+    BankSession lock(UUID bankSessionId) {
         return bankSessionRepository.findByIdForUpdate(bankSessionId)
                 .orElseThrow(() -> new BankException(BankError.BANK_SESSION_NOT_FOUND,
                         "Bank session not found: " + bankSessionId));
     }
 
-    private static void requireActive(BankSession session) {
+    static void requireActive(BankSession session) {
         if (session.getStatus() != BankSessionStatus.ACTIVE) {
             throw new BankException(BankError.BANK_SESSION_CLOSED, "Bank session is " + session.getStatus());
         }

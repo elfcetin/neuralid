@@ -171,16 +171,21 @@ class RiskEngineTest {
 
     @ParameterizedTest
     @CsvSource({
-            "COLLECTION, false, BLOCK,   ALLOW",
-            "COLLECTION, false, STEP_UP, ALLOW",
-            "DEMO,       false, ALLOW,   ALLOW",
-            "DEMO,       false, STEP_UP, STEP_UP",
-            "DEMO,       false, BLOCK,   BLOCK",
-            "DEMO,       true,  STEP_UP, ALLOW",
-            "DEMO,       true,  BLOCK,   BLOCK",
+            "TRANSFER,  COLLECTION, false, BLOCK,   ALLOW",
+            "TRANSFER,  COLLECTION, false, STEP_UP, ALLOW",
+            "TRANSFER,  DEMO,       false, ALLOW,   ALLOW",
+            "TRANSFER,  DEMO,       false, STEP_UP, STEP_UP",
+            "TRANSFER,  DEMO,       false, BLOCK,   BLOCK",
+            "TRANSFER,  DEMO,       true,  STEP_UP, ALLOW",
+            "TRANSFER,  DEMO,       true,  BLOCK,   BLOCK",
+            // Transferden önce BLOCK da SMS demek: geçildiyse yeniden istenmez
+            "LOGIN,     DEMO,       false, BLOCK,   BLOCK",
+            "DASHBOARD, DEMO,       true,  BLOCK,   ALLOW",
+            "DASHBOARD, DEMO,       true,  STEP_UP, ALLOW",
     })
-    void actionsAreAppliedOnlyInDemoMode(BankMode mode, boolean stepUpPassed, RiskAction recorded, RiskAction applied) {
-        RiskAssessment assessment = new RiskAssessment(TaskType.TRANSFER, ProfileStatus.ENROLLING, null, null, 0, 0,
+    void actionsAreAppliedOnlyInDemoMode(TaskType segment, BankMode mode, boolean stepUpPassed, RiskAction recorded,
+                                         RiskAction applied) {
+        RiskAssessment assessment = new RiskAssessment(segment, ProfileStatus.ENROLLING, null, null, 0, 0,
                 recorded, List.of(), List.of());
         RiskDecision decision = RiskDecision.of(assessment, mode, stepUpPassed);
         assertEquals(applied, decision.applied());

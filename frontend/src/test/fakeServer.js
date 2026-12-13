@@ -5,9 +5,13 @@ export const DESCRIPTION = 'Sunucudan gelen açıklama';
 // fetch düzeyinde küçük NeuralBank sunucusu: ekran testleri gerçek istemciyi (bankApi, apiClient)
 // kullanır. Yalnızca mutlu yol ve yanlış şifre; kurallar backend testlerinde.
 // assessment: segment sonu cevabına eklenecek alanlar ({ action, risk })
-export function installFakeServer({ password, assessment = { action: 'ALLOW', risk: null } }) {
+// transferStatus: /transfer cevabı; riskStatus: GET …/risk cevabı (yoksa 404)
+// verify(body, deneme no): /step-up/verify cevabı [status, json]
+export function installFakeServer({ password, assessment = { action: 'ALLOW', risk: null }, transferStatus = 'COMPLETED', riskStatus = null, verify }) {
   const requests = []; // { method, path, body, keepalive }
   let segments = 0;
+  let challenges = 0;
+  let verifications = 0;
   const segment = (name) => ({ sessionId: `${name}-${++segments}`, segment: name, startedAt: '2026-12-16T10:00:00Z' });
 
   function respond(path, body) {
@@ -22,7 +26,12 @@ export function installFakeServer({ password, assessment = { action: 'ALLOW', ri
     if (path.endsWith('/complete')) {
       return [200, { profileStatus: 'ENROLLING', enrolledCount: 1, requiredSessions: 3, ...assessment }];
     }
-    if (path === '/api/v1/bank-sessions/b1/transfer') return [200, { transferStatus: 'COMPLETED', ...assessment }];
+    if (path === '/api/v1/bank-sessions/b1/transfer') return [200, { transferStatus, ...assessment }];
+    if (path === '/api/v1/bank-sessions/b1/step-up') {
+      return [201, { challengeId: `c${++challenges}`, simulatedCode: '482913', expiresAt: '2026-12-16T10:03:00Z' }];
+    }
+    if (path === '/api/v1/bank-sessions/b1/step-up/verify') return verify(body, ++verifications);
+    if (path === '/api/v1/bank-sessions/b1/risk' && riskStatus) return [200, riskStatus];
     if (path === '/api/v1/bank-sessions/b1/end') return [204];
     return [404, { status: 404, error: 'Not Found', message: path }];
   }

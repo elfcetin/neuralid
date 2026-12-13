@@ -48,12 +48,14 @@ test('yalnızca ana sayfa ve transfer ekranı segment açar', () => {
   }
 });
 
-test('risk bantları 500 ve 800 eşiklerinde değişir', () => {
+test('risk bantları sunucunun eşiklerinde değişir', () => {
+  const level = (score, stepUpAt = 500, blockAt = 800) => riskLevel({ score, stepUpAt, blockAt });
   assert.equal(riskLevel(null), null);
-  assert.equal(riskLevel(0), 'low');
-  assert.equal(riskLevel(499), 'low');
-  assert.equal(riskLevel(500), 'medium');
-  assert.equal(riskLevel(799), 'medium');
-  assert.equal(riskLevel(800), 'high');
-  assert.equal(riskLevel(1000), 'high');
+  assert.equal(level(null), null);
+  assert.equal(level(0), 'low');
+  assert.equal(level(499), 'low');
+  assert.equal(level(500), 'medium');
+  assert.equal(level(799), 'medium');
+  assert.equal(level(800), 'high');
+  assert.equal(level(400, 300, 400), 'high');
 });

@@ -170,12 +170,19 @@ test('hatalı girişten sonra yalnızca yeni deneme gönderilir', async () => {
 });
 
 const HIGH_RISK = {
-  score: 860, segmentScore: 5.2,
-  reasons: [{ kind: 'RULE', rule: 'PASTE_IBAN', points: 150, text: 'IBAN alanına yapıştırma yapıldı' }],
+  score: 860, segmentScore: 5.2, action: 'BLOCK', stepUpPassed: false, transferStatus: null,
+  stepUpAt: 500, blockAt: 800,
+  reasons: [{ kind: 'RULE', rule: 'PASTE_IBAN', segments: ['TRANSFER'], points: 150, text: 'Transfer: IBAN yapıştırıldı' }],
+  segments: [
+    { segment: 'LOGIN', profileStatus: 'SCORED', behaviorScore: 2.5, segmentRisk: 417, rulePoints: 0, riskScore: 417, action: 'ALLOW' },
+    { segment: 'TRANSFER', profileStatus: 'SCORED', behaviorScore: 5.2, segmentRisk: 867, rulePoints: 150, riskScore: 860, action: 'BLOCK' },
+  ],
 };
 
 test('veri toplama: sunucu risk ve karar döndürse bile gösterilmez, akış kesilmez', async () => {
-  installFakeServer({ password: PASSWORD, assessment: { action: 'BLOCK', risk: HIGH_RISK } });
+  const server = installFakeServer({
+    password: PASSWORD, assessment: { action: 'BLOCK', risk: HIGH_RISK }, transferStatus: 'BLOCKED', riskStatus: HIGH_RISK,
+  });
   await open();
   await logIn();
   expect(document.querySelector('.risk-gauge')).toBeNull();
@@ -185,25 +192,100 @@ test('veri toplama: sunucu risk ve karar döndürse bile gösterilmez, akış ke
   await submit();
   await waitFor(() => $('done-title'));
   expect(document.querySelector('.risk-gauge')).toBeNull();
+  expect(server.paths().filter((p) => /risk|step-up/.test(p))).toEqual([]);
 });
 
-test('demo: risk null iken "Henüz ölçüm yok", karar gösterilmez', async () => {
+const gaugeText = () => document.querySelector('.risk-gauge').textContent;
+
+test('demo: risk okunamazsa "Henüz ölçüm yok", akış sürer', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
   const server = installFakeServer({ password: PASSWORD });
   await open('?demo=1');
   await logIn();
   expect(server.requests[0].body.mode).toBe('DEMO');
-  const gauge = document.querySelector('.risk-gauge').textContent;
-  expect(gauge).toContain('Henüz ölçüm yok');
-  expect(gauge).not.toContain('Geçir');
+  expect(gaugeText()).toContain('Henüz ölçüm yok');
+  expect(gaugeText()).not.toContain('Geçir');
 });
 
-test('demo: risk göstergesi API\'den gelen değeri gösterir', async () => {
-  installFakeServer({ password: PASSWORD, assessment: { action: 'ALLOW', risk: { ...HIGH_RISK, score: 412 } } });
+test('demo: gösterge ve karar paneli GET …/risk değerlerini gösterir', async () => {
+  installFakeServer({ password: PASSWORD, riskStatus: { ...HIGH_RISK, score: 412, action: 'ALLOW', stepUpAt: 400 } });
   await open('?demo=1');
   await logIn();
-  const gauge = document.querySelector('.risk-gauge').textContent;
-  expect(gauge).toContain('412');
-  expect(gauge).toContain('Geçir');
+  expect(gaugeText()).toContain('412');
+  expect(gaugeText()).toContain('Geçir');
+  expect(document.querySelector('.risk-gauge').className).toContain('risk-medium'); // eşik sunucudan: 400
+
+  expect(document.querySelector('.risk-panel')).toBeNull();
+  await act(async () => document.querySelector('.risk-toggle').click());
+  const rows = [...document.querySelectorAll('.risk-segments tbody tr')]
+    .map((tr) => [...tr.children].map((c) => c.textContent));
+  expect(rows).toEqual([
+    ['Giriş', '417', '0', '417', 'Geçir'],
+    ['Transfer', '867', '+150', '860', 'Transferi durdur'],
+  ]);
+  expect(document.querySelector('.risk-panel').textContent).toContain('Transfer: IBAN yapıştırıldı');
+});
+
+test('demo: riskli transfer durdurulur, nedenler gösterilir', async () => {
+  installFakeServer({ password: PASSWORD, transferStatus: 'BLOCKED', riskStatus: HIGH_RISK });
+  await open('?demo=1');
+  await logIn();
+  await goToTransfer();
+  await fillTransfer();
+  await submit();
+  await waitFor(() => $('blocked-title'));
+  expect($('blocked-title').textContent).toBe('Transfer durduruldu');
+  expect(document.querySelector('.result-reasons').textContent).toContain('IBAN yapıştırıldı');
+});
+
+const apiError = (status, code, extra = {}) => [status, { status, error: 'x', code, message: 'x', ...extra }];
+
+async function openStepUpAfterTransfer(verify) {
+  const server = installFakeServer({
+    password: PASSWORD, transferStatus: 'PENDING_STEP_UP', riskStatus: { ...HIGH_RISK, score: 620, action: 'STEP_UP' }, verify,
+  });
+  await open('?demo=1');
+  await logIn();
+  await goToTransfer();
+  await fillTransfer();
+  await submit();
+  await waitFor(() => $('sms-code'));
+  return server;
+}
+
+async function enterCode(code) {
+  await act(async () => setValue($('sms-code'), code));
+  await submit();
+}
+
+test('demo: yanlış ve süresi dolan koddan sonra yeni kodla transfer tamamlanır', async () => {
+  const server = await openStepUpAfterTransfer((body, n) => {
+    if (n === 1) return apiError(422, 'WRONG_CODE', { attemptsLeft: 2 });
+    if (n === 2) return apiError(410, 'CHALLENGE_EXPIRED');
+    return [200, { verified: true, transferStatus: 'COMPLETED' }];
+  });
+  expect(document.querySelector('.sms-preview').textContent).toContain('482913');
+
+  await enterCode('000000');
+  await waitFor(() => pageText().includes('2 deneme hakkınız kaldı'));
+  await enterCode('482913');
+  await waitFor(() => pageText().includes('süresi doldu'));
+  expect(document.querySelector('form [type=submit]').disabled).toBe(true);
+
+  await act(async () => document.querySelector('.panel-switch button').click());
+  await waitFor(() => !document.querySelector('form [type=submit]').disabled);
+  await enterCode('482913');
+  await waitFor(() => $('done-title'));
+  expect(server.requests.filter((r) => r.path.endsWith('/verify')).map((r) => r.body.challengeId))
+    .toEqual(['c1', 'c1', 'c2']);
+});
+
+test('demo: deneme hakkı bitince oturum durdurulur', async () => {
+  await openStepUpAfterTransfer(() => apiError(429, 'TOO_MANY_ATTEMPTS'));
+  await enterCode('000000');
+  await waitFor(() => $('blocked-title'));
+  expect($('blocked-title').textContent).toBe('Oturum durduruldu');
+  expect($('done-title')).toBeNull();
 });
 
 test('sekme kapanınca açık oturum keepalive ile bitirilir', async () => {

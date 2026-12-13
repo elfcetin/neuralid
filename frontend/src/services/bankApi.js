@@ -49,6 +49,11 @@ export function verifyStepUp(bankSessionId, { challengeId, code }) {
   return post(`${bankSession(bankSessionId)}/step-up/verify`, { challengeId, code });
 }
 
+// Demo göstergesi ve karar paneli; COLLECTION oturumunda 404
+export function getRisk(bankSessionId) {
+  return get(`${bankSession(bankSessionId)}/risk`);
+}
+
 // keepalive: sekme kapanırken de ulaşsın
 export function endBankSession(bankSessionId) {
   return post(`${bankSession(bankSessionId)}/end`, undefined, { keepalive: true });

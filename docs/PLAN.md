@@ -155,7 +155,8 @@ CREATE TABLE step_up_challenge (
   - Toplam risk: `min(1000, davranış riski + kural puanları)`. Kural puanları oturum boyunca birikir, ama bir kural oturumda en fazla bir kez puan verir (birden fazla segmentte tetiklenirse yüksek olan puan). `rules_fired` segmentte tetiklenenler, `rule_points` segmentin toplama eklediği puandır; `risk_score` birikimlidir.
   - Aksiyon: 500'ün altı ALLOW, 500 ve üstü STEP_UP, 800 ve üstü BLOCK. BLOCK yalnızca transferde uygulanıyor.
   - **Aksiyonlar yalnızca DEMO modunda uygulanıyor.** COLLECTION modunda karar `risk_assessment`'a yazılıyor ama istemciye her zaman `ALLOW` dönüyor; SMS adımı ve transfer durdurma hiç yok. Böylece toplanan davranış verisi müdahaleyle bozulmuyor.
-  - SMS doğrulaması bir kez geçildiyse sonraki STEP_UP kararları ALLOW sayılıyor; BLOCK yine uygulanıyor. `risk_assessment.action` her zaman eşiklerin verdiği ham karardır.
+  - SMS doğrulaması bir kez geçildiyse yeniden istenmiyor; transferdeki BLOCK yine uygulanıyor. Transferden önceki BLOCK da SMS demek.
+  - 3 hatalı koddan sonra oturum BLOCKED olur. Hatalar oturum boyunca sayılır; yeni kod istemek hakkı yenilemez. `risk_assessment.action` her zaman eşiklerin verdiği ham karardır.
   - **Backfill:** `./mvnw spring-boot:run -Dspring-boot.run.arguments=backfill-risk` COLLECTION oturumlarının skorunu ve riskini güncel ayarlarla yeniden yazar; profillere ve özellik vektörlerine dokunmaz, ikinci çalıştırma hiçbir satırı değiştirmez. DEMO kararları uygulanmış olduğundan olduğu gibi kalır.
 - **Popülasyon kuralları** (profil gerektirmiyor, kayıt aşamasında da çalışıyor):
 
@@ -186,7 +187,7 @@ CREATE TABLE step_up_challenge (
 | 5 ✅ | NeuralBank sayfaları: onay ve kendi kodu (actor), kayıt, giriş, ana sayfa, transfer formu, bitiş ekranı. Eski görev arayüzü ve `POST /sessions/start`, `/submit`, `/abandon` siliniyor. Gerçek `bankApi` istemcisi (`syncEvents` = `/logs/sync` dahil) mock'un yerine bağlanıyor; açıklama metni `GET /bank/instructions`'tan okunuyor. Talimat kartı her oturumda aynı (ör. "Market harcamasını bul, X'e 250 TL gönder"). | Elle uçtan uca deneme ve SQL kontrol listesi (segment sayıları, `FOCUS`/`PASTE` olayları, şifre alanında ham tuş yok); akış durum makinesi için Vitest | 8 sa |
 | — | **4. gün sonu: veri toplanabilir.** 2 kişiyle pilot (biri gerçek kullanıcı, biri saldırgan) ve analiz için export denemesi. | | 2 sa |
 | 6 ✅ | Risk motoru: kurallar, 0–1000 eşleme, aksiyon, nedenler, `risk_assessment` tablosu, yapılandırma. Ayrıca toplanmış oturumlar için yeniden skorlama (backfill) komutu: ham olaylar saklandığı için 5. günden önceki veriler de sonradan skorlanabiliyor. | Tablo tabanlı birim testleri (kural tetikleme, sınır değerler, ağırlıklandırma); backfill çıktısının ikinci çalıştırmada aynı kalması | 6 sa |
-| 7 | Simüle SMS doğrulaması, transferin durdurulması (yalnızca DEMO modu), `?demo=1` risk göstergesi ve karar paneli | MockMvc (yanlış kod, süre aşımı, 3 hata sonrası BLOCK); demo ve veri toplama modlarında cevap alanları | 4 sa |
+| 7 ✅ | Simüle SMS doğrulaması, transferin durdurulması (yalnızca DEMO modu), `?demo=1` risk göstergesi ve karar paneli | MockMvc (yanlış kod, süre aşımı, 3 hata sonrası BLOCK); demo ve veri toplama modlarında cevap alanları | 4 sa |
 | 8 | `/admin` paneli (liste ve segment detayı, token koruması) ve analiz uyarlaması: `export.sh`'a `genuine`/`actor`/`mode` sütunları, gerçek kullanıcı ile saldırgan arasında segment bazında EER, eşik kalibrasyonu | MockMvc (401, filtreler); `analysis/` altında pytest | 6 sa |
 
 **Takvim**

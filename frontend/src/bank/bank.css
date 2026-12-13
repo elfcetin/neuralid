@@ -518,17 +518,54 @@
   margin-top: 2px;
 }
 
-/* Nedenler üst barı uzatmasın: göstergenin altında açılır */
-.risk-reasons {
+.risk-verified {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+/* Karar paneli üst barı uzatmasın: göstergenin altında açılır */
+.risk-panel {
   position: absolute;
   top: calc(100% + 4px);
   right: 0;
   z-index: 10;
-  width: 280px;
-  margin: 0;
-  padding: 10px 12px 10px 28px;
+  width: min(440px, calc(100vw - 32px));
+  padding: 12px;
   background: var(--color-surface);
   border: 1px solid var(--color-divider);
   border-radius: 8px;
   box-shadow: var(--shadow-card);
+}
+
+.risk-panel ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.risk-panel-title {
+  margin: 10px 0 4px;
+  font-weight: 600;
+}
+
+.risk-panel-note {
+  margin: 8px 0 0;
+  color: var(--color-text-muted);
+}
+
+.risk-segments {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.risk-segments th,
+.risk-segments td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--color-divider);
+  text-align: left;
+  font-weight: 400;
+}
+
+.risk-segments thead th {
+  color: var(--color-text-muted);
 }

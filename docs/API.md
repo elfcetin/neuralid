@@ -1,6 +1,6 @@
 # NeuralBank API
 
-Durum: kimlik, bank oturumu, segment, `transfer`, `end` ve talimat uç noktaları uygulandı (3. adım). Risk motoru da uygulandı (6. adım). Step-up ve `GET …/risk` 7. adımda (o zamana kadar DEMO'da `STEP_UP` kararı SMS ekranına geçemez), `/admin` 8. adımda. Plan ve gerekçeler: [PLAN.md](PLAN.md).
+Durum: kimlik, bank oturumu, segment, `transfer`, `end` ve talimat uç noktaları uygulandı (3. adım). Risk motoru (6. adım), step-up ve `GET …/risk` (7. adım) da uygulandı. `/admin` 8. adımda. Plan ve gerekçeler: [PLAN.md](PLAN.md).
 
 ## Genel kurallar
 
@@ -119,7 +119,7 @@ Segmenti kapatır. Özellik çıkarma, doğrulama ve risk hesabı **bu istek iç
 
 - `score`: bu segmentten sonraki birikimli risk (0–1000). `segmentScore`: segmentin Scaled Manhattan skoru; profil yokken `null`, bu durumda risk yalnızca kurallardan gelir.
 - `reasons`: önce bu segmentin en çok sapan özellikleri, sonra oturumda o ana kadar tetiklenen kurallar. Kural başına tek neden vardır ve bir kez puan verir; `segments` tetiklendiği segmentlerdir, metinde de yazar.
-- `action` transferden önce de `BLOCK` olabilir; arayüz bunu SMS doğrulaması olarak uygular. SMS geçildiyse `STEP_UP` yerine `ALLOW` döner.
+- `action` transferden önce de `BLOCK` olabilir; durdurulacak transfer olmadığı için arayüz bunu SMS doğrulaması olarak uygular. SMS geçildiyse yeniden istenmez: `STEP_UP` (ve transferden önce `BLOCK`) yerine `ALLOW` döner. Transferde `BLOCK` her durumda uygulanır.
 - Risk hesaplanamadıysa akış kesilmez: `action` `ALLOW`, `risk` `null`.
 
 ```json
@@ -157,7 +157,7 @@ TRANSFER segmentini kapatır ve transfer kararını verir.
 
 ### `POST /bank-sessions/{bankSessionId}/step-up`
 
-Simüle SMS kodu üretir. SMS gerçek değil, o yüzden kod cevapta döner. Yalnızca DEMO modunda; COLLECTION oturumunda 409 `DEMO_ONLY`. Aynısı `…/step-up/verify` için de geçerli.
+Simüle SMS kodu üretir; önceki kodlar geçersiz olur. SMS gerçek değil, o yüzden kod cevapta döner. Geçerlilik süresi `neuralbank.step-up.code-ttl` (3 dk). Yalnızca DEMO modunda; COLLECTION oturumunda 409 `DEMO_ONLY`. Aynısı `…/step-up/verify` için de geçerli.
 
 ```json
 // 201
@@ -173,11 +173,16 @@ Simüle SMS kodu üretir. SMS gerçek değil, o yüzden kod cevapta döner. Yaln
 {"verified":true,"transferStatus":"COMPLETED"}
 ```
 
+Bekleyen transfer varsa bu istekle tamamlanır; transfer henüz gönderilmediyse `transferStatus` `null`.
+
 | Durum | code | Ne zaman |
 |---|---|---|
 | 422 | `WRONG_CODE` | gövdede `attemptsLeft` |
-| 410 | `CHALLENGE_EXPIRED` | |
-| 429 | `TOO_MANY_ATTEMPTS` | 3 hatadan sonra; oturum BLOCKED olur |
+| 410 | `CHALLENGE_EXPIRED` | süresi dolmuş, yenisiyle değiştirilmiş ya da kullanılmış kod; deneme hakkından düşmez |
+| 429 | `TOO_MANY_ATTEMPTS` | 3. hatada (`neuralbank.step-up.max-attempts`); oturum ve bekleyen transfer `BLOCKED` olur. Hatalar oturum boyunca sayılır, yeni kod hakkı yenilemez |
+| 400 | `VALIDATION` | `challengeId` yok ya da kod 6 rakam değil |
+| 404 | `BANK_SESSION_NOT_FOUND` / `CHALLENGE_NOT_FOUND` | |
+| 409 | `BANK_SESSION_CLOSED` | oturum ACTIVE değil (`/step-up` için de) |
 
 ### `POST /bank-sessions/{bankSessionId}/end`
 
@@ -185,7 +190,22 @@ Simüle SMS kodu üretir. SMS gerçek değil, o yüzden kod cevapta döner. Yaln
 
 ### `GET /bank-sessions/{bankSessionId}/risk`
 
-Son risk değeri; demo göstergesinin yenilenmesi için. COLLECTION modunda 404.
+Demo göstergesi ve karar paneli. Arayüz her segment sonunda ve SMS doğrulamasından sonra okur. COLLECTION oturumunda 404 `BANK_SESSION_NOT_FOUND`.
+
+```json
+// 200
+{
+  "score":500,"segmentScore":null,"action":"STEP_UP",
+  "reasons":[{"kind":"RULE","segments":["LOGIN"],"rule":"PASTE_PASSWORD","points":350,"text":"Giriş: Şifre yazılmadı, yapıştırıldı"}],
+  "stepUpPassed":false,"transferStatus":"PENDING_STEP_UP","stepUpAt":500,"blockAt":800,
+  "segments":[
+    {"segment":"LOGIN","profileStatus":"ENROLLING","behaviorScore":null,"segmentRisk":null,
+     "rulePoints":350,"riskScore":350,"action":"ALLOW"}
+  ]
+}
+```
+
+`score`, `segmentScore` ve `reasons` son kapanan segmentindir; henüz karar yoksa `score` ve `action` `null`. Üstteki `action` uygulanan aksiyondur (SMS geçildiyse `ALLOW`, oturum durdurulduysa `BLOCK`); `segments[].action` eşiklerin verdiği karardır.
 
 ## Talimat metni
 

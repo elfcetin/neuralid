@@ -1,13 +1,17 @@
 package neuralid.backend.service.risk;
 
+import neuralid.backend.db.BankMode;
 import neuralid.backend.db.BankSession;
 import neuralid.backend.db.BankSessionRepository;
+import neuralid.backend.db.BankSessionStatus;
 import neuralid.backend.db.InteractionEventRepository;
 import neuralid.backend.db.SessionVerificationRepository;
 import neuralid.backend.db.TaskSession;
 import neuralid.backend.db.TaskSessionRepository;
 import neuralid.backend.db.TaskType;
 import neuralid.backend.service.SessionNotFoundException;
+import neuralid.backend.service.bank.BankError;
+import neuralid.backend.service.bank.BankException;
 import neuralid.backend.service.bank.ProfileStatus;
 import neuralid.backend.service.extraction.SegmentSignals;
 import neuralid.backend.service.verification.ScaledManhattan;
@@ -62,6 +66,31 @@ public class RiskService {
         verificationService.rescore(sessionId);
         TaskSession session = load(sessionId);
         return assessmentRepository.save(sessionId, session.getBankSessionId(), compute(session), config);
+    }
+
+    // Demo göstergesi; COLLECTION oturumunun riski istemciye hiç açılmaz
+    @Transactional(readOnly = true)
+    public RiskStatus status(UUID bankSessionId) {
+        BankSession bank = bankSessionRepository.findById(bankSessionId)
+                .filter(b -> b.getMode() == BankMode.DEMO)
+                .orElseThrow(() -> new BankException(BankError.BANK_SESSION_NOT_FOUND,
+                        "Demo bank session not found: " + bankSessionId));
+        List<RiskAssessment> assessments = assessmentRepository.findByBankSession(bankSessionId);
+        RiskProperties risk = config.risk();
+        return new RiskStatus(currentAction(bank, assessments), bank.isStepUpPassed(), bank.getTransferStatus(),
+                risk.stepUpAt(), risk.blockAt(), assessments);
+    }
+
+    // Sonuçlanmış oturumda sonucun kendisi (ör. SMS denemeleri bitti → BLOCK), yoksa son karar
+    private static RiskAction currentAction(BankSession bank, List<RiskAssessment> assessments) {
+        if (bank.getStatus() == BankSessionStatus.BLOCKED) {
+            return RiskAction.BLOCK;
+        }
+        if (assessments.isEmpty()) {
+            return null;
+        }
+        return bank.getStatus() == BankSessionStatus.COMPLETED ? RiskAction.ALLOW
+                : RiskDecision.of(assessments.getLast(), bank.getMode(), bank.isStepUpPassed()).applied();
     }
 
     private TaskSession load(UUID sessionId) {

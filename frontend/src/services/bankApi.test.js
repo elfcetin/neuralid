@@ -29,6 +29,7 @@ test('istekler API.md\'deki yol, yöntem ve gövdeyle gider', async () => {
     [() => api.startStepUp('b1'), ['POST', '/api/v1/bank-sessions/b1/step-up', undefined, false]],
     [() => api.verifyStepUp('b1', { challengeId: 'c1', code: '123456' }),
       ['POST', '/api/v1/bank-sessions/b1/step-up/verify', { challengeId: 'c1', code: '123456' }, false]],
+    [() => api.getRisk('b1'), ['GET', '/api/v1/bank-sessions/b1/risk', undefined, false]],
     [() => api.getInstructions(), ['GET', '/api/v1/bank/instructions', undefined, false]],
     [() => api.syncEvents({ sessionID: 's1', events: [] }, { keepalive: true }),
       ['POST', '/api/v1/logs/sync', { sessionID: 's1', events: [] }, true]],

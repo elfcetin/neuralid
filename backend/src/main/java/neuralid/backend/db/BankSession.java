@@ -71,6 +71,8 @@ public class BankSession {
 
     public void setTransferStatus(TransferStatus transferStatus) { this.transferStatus = transferStatus; }
 
+    public void markStepUpPassed() { this.stepUpPassed = true; }
+
     // Oturumu kapatır: son durum ve bitiş zamanı birlikte yazılır
     public void close(BankSessionStatus finalStatus) {
         this.status = finalStatus;

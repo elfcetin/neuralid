@@ -282,6 +282,172 @@ class BankApiIntegrationTest {
         assertEquals("STEP_UP", text("SELECT action FROM risk_assessment WHERE session_id = ?", verified.transfer));
     }
 
+    // --- SMS doğrulaması -------------------------------------------------------------
+
+    // SMS bekleyen transfer (350 + 150 = 500)
+    private Visit pendingTransfer(String owner) throws Exception {
+        Visit visit = openUntilTransfer(owner, owner, "DEMO", PASTED_PASSWORD);
+        sync(visit.transfer, PASTED_IBAN);
+        transfer(visit.bank, visit.transfer).andExpect(jsonPath("$.transferStatus").value("PENDING_STEP_UP"));
+        return visit;
+    }
+
+    private ResultActions stepUp(String bank) throws Exception {
+        return mockMvc.perform(post("/api/v1/bank-sessions/{b}/step-up", bank));
+    }
+
+    private JsonNode challenge(String bank) throws Exception {
+        return body(stepUp(bank).andExpect(status().isCreated()));
+    }
+
+    private ResultActions verifyCode(String bank, JsonNode challenge, String code) throws Exception {
+        return postJson("/api/v1/bank-sessions/" + bank + "/step-up/verify",
+                "{\"challengeId\":\"%s\",\"code\":\"%s\"}".formatted(challenge.path("challengeId").asString(), code));
+    }
+
+    private static String codeOf(JsonNode challenge) {
+        return challenge.path("simulatedCode").asString();
+    }
+
+    private static String wrongCode(JsonNode challenge) {
+        return codeOf(challenge).equals("000000") ? "000001" : "000000";
+    }
+
+    private ResultActions risk(String bank) throws Exception {
+        return mockMvc.perform(get("/api/v1/bank-sessions/{b}/risk", bank));
+    }
+
+    @Test
+    void correctCodeReleasesThePendingTransfer() throws Exception {
+        Visit visit = pendingTransfer(register());
+        JsonNode challenge = challenge(visit.bank);
+        assertTrue(codeOf(challenge).matches("[0-9]{6}"));
+        assertTrue(challenge.path("expiresAt").asString().endsWith("Z"));
+
+        verifyCode(visit.bank, challenge, codeOf(challenge))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.verified").value(true))
+                .andExpect(jsonPath("$.transferStatus").value("COMPLETED"));
+
+        assertEquals("COMPLETED", text("SELECT status FROM bank_session WHERE bank_session_id = ?", visit.bank));
+        assertEquals("true", text("SELECT step_up_passed::text FROM bank_session WHERE bank_session_id = ?", visit.bank));
+        expectError(stepUp(visit.bank), 409, "BANK_SESSION_CLOSED");
+    }
+
+    @Test
+    void verificationBeforeTheTransferIsAskedOnlyOnce() throws Exception {
+        String owner = register();
+        JsonNode login = login(owner, owner, "DEMO");
+        String bank = login.path("bankSessionId").asString();
+        String loginSegment = login.path("loginSegment").path("sessionId").asString();
+        // Yapıştırma 350 + tereddüt 150
+        sync(loginSegment, """
+                {"eventType":"FOCUS","timestamp":1000,"value":"password","sequenceNo":0},
+                {"eventType":"KEYSTROKE","timestamp":7000,"value":"LETTER","sequenceNo":1},
+                {"eventType":"PASTE","timestamp":7300,"value":"password:12","sequenceNo":2}""");
+        complete(bank, loginSegment).andExpect(jsonPath("$.action").value("STEP_UP"));
+
+        JsonNode challenge = challenge(bank);
+        verifyCode(bank, challenge, codeOf(challenge))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.transferStatus").isEmpty());
+
+        assertEquals("ACTIVE", text("SELECT status FROM bank_session WHERE bank_session_id = ?", bank));
+        complete(bank, startSegment(bank, "DASHBOARD"))
+                .andExpect(jsonPath("$.action").value("ALLOW"))
+                .andExpect(jsonPath("$.risk.score").value(500));
+        // Kullanılmış kod
+        expectError(verifyCode(bank, challenge, codeOf(challenge)), 410, "CHALLENGE_EXPIRED");
+    }
+
+    @Test
+    void threeWrongCodesBlockTheSessionEvenAcrossNewCodes() throws Exception {
+        Visit visit = pendingTransfer(register());
+        JsonNode first = challenge(visit.bank);
+        expectError(verifyCode(visit.bank, first, wrongCode(first)), 422, "WRONG_CODE");
+        verifyCode(visit.bank, first, wrongCode(first)).andExpect(jsonPath("$.attemptsLeft").value(1));
+
+        // Yeni kod deneme hakkını yenilemez
+        JsonNode second = challenge(visit.bank);
+        expectError(verifyCode(visit.bank, second, wrongCode(second)), 429, "TOO_MANY_ATTEMPTS");
+
+        assertEquals("BLOCKED", text("SELECT status FROM bank_session WHERE bank_session_id = ?", visit.bank));
+        assertEquals("BLOCKED", text("SELECT transfer_status FROM bank_session WHERE bank_session_id = ?", visit.bank));
+        // Doğru kod artık işe yaramaz
+        expectError(verifyCode(visit.bank, second, codeOf(second)), 409, "BANK_SESSION_CLOSED");
+        expectError(stepUp(visit.bank), 409, "BANK_SESSION_CLOSED");
+        risk(visit.bank).andExpect(jsonPath("$.action").value("BLOCK")).andExpect(jsonPath("$.score").value(500));
+    }
+
+    @Test
+    void expiredAndReplacedCodesAreRejectedWithoutCostingAnAttempt() throws Exception {
+        Visit visit = pendingTransfer(register());
+        JsonNode expired = challenge(visit.bank);
+        jdbc.update("UPDATE step_up_challenge SET expires_at = now() - interval '1 second' WHERE challenge_id = ?",
+                UUID.fromString(expired.path("challengeId").asString()));
+        expectError(verifyCode(visit.bank, expired, codeOf(expired)), 410, "CHALLENGE_EXPIRED");
+
+        JsonNode replaced = challenge(visit.bank);
+        JsonNode current = challenge(visit.bank);
+        expectError(verifyCode(visit.bank, replaced, codeOf(replaced)), 410, "CHALLENGE_EXPIRED");
+
+        verifyCode(visit.bank, current, wrongCode(current)).andExpect(jsonPath("$.attemptsLeft").value(2));
+        verifyCode(visit.bank, current, codeOf(current)).andExpect(status().isOk());
+    }
+
+    @Test
+    void stepUpErrors() throws Exception {
+        String owner = register();
+        Visit visit = pendingTransfer(owner);
+        JsonNode challenge = challenge(visit.bank);
+        JsonNode other = challenge(pendingTransfer(owner).bank);
+
+        expectError(verifyCode(visit.bank, other, codeOf(other)), 404, "CHALLENGE_NOT_FOUND");
+        expectError(verifyCode(visit.bank, challenge, "12345"), 400, "VALIDATION");
+        expectError(postJson("/api/v1/bank-sessions/" + visit.bank + "/step-up/verify", "{}"), 400, "VALIDATION");
+        expectError(stepUp(UUID.randomUUID().toString()), 404, "BANK_SESSION_NOT_FOUND");
+        // attemptsLeft yalnızca WRONG_CODE'da
+        stepUp(UUID.randomUUID().toString()).andExpect(jsonPath("$.attemptsLeft").doesNotExist());
+
+        String collection = login(owner, owner, "COLLECTION").path("bankSessionId").asString();
+        expectError(stepUp(collection), 409, "DEMO_ONLY");
+        expectError(verifyCode(collection, challenge, codeOf(challenge)), 409, "DEMO_ONLY");
+    }
+
+    @Test
+    void riskStatusFeedsTheDemoPanelAndIsHiddenInCollectionMode() throws Exception {
+        String owner = register();
+        JsonNode login = login(owner, owner, "DEMO");
+        risk(login.path("bankSessionId").asString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.score").isEmpty())
+                .andExpect(jsonPath("$.action").isEmpty())
+                .andExpect(jsonPath("$.segments").isEmpty());
+
+        Visit visit = pendingTransfer(owner);
+        risk(visit.bank)
+                .andExpect(jsonPath("$.score").value(500))
+                .andExpect(jsonPath("$.action").value("STEP_UP"))
+                .andExpect(jsonPath("$.stepUpPassed").value(false))
+                .andExpect(jsonPath("$.transferStatus").value("PENDING_STEP_UP"))
+                .andExpect(jsonPath("$.stepUpAt").value(500))
+                .andExpect(jsonPath("$.blockAt").value(800))
+                .andExpect(jsonPath("$.reasons.length()").value(2))
+                .andExpect(jsonPath("$.segments.length()").value(3))
+                .andExpect(jsonPath("$.segments[0].segment").value("LOGIN"))
+                .andExpect(jsonPath("$.segments[0].rulePoints").value(350))
+                .andExpect(jsonPath("$.segments[2].riskScore").value(500));
+        JsonNode challenge = challenge(visit.bank);
+        verifyCode(visit.bank, challenge, codeOf(challenge)).andExpect(status().isOk());
+        risk(visit.bank)
+                .andExpect(jsonPath("$.action").value("ALLOW"))
+                .andExpect(jsonPath("$.stepUpPassed").value(true))
+                .andExpect(jsonPath("$.segments[2].action").value("STEP_UP"));
+
+        String collection = login(owner, owner, "COLLECTION").path("bankSessionId").asString();
+        expectError(risk(collection), 404, "BANK_SESSION_NOT_FOUND");
+    }
+
     @Test
     void backfillRestoresAssessmentsAndIsIdempotent() throws Exception {
         String owner = register();

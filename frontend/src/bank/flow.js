@@ -18,10 +18,6 @@ export const Screen = Object.freeze({
 
 export const Mode = Object.freeze({ COLLECTION: 'COLLECTION', DEMO: 'DEMO' });
 
-// Risk göstergesi bantları; sunucudaki varsayılan eşiklerle aynı (bkz. docs/PLAN.md)
-export const STEP_UP_AT = 500;
-export const BLOCK_AT = 800;
-
 export function modeFromSearch(search) {
   return new URLSearchParams(search).get('demo') === '1' ? Mode.DEMO : Mode.COLLECTION;
 }
@@ -59,11 +55,11 @@ export function segmentForScreen(screen) {
   return null;
 }
 
-// Risk göstergesinin bandı
-export function riskLevel(score) {
-  if (typeof score !== 'number') return null;
-  if (score >= BLOCK_AT) return 'high';
-  if (score >= STEP_UP_AT) return 'medium';
+// Risk göstergesinin bandı; eşikler sunucudan gelir (GET …/risk). Ölçüm yoksa null.
+export function riskLevel(risk) {
+  if (typeof risk?.score !== 'number') return null;
+  if (risk.score >= risk.blockAt) return 'high';
+  if (risk.score >= risk.stepUpAt) return 'medium';
   return 'low';
 }
 
@@ -71,4 +67,10 @@ export const ACTION_LABELS = Object.freeze({
   ALLOW: 'Geçir',
   STEP_UP: 'SMS doğrulaması',
   BLOCK: 'Transferi durdur',
+});
+
+export const SEGMENT_LABELS = Object.freeze({
+  LOGIN: 'Giriş',
+  DASHBOARD: 'Ana sayfa',
+  TRANSFER: 'Transfer',
 });

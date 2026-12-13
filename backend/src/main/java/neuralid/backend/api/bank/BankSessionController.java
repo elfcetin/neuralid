@@ -3,7 +3,10 @@ package neuralid.backend.api.bank;
 import jakarta.validation.Valid;
 import neuralid.backend.service.bank.BankSessionService;
 import neuralid.backend.service.bank.SegmentCompletionService;
+import neuralid.backend.service.bank.StepUpService;
+import neuralid.backend.service.risk.RiskService;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -19,10 +22,15 @@ public class BankSessionController {
 
     private final BankSessionService bankSessionService;
     private final SegmentCompletionService completionService;
+    private final StepUpService stepUpService;
+    private final RiskService riskService;
 
-    public BankSessionController(BankSessionService bankSessionService, SegmentCompletionService completionService) {
+    public BankSessionController(BankSessionService bankSessionService, SegmentCompletionService completionService,
+                                 StepUpService stepUpService, RiskService riskService) {
         this.bankSessionService = bankSessionService;
         this.completionService = completionService;
+        this.stepUpService = stepUpService;
+        this.riskService = riskService;
     }
 
     @PostMapping("/segments")
@@ -41,6 +49,25 @@ public class BankSessionController {
     @PostMapping("/transfer")
     public TransferResponse transfer(@PathVariable UUID bankSessionId, @Valid @RequestBody TransferRequest request) {
         return TransferResponse.of(completionService.completeTransfer(bankSessionId, request.sessionId()));
+    }
+
+    // Simüle SMS kodu; yalnızca DEMO
+    @PostMapping("/step-up")
+    @ResponseStatus(HttpStatus.CREATED)
+    public StepUpResponse startStepUp(@PathVariable UUID bankSessionId) {
+        return StepUpResponse.of(stepUpService.start(bankSessionId));
+    }
+
+    @PostMapping("/step-up/verify")
+    public VerifyStepUpResponse verifyStepUp(@PathVariable UUID bankSessionId,
+                                             @Valid @RequestBody VerifyStepUpRequest request) {
+        return new VerifyStepUpResponse(true,
+                stepUpService.verify(bankSessionId, request.challengeId(), request.code()));
+    }
+
+    @GetMapping("/risk")
+    public RiskStatusResponse risk(@PathVariable UUID bankSessionId) {
+        return RiskStatusResponse.of(riskService.status(bankSessionId));
     }
 
     @PostMapping("/end")
