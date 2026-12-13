@@ -1,3 +1,5 @@
+import ResultButton from './ResultButton';
+
 // Bitiş: transfer gönderildi (simülasyon). Veri toplama modunda her oturum burada biter.
 function DonePage({ onRestart }) {
   return (
@@ -6,7 +8,7 @@ function DonePage({ onRestart }) {
       <h2 id="done-title">Transferiniz gönderildi</h2>
       <p>Bu bir simülasyondur; gerçek bir para transferi yapılmadı.</p>
       <p>Oturum tamamlandı. Katılımınız için teşekkürler.</p>
-      <button type="button" className="btn-primary" onClick={onRestart}>Yeni oturum başlat</button>
+      <ResultButton onClick={onRestart}>Yeni oturum başlat</ResultButton>
     </section>
   );
 }

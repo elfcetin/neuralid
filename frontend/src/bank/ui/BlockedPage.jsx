@@ -1,11 +1,13 @@
-// İşlem durduruldu (yalnızca demo modu): risk kararıyla ya da SMS denemeleri bittiği için.
+import ResultButton from './ResultButton';
+
+// Transfer durduruldu (yalnızca demo modu): risk kararıyla ya da SMS denemeleri bittiği için.
 // Nedenler demo izleyicisi için gösterilir.
 function BlockedPage({ risk, wrongCodes, onExit }) {
   const reasons = risk?.reasons ?? [];
   return (
     <section className="bank-panel result result-blocked" aria-labelledby="blocked-title">
       <div className="result-icon" aria-hidden="true">!</div>
-      <h2 id="blocked-title">{wrongCodes ? 'Oturum durduruldu' : 'Transfer durduruldu'}</h2>
+      <h2 id="blocked-title">Transfer durduruldu</h2>
       <p>
         {wrongCodes
           ? 'Doğrulama kodu çok kez hatalı girildiği için oturumunuz durduruldu ve hiçbir transfer gönderilmedi.'
@@ -20,7 +22,7 @@ function BlockedPage({ risk, wrongCodes, onExit }) {
           </ul>
         </div>
       )}
-      <button type="button" className="btn-primary" onClick={onExit}>Çıkış yap</button>
+      <ResultButton onClick={onExit}>Çıkış yap</ResultButton>
     </section>
   );
 }

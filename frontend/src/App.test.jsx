@@ -280,12 +280,42 @@ test('demo: yanlış ve süresi dolan koddan sonra yeni kodla transfer tamamlan�
     .toEqual(['c1', 'c1', 'c2']);
 });
 
-test('demo: deneme hakkı bitince oturum durdurulur', async () => {
-  await openStepUpAfterTransfer(() => apiError(429, 'TOO_MANY_ATTEMPTS'));
+// "Doğrula"ya çift tıklanınca ikinci tık, sonuç ekranında aynı yerde beliren düğmeye gelir
+async function expectResultSurvivesSecondClick(titleId) {
+  const button = () => document.querySelector('.result button');
+  await act(async () => button().click());
+  expect($(titleId)).not.toBeNull();
+
+  // Kilit açılınca düğme çalışır
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 900)); });
+  expect(button().disabled).toBe(false);
+  await act(async () => button().click());
+  expect($('actor-code')).not.toBeNull();
+}
+
+test('demo: doğru koddan sonra bitiş ekranı kalır, çift tıklama ilk sayfaya döndürmez', async () => {
+  await openStepUpAfterTransfer(() => [200, { verified: true, transferStatus: 'COMPLETED' }]);
+  await enterCode('482913');
+  await waitFor(() => $('done-title'));
+  expect($('done-title').textContent).toBe('Transferiniz gönderildi');
+  await expectResultSurvivesSecondClick('done-title');
+});
+
+test('demo: 3 hatalı koddan sonra "Transfer durduruldu" ekranı kalır', async () => {
+  const server = await openStepUpAfterTransfer((body, n) => (n < 3
+    ? apiError(422, 'WRONG_CODE', { attemptsLeft: 3 - n })
+    : apiError(429, 'TOO_MANY_ATTEMPTS')));
+  for (const left of [2, 1]) {
+    await enterCode('000000');
+    await waitFor(() => pageText().includes(`${left} deneme hakkınız kaldı`));
+    expect($('sms-code')).not.toBeNull();
+  }
   await enterCode('000000');
   await waitFor(() => $('blocked-title'));
-  expect($('blocked-title').textContent).toBe('Oturum durduruldu');
-  expect($('done-title')).toBeNull();
+  expect($('blocked-title').textContent).toBe('Transfer durduruldu');
+  expect(pageText()).toContain('çok kez hatalı girildiği için');
+  expect(server.paths().filter((p) => p.endsWith('/verify'))).toHaveLength(3);
+  await expectResultSurvivesSecondClick('blocked-title');
 });
 
 test('sekme kapanınca açık oturum keepalive ile bitirilir', async () => {
