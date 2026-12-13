@@ -256,7 +256,7 @@ class BankApiIntegrationTest {
                 .andExpect(jsonPath("$.risk.reasons[0].feature").doesNotExist())
                 // Önceki segmentte tetiklenen kural da kararın nedenidir
                 .andExpect(jsonPath("$.risk.reasons[2].rule").value("PASTE_PASSWORD"))
-                .andExpect(jsonPath("$.risk.reasons[2].segment").value("LOGIN"));
+                .andExpect(jsonPath("$.risk.reasons[2].segments[0]").value("LOGIN"));
 
         assertEquals("BLOCKED", text("SELECT status FROM bank_session WHERE bank_session_id = ?", visit.bank));
         assertEquals("BLOCKED", text("SELECT transfer_status FROM bank_session WHERE bank_session_id = ?", visit.bank));

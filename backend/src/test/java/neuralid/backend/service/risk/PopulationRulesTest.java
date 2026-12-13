@@ -122,10 +122,10 @@ class PopulationRulesTest {
         List<RiskReason> reasons = evaluate(events, RULES);
 
         assertEquals(List.of(350, 150, 400, 150), reasons.stream().map(RiskReason::points).toList());
-        assertEquals("Bot gibi hızlı ya da aşırı düzenli yazma: Kullanıcı adı (tuşlar arası ortalama 10 ms, değişkenlik %0)",
+        assertEquals("Giriş: Bot gibi hızlı ya da aşırı düzenli yazma: Kullanıcı adı (tuşlar arası ortalama 10 ms, değişkenlik %0)",
                 reasons.get(2).text());
-        assertEquals("Şifreye başlamadan 9,2 sn beklendi", reasons.get(3).text());
-        assertTrue(reasons.stream().allMatch(r -> r.kind() == RiskReason.Kind.RULE && r.segment() == TaskType.LOGIN));
+        assertEquals("Giriş: Şifreye başlamadan 9,2 sn beklendi", reasons.get(3).text());
+        assertTrue(reasons.stream().allMatch(r -> r.kind() == RiskReason.Kind.RULE && r.segments().equals(List.of(TaskType.LOGIN))));
     }
 
     // Sınırlar ayarlardan okunur: aynı olaylar, farklı ayar

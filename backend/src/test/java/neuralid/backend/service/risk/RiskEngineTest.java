@@ -39,9 +39,11 @@ class RiskEngineTest {
     }
 
     private static RiskAssessment previous(TaskType segment, Integer segmentRisk, int rulePoints) {
+        List<RiskReason> rules = rulePoints == 0 ? List.of()
+                : List.of(RiskReason.rule(TaskType.LOGIN, RiskRule.PASTE_PASSWORD, rulePoints, "x"));
         ProfileStatus status = segmentRisk == null ? ProfileStatus.ENROLLING : ProfileStatus.SCORED;
         return new RiskAssessment(segment, status, null, segmentRisk, rulePoints, 0, RiskAction.ALLOW,
-                List.of(), List.of());
+                List.of(), rules);
     }
 
     @ParameterizedTest
@@ -76,7 +78,7 @@ class RiskEngineTest {
     void weightsScoredSegmentsAndAddsRulePoints(Integer login, Integer dashboard, Integer transfer,
                                                 int loginPoints, int expected) {
         List<RiskAssessment> previous = List.of(previous(TaskType.LOGIN, login, loginPoints),
-                previous(TaskType.DASHBOARD, dashboard, 0));
+                previous(TaskType.DASHBOARD, dashboard, loginPoints));    // kural taşınır
         RiskAssessment result = transfer == null
                 ? RiskEngine.assess(TaskType.TRANSFER, ProfileStatus.ENROLLING, List.of(), NO_SIGNALS, previous, CONFIG)
                 : RiskEngine.assess(TaskType.TRANSFER, ProfileStatus.SCORED, scored(transfer * 6 / 1000.0),
@@ -102,6 +104,38 @@ class RiskEngineTest {
         assertEquals(List.of(RiskRule.PASTE_IBAN), transfer.rulesFired());
         assertEquals(List.of(RiskRule.PASTE_IBAN, RiskRule.PASTE_PASSWORD, RiskRule.PASSWORD_HESITATION),
                 transfer.reasons().stream().map(RiskReason::rule).toList());
+    }
+
+    private static RiskAssessment bot(TaskType segment, int points, List<RiskAssessment> previous) {
+        RiskProperties risk = bind(Map.of("neuralbank.risk.rules.bot-typing.points", points));
+        var typing = Map.of(segment == TaskType.LOGIN ? BankField.PASSWORD : BankField.IBAN,
+                new SegmentSignals.Typing(10, 10, 0.5));
+        return RiskEngine.assess(segment, ProfileStatus.ENROLLING, List.of(),
+                new SegmentSignals(Set.of(), typing, null), previous, new RiskConfig(3.0, risk));
+    }
+
+    // LOGIN'deki ve TRANSFER'deki puan → TRANSFER'in eklediği puan, toplam
+    @ParameterizedTest
+    @CsvSource({"400, 400, 0, 400", "400, 300, 0, 400", "300, 400, 100, 400"})
+    void aRuleScoresOncePerSessionWithItsHighestPoints(int login, int transfer, int added, int total) {
+        RiskAssessment first = bot(TaskType.LOGIN, login, List.of());
+        RiskAssessment dashboard = RiskEngine.assess(TaskType.DASHBOARD, ProfileStatus.ENROLLING, List.of(),
+                NO_SIGNALS, List.of(first), CONFIG);
+        assertEquals(login, dashboard.riskScore());
+        assertEquals(0, dashboard.rulePoints());
+
+        RiskAssessment last = bot(TaskType.TRANSFER, transfer, List.of(first, dashboard));
+
+        assertEquals(added, last.rulePoints());
+        assertEquals(total, last.riskScore());
+        assertEquals(List.of(RiskRule.BOT_TYPING), last.rulesFired());
+        assertEquals(1, last.reasons().size());
+        RiskReason reason = last.reasons().getFirst();
+        assertEquals(total, reason.points());
+        assertEquals(List.of(TaskType.LOGIN, TaskType.TRANSFER), reason.segments());
+        assertEquals("Giriş: Bot gibi hızlı ya da aşırı düzenli yazma: Şifre (tuşlar arası ortalama 10 ms, değişkenlik %50)"
+                + " · Transfer: Bot gibi hızlı ya da aşırı düzenli yazma: IBAN (tuşlar arası ortalama 10 ms, değişkenlik %50)",
+                reason.text());
     }
 
     @Test

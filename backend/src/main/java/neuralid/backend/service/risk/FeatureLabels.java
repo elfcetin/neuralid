@@ -1,5 +1,6 @@
 package neuralid.backend.service.risk;
 
+import neuralid.backend.db.TaskType;
 import neuralid.backend.service.extraction.AbstractFeatureExtractor;
 import neuralid.backend.service.extraction.BankField;
 import neuralid.backend.service.extraction.CodeEntryFeatureExtractor;
@@ -43,6 +44,15 @@ final class FeatureLabels {
             KeyCategories.SPACE, "boşluk");
 
     private FeatureLabels() {
+    }
+
+    static String segment(TaskType segment) {
+        return switch (segment) {
+            case LOGIN -> "Giriş";
+            case DASHBOARD -> "Ana sayfa";
+            case TRANSFER -> "Transfer";
+            default -> segment.name();
+        };
     }
 
     static String field(BankField field) {

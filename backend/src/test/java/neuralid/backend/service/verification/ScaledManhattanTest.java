@@ -121,7 +121,7 @@ class ScaledManhattanTest {
         for (TaskType type : TaskType.values()) {
             assertFalse(ScaledManhattan.isScored(type, HESITATION), type.name());
             assertFalse(ScaledManhattan.isScored(type, AbstractFeatureExtractor.BACKTRACKING_FREQUENCY), type.name());
-            assertTrue(ScaledManhattan.isScored(type, LATENCY), type.name());
+            assertEquals(type != TaskType.LOGIN, ScaledManhattan.isScored(type, LATENCY), type.name());
         }
         // meanHesitationMs profilden çok uzak ama skora girmez: |1000-1000| / 100 = 0 → 0
         String[] names = {LATENCY, HESITATION};
@@ -222,7 +222,7 @@ class ScaledManhattanTest {
                         new Field("amt_", 2, 3), new Field("desc_", 40, 4), new Field("", 5, 5)), 3.0),
                 Arguments.of(TaskType.LOGIN, List.of(new Field("user_", 7, 6), new Field("pwd_", 2, 3)), 4.5),
                 Arguments.of(TaskType.LOGIN, List.of(new Field("user_", 7, 6), new Field("pwd_", 2, 3),
-                        new Field("", 2, 0)), 3.0),
+                        new Field("", 2, 10)), 4.5),     // LOGIN'de ortak özellikler skora girmez
                 // Tek grup (alan öneki yok): düz ortalama
                 Arguments.of(TaskType.DASHBOARD, List.of(new Field("", 6, 4)), 4.0));
     }
@@ -245,6 +245,16 @@ class ScaledManhattanTest {
         double[] x = values.stream().mapToDouble(Double::doubleValue).toArray();
 
         assertEquals(expected, ScaledManhattan.score(type, names.toArray(String[]::new), x, zeros, zeros), EPS);
+    }
+
+    @Test
+    void loginScoresOnlyTheUsernameAndPasswordFields() {
+        for (String common : List.of(SegmentFeatures.PASTE_COUNT, SegmentFeatures.TAB_SWITCH_COUNT)) {
+            assertFalse(ScaledManhattan.isScored(TaskType.LOGIN, common), common);
+            assertTrue(ScaledManhattan.isScored(TaskType.TRANSFER, common), common);
+        }
+        assertTrue(ScaledManhattan.isScored(TaskType.LOGIN, "user_pauseCount"));
+        assertTrue(ScaledManhattan.isScored(TaskType.LOGIN, "pwd_flightMeanMs"));
     }
 
     @Test

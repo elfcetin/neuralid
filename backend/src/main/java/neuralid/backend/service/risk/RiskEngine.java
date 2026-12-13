@@ -7,14 +7,17 @@ import neuralid.backend.service.verification.ScaledManhattan;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Risk hesabı; veritabanından bağımsız, aynı girdiye hep aynı sonuç.
  * <ul>
  *   <li>Segment riski: {@code round(1000 · min(skor / (2 · eşik), 1))}; eşikteki skor 500.</li>
  *   <li>Davranış riski: skorlanmış segmentlerin risklerinin ağırlıklı ortalaması; hiç yoksa 0.</li>
- *   <li>Toplam risk: {@code min(1000, davranış riski + oturumdaki tüm kural puanları)}.</li>
+ *   <li>Toplam risk: {@code min(1000, davranış riski + kural puanları)}. Bir kural oturumda en
+ *       fazla bir kez puan verir: sonraki segmentte yeniden tetiklenirse yüksek olan puan sayılır.</li>
  * </ul>
  */
 final class RiskEngine {
@@ -26,7 +29,8 @@ final class RiskEngine {
 
     /**
      * @param contributions segment profile göre skorlandıysa özelliklerin katkıları, değilse boş
-     * @param previous      aynı bank oturumunda bu segmentten önce kapanan segmentlerin kararları
+     * @param previous      aynı bank oturumunda bu segmentten önce kapanan segmentlerin kararları,
+     *                      segment sırasıyla
      */
     static RiskAssessment assess(TaskType segment, ProfileStatus profileStatus,
                                  List<ScaledManhattan.Contribution> contributions, SegmentSignals signals,
@@ -36,36 +40,49 @@ final class RiskEngine {
         Double score = profileStatus == ProfileStatus.SCORED ? ScaledManhattan.score(contributions) : null;
         Integer segmentRisk = score == null ? null : segmentRisk(score, config.verificationThreshold());
 
-        List<RiskReason> rules = PopulationRules.evaluate(segment, signals, risk.rules());
-        int rulePoints = rules.stream().mapToInt(RiskReason::points).sum();
+        List<RiskReason> fired = PopulationRules.evaluate(segment, signals, risk.rules());
+        // Son karar o ana kadarki tüm kuralları taşır
+        List<RiskReason> earlier = previous.isEmpty() ? List.of() : previous.getLast().reasons().stream()
+                .filter(r -> r.kind() == RiskReason.Kind.RULE).toList();
+        List<RiskReason> rules = mergeRules(fired, earlier);
+        int points = totalPoints(rules);
 
         double weighted = segmentRisk == null ? 0 : risk.weights().of(segment) * segmentRisk;
         double weightSum = segmentRisk == null ? 0 : risk.weights().of(segment);
-        long points = rulePoints;
         for (RiskAssessment p : previous) {
-            points += p.rulePoints();
             if (p.segmentRisk() != null) {
                 weighted += risk.weights().of(p.segment()) * p.segmentRisk();
                 weightSum += risk.weights().of(p.segment());
             }
         }
         double behaviorRisk = weightSum == 0 ? 0 : weighted / weightSum;
-        int total = (int) Math.min(MAX_RISK, Math.round(behaviorRisk) + points);
+        int total = (int) Math.min(MAX_RISK, Math.round(behaviorRisk) + (long) points);
 
         List<RiskReason> reasons = new ArrayList<>();
         if (score != null) {
             reasons.addAll(topFeatures(segment, contributions, risk.reasons()));
         }
         reasons.addAll(rules);
-        // Toplam riske önceki segmentlerin kuralları da girer: nedenlerde onlar da görünmeli
-        for (RiskAssessment p : previous) {
-            p.reasons().stream()
-                    .filter(r -> r.kind() == RiskReason.Kind.RULE && r.segment() == p.segment())
-                    .forEach(reasons::add);
-        }
 
-        return new RiskAssessment(segment, profileStatus, score, segmentRisk, rulePoints, total,
-                action(total, risk), rules.stream().map(RiskReason::rule).toList(), List.copyOf(reasons));
+        return new RiskAssessment(segment, profileStatus, score, segmentRisk, points - totalPoints(earlier), total,
+                action(total, risk), fired.stream().map(RiskReason::rule).toList(), List.copyOf(reasons));
+    }
+
+    // Kural başına tek neden: önce bu segmentte tetiklenenler, sonra yalnızca öncekilerde tetiklenenler
+    private static List<RiskReason> mergeRules(List<RiskReason> fired, List<RiskReason> earlier) {
+        Map<RiskRule, RiskReason> remaining = new LinkedHashMap<>();
+        earlier.forEach(r -> remaining.put(r.rule(), r));
+        List<RiskReason> merged = new ArrayList<>();
+        for (RiskReason reason : fired) {
+            RiskReason before = remaining.remove(reason.rule());
+            merged.add(before == null ? reason : before.mergedWith(reason));
+        }
+        merged.addAll(remaining.values());
+        return merged;
+    }
+
+    private static int totalPoints(List<RiskReason> rules) {
+        return rules.stream().mapToInt(RiskReason::points).sum();
     }
 
     static int segmentRisk(double score, double threshold) {

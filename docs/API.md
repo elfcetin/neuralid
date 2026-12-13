@@ -107,18 +107,18 @@ Segmenti kapatır. Özellik çıkarma, doğrulama ve risk hesabı **bu istek iç
   "risk":{
     "score":800,"segmentScore":3.9,
     "reasons":[
-      {"kind":"FEATURE","segment":"LOGIN","feature":"pwd_flightMeanMs","label":"Şifre yazma ritmi",
+      {"kind":"FEATURE","segments":["LOGIN"],"feature":"pwd_flightMeanMs","label":"Şifre yazma ritmi",
        "contribution":4.7,"value":212,"profileMean":118,
        "text":"Şifre yazma ritmi: 212 ms, profilde 118 ms (4,7 MAD uzak)"},
-      {"kind":"RULE","segment":"LOGIN","rule":"PASSWORD_HESITATION","points":150,
-       "text":"Şifreye başlamadan 9,2 sn beklendi"}
+      {"kind":"RULE","segments":["LOGIN"],"rule":"PASSWORD_HESITATION","points":150,
+       "text":"Giriş: Şifreye başlamadan 9,2 sn beklendi"}
     ]
   }
 }
 ```
 
 - `score`: bu segmentten sonraki birikimli risk (0–1000). `segmentScore`: segmentin Scaled Manhattan skoru; profil yokken `null`, bu durumda risk yalnızca kurallardan gelir.
-- `reasons`: önce bu segmentin en çok sapan özellikleri, sonra kuralları, en sonda önceki segmentlerde tetiklenen kurallar (toplam riske onlar da girer). `segment` nedenin oluştuğu segmenttir.
+- `reasons`: önce bu segmentin en çok sapan özellikleri, sonra oturumda o ana kadar tetiklenen kurallar. Kural başına tek neden vardır ve bir kez puan verir; `segments` tetiklendiği segmentlerdir, metinde de yazar.
 - `action` transferden önce de `BLOCK` olabilir; arayüz bunu SMS doğrulaması olarak uygular. SMS geçildiyse `STEP_UP` yerine `ALLOW` döner.
 - Risk hesaplanamadıysa akış kesilmez: `action` `ALLOW`, `risk` `null`.
 

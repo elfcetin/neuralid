@@ -152,6 +152,11 @@ public final class ScaledManhattan {
         if (UNSCORED_FEATURES.contains(featureName)) {
             return false;
         }
+        // LOGIN: yalnızca user_ ve pwd_. Ortak özellikler (yapıştırma, sekme sayısı) neredeyse hep 0'dır;
+        // ayrı bir grup olarak ortalamaya girseler iki alanın sapmasını üçte bir azaltırlardı.
+        if (taskType == TaskType.LOGIN && BankField.ofFeature(featureName) == null) {
+            return false;
+        }
         return !(TYPING_TASKS.contains(taskType) && MOUSE_FEATURES.contains(featureName));
     }
 

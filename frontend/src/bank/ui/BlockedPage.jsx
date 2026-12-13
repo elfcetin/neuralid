@@ -13,7 +13,7 @@ function BlockedPage({ risk, onExit }) {
         <div className="result-reasons">
           <p className="result-reasons-title">Karar nedenleri</p>
           <ul>
-            {reasons.map((r) => <li key={`${r.segment}-${r.feature ?? r.rule}`}>{r.text}</li>)}
+            {reasons.map((r) => <li key={r.feature ?? r.rule}>{r.text}</li>)}
           </ul>
         </div>
       )}

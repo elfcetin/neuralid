@@ -10,11 +10,12 @@ import java.util.List;
  *
  * @param behaviorScore Scaled Manhattan; profile göre skorlanmadıysa null
  * @param segmentRisk   behaviorScore'un 0–1000 karşılığı; aynı durumda null
- * @param rulePoints    yalnızca bu segmentte tetiklenen kuralların puanı
+ * @param rulePoints    bu segmentin toplama eklediği kural puanı; önceki segmentte sayılmış kural yeniden
+ *                      eklenmez
  * @param riskScore     bu segmentten sonraki birikimli toplam, 0–1000
  * @param action        eşiklerin verdiği karar. Uygulanan aksiyon farklı olabilir: {@link RiskDecision}
  * @param rulesFired    bu segmentte tetiklenen kurallar
- * @param reasons       bu segmentin özellikleri ve kuralları, ardından önceki segmentlerin kuralları
+ * @param reasons       bu segmentin özellikleri, ardından oturumda o ana kadar tetiklenen kurallar
  */
 public record RiskAssessment(TaskType segment, ProfileStatus profileStatus, Double behaviorScore,
                              Integer segmentRisk, int rulePoints, int riskScore, RiskAction action,
