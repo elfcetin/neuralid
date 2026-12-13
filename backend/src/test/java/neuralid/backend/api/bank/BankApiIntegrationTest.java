@@ -2,6 +2,7 @@ package neuralid.backend.api.bank;
 
 import neuralid.backend.service.bank.ParticipantIds;
 import neuralid.backend.service.extraction.TransferFeatureExtractor;
+import neuralid.backend.service.risk.RiskBackfillService;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
@@ -71,6 +72,8 @@ class BankApiIntegrationTest {
     private MockMvc mockMvc;
     @Autowired
     private JdbcTemplate jdbc;
+    @Autowired
+    private RiskBackfillService backfill;
 
     private final ObjectMapper json = new ObjectMapper();
 
@@ -186,6 +189,136 @@ class BankApiIntegrationTest {
         assertEquals("DEMO", text("SELECT mode FROM bank_session WHERE bank_session_id = ?", other));
         assertEquals(ParticipantIds.of(attacker).toString(),
                 text("SELECT actor_id::text FROM bank_session WHERE bank_session_id = ?", other));
+    }
+
+    // --- Risk ----------------------------------------------------------------------
+
+    private static final String PASTED_PASSWORD = """
+            {"eventType":"FOCUS","timestamp":1000,"value":"password","sequenceNo":0},
+            {"eventType":"PASTE","timestamp":1300,"value":"password:12","sequenceNo":1}""";
+    private static final String PASTED_IBAN = """
+            {"eventType":"FOCUS","timestamp":1000,"value":"iban","sequenceNo":0},
+            {"eventType":"PASTE","timestamp":1300,"value":"iban:26","sequenceNo":1}""";
+
+    // PASTED_IBAN + IBAN alanında 10 ms arayla robotik yazma
+    private static String botIban() {
+        StringBuilder events = new StringBuilder(PASTED_IBAN);
+        for (int i = 0; i < 10; i++) {
+            long down = 2000 + i * 40L;
+            events.append("""
+                    ,{"eventType":"KEYSTROKE","timestamp":%d,"value":"DIGIT","sequenceNo":%d},
+                    {"eventType":"KEY_UP","timestamp":%d,"value":"DIGIT","sequenceNo":%d}"""
+                    .formatted(down, 2 + 2 * i, down + 30, 3 + 2 * i));
+        }
+        return events.toString();
+    }
+
+    @Test
+    void collectionModeRecordsTheDecisionButNeverAppliesIt() throws Exception {
+        String owner = register();
+        Visit visit = openUntilTransfer(owner, newCode(), "COLLECTION", PASTED_PASSWORD);
+        sync(visit.transfer, botIban());
+
+        transfer(visit.bank, visit.transfer)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.transferStatus").value("COMPLETED"))
+                .andExpect(jsonPath("$.action").value("ALLOW"))
+                .andExpect(jsonPath("$.risk").isEmpty());
+
+        // 350 (LOGIN) + 150 + 400 (TRANSFER)
+        assertEquals("BLOCK 900 550 {PASTE_IBAN,BOT_TYPING} ENROLLING", text("""
+                SELECT concat_ws(' ', action, risk_score, rule_points, rules_fired, profile_status)
+                FROM risk_assessment WHERE session_id = ?""", visit.transfer));
+        assertEquals("800 350 3.0", text("""
+                SELECT concat_ws(' ', config #>> '{risk,blockAt}', config #>> '{risk,rules,pastePassword,points}',
+                    config ->> 'verificationThreshold')
+                FROM risk_assessment WHERE session_id = ?""", visit.transfer));
+        assertEquals(3, count("SELECT count(*) FROM risk_assessment WHERE bank_session_id = ?", visit.bank));
+        assertEquals("COMPLETED", text("SELECT status FROM bank_session WHERE bank_session_id = ?", visit.bank));
+    }
+
+    @Test
+    void demoModeBlocksTheTransfer() throws Exception {
+        String owner = register();
+        Visit visit = openUntilTransfer(owner, owner, "DEMO", PASTED_PASSWORD);
+        sync(visit.transfer, botIban());
+
+        transfer(visit.bank, visit.transfer)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.transferStatus").value("BLOCKED"))
+                .andExpect(jsonPath("$.action").value("BLOCK"))
+                .andExpect(jsonPath("$.risk.score").value(900))
+                .andExpect(jsonPath("$.risk.segmentScore").isEmpty())
+                .andExpect(jsonPath("$.risk.reasons.length()").value(3))
+                .andExpect(jsonPath("$.risk.reasons[0].kind").value("RULE"))
+                .andExpect(jsonPath("$.risk.reasons[0].rule").value("PASTE_IBAN"))
+                .andExpect(jsonPath("$.risk.reasons[0].points").value(150))
+                .andExpect(jsonPath("$.risk.reasons[0].feature").doesNotExist())
+                // Önceki segmentte tetiklenen kural da kararın nedenidir
+                .andExpect(jsonPath("$.risk.reasons[2].rule").value("PASTE_PASSWORD"))
+                .andExpect(jsonPath("$.risk.reasons[2].segment").value("LOGIN"));
+
+        assertEquals("BLOCKED", text("SELECT status FROM bank_session WHERE bank_session_id = ?", visit.bank));
+        assertEquals("BLOCKED", text("SELECT transfer_status FROM bank_session WHERE bank_session_id = ?", visit.bank));
+    }
+
+    @Test
+    void demoModeHoldsTheTransferForStepUpUntilSmsIsVerified() throws Exception {
+        String owner = register();
+        Visit visit = openUntilTransfer(owner, owner, "DEMO", PASTED_PASSWORD);
+        sync(visit.transfer, PASTED_IBAN);
+        transfer(visit.bank, visit.transfer)        // 350 + 150 = 500: sınırda
+                .andExpect(jsonPath("$.transferStatus").value("PENDING_STEP_UP"))
+                .andExpect(jsonPath("$.action").value("STEP_UP"));
+        assertEquals("ACTIVE", text("SELECT status FROM bank_session WHERE bank_session_id = ?", visit.bank));
+
+        Visit verified = openUntilTransfer(owner, owner, "DEMO", PASTED_PASSWORD);
+        jdbc.update("UPDATE bank_session SET step_up_passed = true WHERE bank_session_id = ?",
+                UUID.fromString(verified.bank));
+        sync(verified.transfer, PASTED_IBAN);
+        transfer(verified.bank, verified.transfer)
+                .andExpect(jsonPath("$.transferStatus").value("COMPLETED"))
+                .andExpect(jsonPath("$.action").value("ALLOW"));
+        assertEquals("STEP_UP", text("SELECT action FROM risk_assessment WHERE session_id = ?", verified.transfer));
+    }
+
+    @Test
+    void backfillRestoresAssessmentsAndIsIdempotent() throws Exception {
+        String owner = register();
+        for (int i = 0; i < 3; i++) {
+            Visit v = openUntilTransfer(owner, owner, "COLLECTION");
+            transfer(v.bank, v.transfer).andExpect(status().isOk());
+        }
+        Visit attack = openUntilTransfer(owner, newCode(), "COLLECTION", PASTED_PASSWORD);
+        sync(attack.transfer, botIban());
+        transfer(attack.bank, attack.transfer).andExpect(status().isOk());
+        Visit demo = openUntilTransfer(owner, owner, "DEMO", PASTED_PASSWORD);
+        String live = assessments(attack.bank);
+        assertEquals("SCORED", text("SELECT profile_status FROM risk_assessment WHERE session_id = ?", attack.transfer));
+
+        // Risk motorundan önce toplanmış oturum: karar yok, skor eski formülden
+        jdbc.update("DELETE FROM risk_assessment WHERE bank_session_id IN (?, ?)",
+                UUID.fromString(attack.bank), UUID.fromString(demo.bank));
+        jdbc.update("UPDATE session_verification SET score = 0.1 WHERE session_id = ?", UUID.fromString(attack.transfer));
+
+        RiskBackfillService.Result first = backfill.run();
+        assertEquals(0, first.failed());
+        assertEquals(3, first.changed());
+        assertEquals(live, assessments(attack.bank));
+        assertEquals(0, count("SELECT count(*) FROM risk_assessment WHERE bank_session_id = ?", demo.bank));
+
+        String all = jdbc.queryForObject("SELECT string_agg(r::text, E'\n' ORDER BY session_id) FROM risk_assessment r", String.class);
+        String scores = jdbc.queryForObject("SELECT string_agg(v::text, E'\n' ORDER BY session_id) FROM session_verification v", String.class);
+        assertEquals(new RiskBackfillService.Result(first.segments(), 0, 0), backfill.run());
+        assertEquals(all, jdbc.queryForObject("SELECT string_agg(r::text, E'\n' ORDER BY session_id) FROM risk_assessment r", String.class));
+        assertEquals(scores, jdbc.queryForObject("SELECT string_agg(v::text, E'\n' ORDER BY session_id) FROM session_verification v", String.class));
+    }
+
+    // Bank oturumunun kararları, created_at hariç
+    private String assessments(String bank) {
+        return text("""
+                SELECT string_agg((to_jsonb(r) - 'created_at')::text, '|' ORDER BY session_id)
+                FROM risk_assessment r WHERE bank_session_id = ?""", bank);
     }
 
     // --- Kimlik ------------------------------------------------------------------
@@ -404,8 +537,15 @@ class BankApiIntegrationTest {
     }
 
     private Visit openUntilTransfer(String account, String actor, String mode) throws Exception {
+        return openUntilTransfer(account, actor, mode, "");
+    }
+
+    private Visit openUntilTransfer(String account, String actor, String mode, String loginEvents) throws Exception {
         JsonNode login = login(account, actor, mode);
         String bank = login.path("bankSessionId").asString();
+        if (!loginEvents.isEmpty()) {
+            sync(login.path("loginSegment").path("sessionId").asString(), loginEvents);
+        }
         complete(bank, login.path("loginSegment").path("sessionId").asString()).andExpect(status().isOk());
         complete(bank, startSegment(bank, "DASHBOARD")).andExpect(status().isOk());
         return new Visit(bank, startSegment(bank, "TRANSFER"));

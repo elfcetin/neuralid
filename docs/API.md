@@ -1,6 +1,6 @@
 # NeuralBank API
 
-Durum: kimlik, bank oturumu, segment, `transfer`, `end` ve talimat uç noktaları uygulandı (3. adım). Risk motoru 6. adımda (o zamana kadar DEMO'da da `action` hep `ALLOW`, `risk` hep `null`), step-up ve `GET …/risk` 7. adımda, `/admin` 8. adımda. Plan ve gerekçeler: [PLAN.md](PLAN.md).
+Durum: kimlik, bank oturumu, segment, `transfer`, `end` ve talimat uç noktaları uygulandı (3. adım). Risk motoru da uygulandı (6. adım). Step-up ve `GET …/risk` 7. adımda (o zamana kadar DEMO'da `STEP_UP` kararı SMS ekranına geçemez), `/admin` 8. adımda. Plan ve gerekçeler: [PLAN.md](PLAN.md).
 
 ## Genel kurallar
 
@@ -95,7 +95,7 @@ Akışın ayrıntıları:
 
 ### `POST /bank-sessions/{bankSessionId}/segments/{sessionId}/complete`
 
-Segmenti kapatır. Özellik çıkarma, doğrulama ve risk hesabı **bu istek içinde, sırayla** yapılır; arka planda iş kalmaz. Üç segment için de çalışır; TRANSFER bununla kapatılırsa transfer de `COMPLETED` olur (`/transfer` aynı işi yapar, cevabında ayrıca `transferStatus` döner; arayüz onu kullanır).
+Segmenti kapatır. Özellik çıkarma, doğrulama ve risk hesabı **bu istek içinde, sırayla** yapılır; arka planda iş kalmaz. Üç segment için de çalışır; TRANSFER bununla kapatılırsa transfer kararı da uygulanır (`/transfer` aynı işi yapar, cevabında ayrıca `transferStatus` döner; arayüz onu kullanır).
 
 `profileStatus`: `ENROLLING` (profil henüz yok ya da bu segment profile girdi) | `SCORED` | `UNSCORED` (doğrulama yapılamadı; `enrolledCount` 0). Profile yalnızca hesap sahibinin COLLECTION oturumları girer; saldırgan ve demo oturumları `enrolledCount`'u artırmaz.
 
@@ -103,19 +103,24 @@ Segmenti kapatır. Özellik çıkarma, doğrulama ve risk hesabı **bu istek iç
 // 200, DEMO modu
 {
   "segment":"LOGIN","profileStatus":"SCORED","enrolledCount":3,"requiredSessions":3,
-  "action":"STEP_UP",
+  "action":"BLOCK",
   "risk":{
-    "score":610,"segmentScore":3.9,
+    "score":800,"segmentScore":3.9,
     "reasons":[
-      {"kind":"FEATURE","feature":"pwd_flightMeanMs","label":"Şifre yazma ritmi",
-       "contribution":7.4,"value":212,"profileMean":118,
-       "text":"Şifre tuşları arası süre profilden 7.4 MAD uzak (212 ms, profil 118 ms)"},
-      {"kind":"RULE","rule":"PASSWORD_HESITATION","points":150,
-       "text":"Şifreye başlamadan 9.2 sn beklendi"}
+      {"kind":"FEATURE","segment":"LOGIN","feature":"pwd_flightMeanMs","label":"Şifre yazma ritmi",
+       "contribution":4.7,"value":212,"profileMean":118,
+       "text":"Şifre yazma ritmi: 212 ms, profilde 118 ms (4,7 MAD uzak)"},
+      {"kind":"RULE","segment":"LOGIN","rule":"PASSWORD_HESITATION","points":150,
+       "text":"Şifreye başlamadan 9,2 sn beklendi"}
     ]
   }
 }
 ```
+
+- `score`: bu segmentten sonraki birikimli risk (0–1000). `segmentScore`: segmentin Scaled Manhattan skoru; profil yokken `null`, bu durumda risk yalnızca kurallardan gelir.
+- `reasons`: önce bu segmentin en çok sapan özellikleri, sonra kuralları, en sonda önceki segmentlerde tetiklenen kurallar (toplam riske onlar da girer). `segment` nedenin oluştuğu segmenttir.
+- `action` transferden önce de `BLOCK` olabilir; arayüz bunu SMS doğrulaması olarak uygular. SMS geçildiyse `STEP_UP` yerine `ALLOW` döner.
+- Risk hesaplanamadıysa akış kesilmez: `action` `ALLOW`, `risk` `null`.
 
 ```json
 // 200, COLLECTION modu: karar yalnızca kaydedilir; action hep ALLOW, risk hep null
@@ -139,7 +144,7 @@ TRANSFER segmentini kapatır ve transfer kararını verir.
 {"transferStatus":"COMPLETED","action":"ALLOW","risk":null}
 ```
 
-`transferStatus`: `COMPLETED` | `PENDING_STEP_UP` | `BLOCKED`. `PENDING_STEP_UP` ve `BLOCKED` yalnızca DEMO modunda; COLLECTION modunda her zaman `COMPLETED`. `risk` yalnızca DEMO modunda dolu.
+`transferStatus`: `COMPLETED` | `PENDING_STEP_UP` | `BLOCKED`. `PENDING_STEP_UP`'ta oturum açık kalır, `BLOCKED`'da oturum da `BLOCKED` olur. İkisi yalnızca DEMO modunda; COLLECTION modunda her zaman `COMPLETED`. `risk` yalnızca DEMO modunda dolu.
 
 | Durum | code |
 |---|---|

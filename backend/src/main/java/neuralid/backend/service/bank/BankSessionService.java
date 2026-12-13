@@ -12,6 +12,7 @@ import neuralid.backend.db.TaskSessionRepository;
 import neuralid.backend.db.TaskType;
 import neuralid.backend.db.TransferStatus;
 import neuralid.backend.service.TaskNotFoundException;
+import neuralid.backend.service.risk.RiskAction;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -86,13 +87,24 @@ public class BankSessionService {
         }
     }
 
-    // Transfer tamamlandı. Bu arada gelen /end (sekme kapanışı) oturumu ABANDONED yapmış olabilir;
-    // gönderilmiş transfer onu geçersiz kılar.
+    // Transfer kararını uygular. STEP_UP'ta oturum açık kalır: transfer SMS doğrulamasını bekler.
+    // Bu arada gelen /end (sekme kapanışı) oturumu ABANDONED yapmış olabilir; sonuçlanan transfer
+    // (COMPLETED ya da BLOCKED) onu geçersiz kılar.
     @Transactional
-    public void completeTransfer(UUID bankSessionId) {
+    public TransferStatus resolveTransfer(UUID bankSessionId, RiskAction action) {
         BankSession session = lock(bankSessionId);
-        session.setTransferStatus(TransferStatus.COMPLETED);
-        session.close(BankSessionStatus.COMPLETED);
+        TransferStatus status = switch (action) {
+            case ALLOW -> TransferStatus.COMPLETED;
+            case STEP_UP -> TransferStatus.PENDING_STEP_UP;
+            case BLOCK -> TransferStatus.BLOCKED;
+        };
+        session.setTransferStatus(status);
+        if (status == TransferStatus.COMPLETED) {
+            session.close(BankSessionStatus.COMPLETED);
+        } else if (status == TransferStatus.BLOCKED) {
+            session.close(BankSessionStatus.BLOCKED);
+        }
+        return status;
     }
 
     // Çıkış ya da sekme kapanışı. Tekrar çağrı ve zaten kapanmış oturum sorun değil.

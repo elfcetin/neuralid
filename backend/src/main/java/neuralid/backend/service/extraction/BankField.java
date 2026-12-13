@@ -39,13 +39,19 @@ public enum BankField {
         return null;
     }
 
-    // "pwd_pauseCount" → "pauseCount"; alan öneki yoksa ad olduğu gibi
-    static String stripPrefix(String featureName) {
+    // Özelliğin ait olduğu alan; alan öneki yoksa (segmentin ortak özelliği) null
+    public static BankField ofFeature(String featureName) {
         for (BankField field : values()) {
             if (featureName.startsWith(field.prefix)) {
-                return featureName.substring(field.prefix.length());
+                return field;
             }
         }
-        return featureName;
+        return null;
+    }
+
+    // "pwd_pauseCount" → "pauseCount"; alan öneki yoksa ad olduğu gibi
+    public static String stripPrefix(String featureName) {
+        BankField field = ofFeature(featureName);
+        return field == null ? featureName : featureName.substring(field.prefix.length());
     }
 }

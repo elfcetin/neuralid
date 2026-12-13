@@ -216,6 +216,30 @@ class VerificationServiceTest {
     }
 
     @Test
+    void rescoreUpdatesScoredSessionsButNotEnrollingOnes() {
+        givenProfile();
+        UUID scored = process(NAMES, 8, 60);
+        // Eski formülle yazılmış skor
+        SessionVerification old = SessionVerification.verified(scored, participantId, TYPE, K, 1.0, 2.0);
+        when(verifications.existsById(scored)).thenReturn(true);
+        when(verifications.findById(scored)).thenReturn(Optional.of(old));
+        UUID enrolling = process(NAMES, 8, 60);
+        SessionVerification first = SessionVerification.enrolling(enrolling, participantId, TYPE, 1);
+        when(verifications.existsById(enrolling)).thenReturn(true);
+        when(verifications.findById(enrolling)).thenReturn(Optional.of(first));
+
+        service.rescore(scored);
+        service.rescore(enrolling);
+
+        assertEquals(7.5, old.getScore(), EPS);
+        assertEquals(THRESHOLD, old.getThreshold(), EPS);
+        assertEquals(VerificationStatus.REJECTED, old.getStatus());
+        assertEquals(VerificationStatus.ENROLLING, first.getStatus());
+        assertNull(first.getScore());
+        verify(verifications, never()).save(any());
+    }
+
+    @Test
     void getVerificationThrowsWhenMissing() {
         UUID id = UUID.randomUUID();
         when(verifications.findById(id)).thenReturn(Optional.empty());

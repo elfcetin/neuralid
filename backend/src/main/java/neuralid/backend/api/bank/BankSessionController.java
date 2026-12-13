@@ -1,7 +1,6 @@
 package neuralid.backend.api.bank;
 
 import jakarta.validation.Valid;
-import neuralid.backend.db.TransferStatus;
 import neuralid.backend.service.bank.BankSessionService;
 import neuralid.backend.service.bank.SegmentCompletionService;
 import org.springframework.http.HttpStatus;
@@ -33,7 +32,7 @@ public class BankSessionController {
         return SegmentResponse.of(bankSessionService.startSegment(bankSessionId, request.segment()));
     }
 
-    // Özellik çıkarma ve doğrulama bu istek içinde yapılır
+    // Özellik çıkarma, doğrulama ve risk bu istek içinde yapılır
     @PostMapping("/segments/{sessionId}/complete")
     public CompleteSegmentResponse completeSegment(@PathVariable UUID bankSessionId, @PathVariable UUID sessionId) {
         return CompleteSegmentResponse.of(completionService.complete(bankSessionId, sessionId));
@@ -41,8 +40,7 @@ public class BankSessionController {
 
     @PostMapping("/transfer")
     public TransferResponse transfer(@PathVariable UUID bankSessionId, @Valid @RequestBody TransferRequest request) {
-        completionService.completeTransfer(bankSessionId, request.sessionId());
-        return new TransferResponse(TransferStatus.COMPLETED, RiskAction.ALLOW, null);
+        return TransferResponse.of(completionService.completeTransfer(bankSessionId, request.sessionId()));
     }
 
     @PostMapping("/end")

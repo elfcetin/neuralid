@@ -7,9 +7,14 @@ import neuralid.backend.service.extraction.MouseFeatureExtractor;
 import neuralid.backend.service.extraction.SegmentFeatures;
 import neuralid.backend.service.extraction.CodeEntryFeatureExtractor;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -202,6 +207,52 @@ class ScaledManhattanTest {
         for (String ms : List.of("pwd_flightMeanMs", "iban_flight_DIGIT_DIGIT", "desc_dwell_a", "desc_flight_a_r")) {
             assertEquals(ScaledManhattan.MS_MAD_FLOOR, ScaledManhattan.effectiveMad(ms, 0, 0), EPS, ms);
         }
+    }
+
+    // Alan başına (özellik sayısı, her özelliğin katkısı) → beklenen skor
+    static Stream<Arguments> fieldAverages() {
+        return Stream.of(
+                // 50 açıklama özelliği sapsa da skora yalnızca bir alan kadar girer: 10/5 (düz ortalama 7.7 olurdu)
+                Arguments.of(TaskType.TRANSFER, List.of(new Field("desc_", 50, 10), new Field("rcpt_", 5, 0),
+                        new Field("iban_", 4, 0), new Field("amt_", 4, 0), new Field("", 2, 0)), 2.0),
+                // Az özellikli alan da aynı ağırlıkta
+                Arguments.of(TaskType.TRANSFER, List.of(new Field("desc_", 50, 0), new Field("amt_", 1, 10)), 5.0),
+                // Alanların ortalaması: (1 + 2 + 3 + 4 + 5) / 5
+                Arguments.of(TaskType.TRANSFER, List.of(new Field("rcpt_", 3, 1), new Field("iban_", 7, 2),
+                        new Field("amt_", 2, 3), new Field("desc_", 40, 4), new Field("", 5, 5)), 3.0),
+                Arguments.of(TaskType.LOGIN, List.of(new Field("user_", 7, 6), new Field("pwd_", 2, 3)), 4.5),
+                Arguments.of(TaskType.LOGIN, List.of(new Field("user_", 7, 6), new Field("pwd_", 2, 3),
+                        new Field("", 2, 0)), 3.0),
+                // Tek grup (alan öneki yok): düz ortalama
+                Arguments.of(TaskType.DASHBOARD, List.of(new Field("", 6, 4)), 4.0));
+    }
+
+    private record Field(String prefix, int features, double contribution) {
+    }
+
+    @ParameterizedTest
+    @MethodSource("fieldAverages")
+    void scoreAveragesWithinFieldsThenAcrossFields(TaskType type, List<Field> fields, double expected) {
+        List<String> names = new ArrayList<>();
+        List<Double> values = new ArrayList<>();
+        for (Field f : fields) {
+            for (int i = 0; i < f.features(); i++) {
+                names.add(f.prefix() + "x" + i + "Ms");
+                values.add(f.contribution() * ScaledManhattan.MS_MAD_FLOOR);   // ortalama 0 → taban 20 ms
+            }
+        }
+        double[] zeros = new double[names.size()];
+        double[] x = values.stream().mapToDouble(Double::doubleValue).toArray();
+
+        assertEquals(expected, ScaledManhattan.score(type, names.toArray(String[]::new), x, zeros, zeros), EPS);
+    }
+
+    @Test
+    void fieldWithoutScoredFeaturesDoesNotDiluteTheScore() {
+        // LOGIN'de fare skorlanmaz: ortak grupta başka özellik yoksa grup ortalamaya girmez
+        String[] names = {"pwd_flightMeanMs", MOUSE_SPEED};
+        assertEquals(5.0, ScaledManhattan.score(TaskType.LOGIN, names, new double[]{100, 9},
+                new double[]{0, 0}, new double[]{0, 0}), EPS);
     }
 
     @Test

@@ -11,6 +11,7 @@ import neuralid.backend.db.SessionVerificationRepository;
 import neuralid.backend.db.TaskSession;
 import neuralid.backend.db.TaskSessionRepository;
 import neuralid.backend.db.TaskType;
+import neuralid.backend.db.VerificationStatus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -56,6 +57,10 @@ public class VerificationService {
 
     public int getEnrollSessions() {
         return enrollSessions;
+    }
+
+    public double getThreshold() {
+        return threshold;
     }
 
     /**
@@ -133,6 +138,35 @@ public class VerificationService {
                 sessionId, participantId, taskType, profile.getSessionIds().length, score, threshold);
         verificationRepository.save(result);
         log.debug("Session {} verified: score {} threshold {} → {}", sessionId, score, threshold, result.getStatus());
+    }
+
+    /**
+     * Daha önce değerlendirilmiş oturumu güncel skor formülü ve eşikle yeniden skorlar (backfill);
+     * değerlendirilmemişse {@link #verify}. Profil ve kayıt (ENROLLING) oturumları değişmez, bu yüzden
+     * tekrar çağrı aynı sonucu verir.
+     */
+    @Transactional
+    public void rescore(UUID sessionId) {
+        verify(sessionId);
+        SessionVerification verification = verificationRepository.findById(sessionId).orElse(null);
+        if (verification == null || verification.getStatus() == VerificationStatus.ENROLLING) {
+            return;
+        }
+        verification.rescore(ScaledManhattan.score(getContributions(sessionId)), threshold);
+    }
+
+    // Skorlanmış oturumda her özelliğin profile göre katkısı
+    @Transactional(readOnly = true)
+    public List<ScaledManhattan.Contribution> getContributions(UUID sessionId) {
+        SessionVerification v = getVerification(sessionId);
+        BehaviorVector vector = behaviorVectorRepository.findBySessionId(sessionId).orElseThrow();
+        ParticipantProfile profile = profileRepository
+                .findById(new ParticipantProfile.Key(v.getParticipantId(), v.getTaskType())).orElseThrow();
+        if (!Arrays.equals(profile.getFeatureNames(), vector.getFeatureNames())) {
+            throw new IllegalStateException("Feature names do not match the profile: " + sessionId);
+        }
+        return ScaledManhattan.contributions(v.getTaskType(), vector.getFeatureNames(), vector.getFeatures(),
+                profile.getMeans(), profile.getMads());
     }
 
     @Transactional(readOnly = true)

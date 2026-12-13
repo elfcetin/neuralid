@@ -29,7 +29,7 @@ function RiskGauge({ risk, action }) {
           </button>
           {open && (
             <ul className="risk-reasons">
-              {reasons.map((r) => <li key={r.feature ?? r.rule}>{r.text}</li>)}
+              {reasons.map((r) => <li key={`${r.segment}-${r.feature ?? r.rule}`}>{r.text}</li>)}
             </ul>
           )}
         </>

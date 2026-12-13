@@ -2,9 +2,13 @@ package neuralid.backend.service.verification;
 
 import neuralid.backend.db.TaskType;
 import neuralid.backend.service.extraction.AbstractFeatureExtractor;
+import neuralid.backend.service.extraction.BankField;
 import neuralid.backend.service.extraction.FeatureVector;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -12,9 +16,14 @@ import java.util.Set;
  * sağlamlaştırılmış hâliyle.
  * <p>
  * Profil: özellik başına ortalama ve ortalama mutlak sapma (MAD), {@link #fit} ile.
- * Skor: skorlanan özellikler ({@link #isScored}) üzerinden özellik başına
- * {@code min(|x - mean| / madEff, MAX_FEATURE_CONTRIBUTION)} değerlerinin ortalaması.
+ * Skor: skorlanan özelliklerin ({@link #isScored}) katkısı
+ * {@code min(|x - mean| / madEff, MAX_FEATURE_CONTRIBUTION)}; önce her form alanının
+ * ({@link BankField} öneki; öneksizler "ortak" grubu) kendi ortalaması, sonra alanların ortalaması alınır.
  * Düşük skor = profile yakın.
+ * <p>
+ * Neden alan bazında: TRANSFER'de özelliklerin ~50'si açıklama alanından gelir; düz ortalamada skoru
+ * o alan belirlerdi. Skorlanan özelliği olmayan alan ortalamaya girmez. Alan öneki olmayan görevlerde
+ * (DASHBOARD, eski tipler) tek grup vardır ve sonuç düz ortalamadır.
  * <p>
  * Neden sağlamlaştırma: profil yalnızca K (varsayılan 3) oturumdan çıkar. Bu kadar az örnekte
  * MAD sıkça sıfıra yakın olur; özellikle sayım özellikleri (ör. pauseCount) üç oturumda da aynı
@@ -162,24 +171,50 @@ public final class ScaledManhattan {
         return Math.min(Math.abs(x - mean) / effectiveMad(featureName, mean, mad), MAX_FEATURE_CONTRIBUTION);
     }
 
+    /**
+     * Skorlanan bir özelliğin skora etkisi.
+     *
+     * @param contribution MAD cinsinden uzaklık, [0, {@link #MAX_FEATURE_CONTRIBUTION}]
+     * @param share        skora eklediği pay; tüm payların toplamı skordur
+     */
+    public record Contribution(String feature, double value, double mean, double contribution, double share) {
+    }
+
     public static double score(TaskType taskType, String[] names, double[] x, double[] means, double[] mads) {
+        return score(contributions(taskType, names, x, means, mads));
+    }
+
+    public static double score(List<Contribution> contributions) {
+        return contributions.stream().mapToDouble(Contribution::share).sum();
+    }
+
+    // Skorlanan özellikler, vektördeki sırayla
+    public static List<Contribution> contributions(TaskType taskType, String[] names, double[] x,
+                                                   double[] means, double[] mads) {
         if (x.length != names.length || x.length != means.length || x.length != mads.length) {
             throw new IllegalArgumentException("Names, vector, means and mads must have the same length");
         }
         if (x.length == 0) {
             throw new IllegalArgumentException("Cannot score an empty vector");
         }
-        double sum = 0;
-        int scored = 0;
-        for (int i = 0; i < x.length; i++) {
-            if (isScored(taskType, names[i])) {
-                sum += contribution(names[i], x[i], means[i], mads[i]);
-                scored++;
+        // Alan → skorlanan özellik sayısı; null anahtar = ortak özellikler
+        Map<BankField, Integer> sizes = new HashMap<>();
+        for (String name : names) {
+            if (isScored(taskType, name)) {
+                sizes.merge(BankField.ofFeature(name), 1, Integer::sum);
             }
         }
-        if (scored == 0) {
+        if (sizes.isEmpty()) {
             throw new IllegalArgumentException("No scored features for " + taskType);
         }
-        return sum / scored;
+        List<Contribution> result = new ArrayList<>();
+        for (int i = 0; i < x.length; i++) {
+            if (isScored(taskType, names[i])) {
+                double c = contribution(names[i], x[i], means[i], mads[i]);
+                int fieldSize = sizes.get(BankField.ofFeature(names[i]));
+                result.add(new Contribution(names[i], x[i], means[i], c, c / fieldSize / sizes.size()));
+            }
+        }
+        return result;
     }
 }

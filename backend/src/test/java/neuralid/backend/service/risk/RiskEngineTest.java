@@ -1,0 +1,171 @@
+package neuralid.backend.service.risk;
+
+import neuralid.backend.db.BankMode;
+import neuralid.backend.db.TaskType;
+import neuralid.backend.service.bank.ProfileStatus;
+import neuralid.backend.service.extraction.BankField;
+import neuralid.backend.service.extraction.SegmentSignals;
+import neuralid.backend.service.verification.ScaledManhattan;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+class RiskEngineTest {
+
+    // Koddaki varsayılanlar (hiç ayar verilmemiş)
+    static final RiskProperties DEFAULTS = bind(Map.of());
+    private static final RiskConfig CONFIG = new RiskConfig(3.0, DEFAULTS);
+    private static final SegmentSignals NO_SIGNALS = new SegmentSignals(Set.of(), Map.of(), null);
+
+    private static RiskProperties bind(Map<String, Object> values) {
+        return new Binder(new MapConfigurationPropertySource(values))
+                .bindOrCreate("neuralbank.risk", RiskProperties.class);
+    }
+
+    // Skoru tam olarak verilen tek özellikli segment
+    private static List<ScaledManhattan.Contribution> scored(double score) {
+        return List.of(new ScaledManhattan.Contribution("pwd_flightMeanMs", 212, 118, score, score));
+    }
+
+    private static RiskAssessment previous(TaskType segment, Integer segmentRisk, int rulePoints) {
+        ProfileStatus status = segmentRisk == null ? ProfileStatus.ENROLLING : ProfileStatus.SCORED;
+        return new RiskAssessment(segment, status, null, segmentRisk, rulePoints, 0, RiskAction.ALLOW,
+                List.of(), List.of());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0, 3, 0", "1.5, 3, 250", "2.997, 3, 500", "3, 3, 500", "4.8, 3, 800", "6, 3, 1000", "10, 3, 1000",
+            "3, 2, 750"})
+    void segmentRiskMapsTheThresholdToTheMiddle(double score, double threshold, int expected) {
+        assertEquals(expected, RiskEngine.segmentRisk(score, threshold));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0, ALLOW", "499, ALLOW", "500, STEP_UP", "799, STEP_UP", "800, BLOCK", "1000, BLOCK"})
+    void actionBoundaries(int risk, RiskAction expected) {
+        assertEquals(expected, RiskEngine.action(risk, DEFAULTS));
+    }
+
+    // LOGIN, DASHBOARD ve TRANSFER segment riski (boş = skorlanmadı), önceki kural puanı → toplam
+    @ParameterizedTest
+    @CsvSource({
+            "1000, 1000, 1000,   0, 1000",
+            "1000,    0,    0,   0,  350",
+            "   0, 1000,    0,   0,  150",
+            "   0,    0, 1000,   0,  500",
+            " 200,  400,  600,   0,  430",   // 70 + 60 + 300
+            "    ,     ,  600,   0,  600",   // tek skorlanan segment
+            " 200,     ,  600,   0,  435",   // (70 + 300) / 0.85 = 435.3
+            " 200,  400,     ,   0,  260",   // (70 + 60) / 0.5
+            "    ,     ,     ,   0,    0",
+            "    ,     ,     , 350,  350",   // profil yokken de kurallar çalışır
+            " 200,  400,  600, 350,  780",
+            "1000, 1000, 1000, 350, 1000",   // üst sınır
+    })
+    void weightsScoredSegmentsAndAddsRulePoints(Integer login, Integer dashboard, Integer transfer,
+                                                int loginPoints, int expected) {
+        List<RiskAssessment> previous = List.of(previous(TaskType.LOGIN, login, loginPoints),
+                previous(TaskType.DASHBOARD, dashboard, 0));
+        RiskAssessment result = transfer == null
+                ? RiskEngine.assess(TaskType.TRANSFER, ProfileStatus.ENROLLING, List.of(), NO_SIGNALS, previous, CONFIG)
+                : RiskEngine.assess(TaskType.TRANSFER, ProfileStatus.SCORED, scored(transfer * 6 / 1000.0),
+                        NO_SIGNALS, previous, CONFIG);
+
+        assertEquals(transfer, result.segmentRisk());
+        assertEquals(expected, result.riskScore());
+        assertEquals(0, result.rulePoints());
+    }
+
+    @Test
+    void ownRulePointsAreAddedAndOnlyOwnRulesAreListedAsFired() {
+        RiskAssessment login = RiskEngine.assess(TaskType.LOGIN, ProfileStatus.ENROLLING, List.of(),
+                new SegmentSignals(Set.of(BankField.PASSWORD), Map.of(), 6000L), List.of(), CONFIG);
+        assertEquals(500, login.riskScore());
+        assertEquals(RiskAction.STEP_UP, login.action());
+        assertNull(login.behaviorScore());
+
+        RiskAssessment transfer = RiskEngine.assess(TaskType.TRANSFER, ProfileStatus.ENROLLING, List.of(),
+                new SegmentSignals(Set.of(BankField.IBAN), Map.of(), null), List.of(login), CONFIG);
+        assertEquals(150, transfer.rulePoints());
+        assertEquals(650, transfer.riskScore());
+        assertEquals(List.of(RiskRule.PASTE_IBAN), transfer.rulesFired());
+        assertEquals(List.of(RiskRule.PASTE_IBAN, RiskRule.PASTE_PASSWORD, RiskRule.PASSWORD_HESITATION),
+                transfer.reasons().stream().map(RiskReason::rule).toList());
+    }
+
+    @Test
+    void reasonsAreTheTopThreeFeaturesFromTwoMadUp() {
+        List<ScaledManhattan.Contribution> contributions = new ArrayList<>(List.of(
+                new ScaledManhattan.Contribution("desc_dwell_a", 300, 100, 10, 0.04),
+                new ScaledManhattan.Contribution("amt_pauseCount", 12, 1, 10, 0.25),
+                new ScaledManhattan.Contribution("iban_flightMeanMs", 190, 118, 3.6, 0.1),
+                new ScaledManhattan.Contribution("mouseSpeedMean", 0.9, 0.4, 2, 0.1)));
+        // Eşitlikte skordaki payı büyük olan önce
+        assertEquals(List.of("amt_pauseCount", "desc_dwell_a", "iban_flightMeanMs"), top(contributions));
+
+        contributions.removeFirst();
+        assertEquals(List.of("amt_pauseCount", "iban_flightMeanMs", "mouseSpeedMean"), top(contributions));
+
+        contributions.set(2, new ScaledManhattan.Contribution("mouseSpeedMean", 0.9, 0.4, 1.99, 0.1));
+        assertEquals(List.of("amt_pauseCount", "iban_flightMeanMs"), top(contributions));
+    }
+
+    private static List<String> top(List<ScaledManhattan.Contribution> contributions) {
+        return RiskEngine.topFeatures(TaskType.TRANSFER, contributions, DEFAULTS.reasons()).stream()
+                .map(RiskReason::feature).toList();
+    }
+
+    @Test
+    void featureReasonIsReadable() {
+        RiskReason reason = RiskEngine.topFeatures(TaskType.LOGIN, scored(4.7), DEFAULTS.reasons()).getFirst();
+        assertEquals("Şifre yazma ritmi", reason.label());
+        assertEquals("Şifre yazma ritmi: 212 ms, profilde 118 ms (4,7 MAD uzak)", reason.text());
+        assertEquals("Şifre yazma ritmi: 212 ms, profilde 118 ms (en az 10 MAD uzak)",
+                RiskEngine.topFeatures(TaskType.LOGIN, scored(10), DEFAULTS.reasons()).getFirst().text());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "COLLECTION, false, BLOCK,   ALLOW",
+            "COLLECTION, false, STEP_UP, ALLOW",
+            "DEMO,       false, ALLOW,   ALLOW",
+            "DEMO,       false, STEP_UP, STEP_UP",
+            "DEMO,       false, BLOCK,   BLOCK",
+            "DEMO,       true,  STEP_UP, ALLOW",
+            "DEMO,       true,  BLOCK,   BLOCK",
+    })
+    void actionsAreAppliedOnlyInDemoMode(BankMode mode, boolean stepUpPassed, RiskAction recorded, RiskAction applied) {
+        RiskAssessment assessment = new RiskAssessment(TaskType.TRANSFER, ProfileStatus.ENROLLING, null, null, 0, 0,
+                recorded, List.of(), List.of());
+        RiskDecision decision = RiskDecision.of(assessment, mode, stepUpPassed);
+        assertEquals(applied, decision.applied());
+        assertEquals(mode == BankMode.DEMO ? assessment : null, decision.assessment());
+    }
+
+    @Test
+    void settingsAreConfigurableAndValidated() {
+        RiskProperties custom = bind(Map.of(
+                "neuralbank.risk.step-up-at", "300",
+                "neuralbank.risk.weights.login", "0.5",
+                "neuralbank.risk.rules.paste-iban.points", "10"));
+        assertEquals(RiskAction.STEP_UP, RiskEngine.action(300, custom));
+        assertEquals(0.5, custom.weights().login());
+        assertEquals(10, custom.rules().pasteIban().points());
+        assertEquals(350, custom.rules().pastePassword().points());      // verilmeyen varsayılan kalır
+
+        assertThrows(Exception.class, () -> bind(Map.of("neuralbank.risk.block-at", "400")));
+        assertThrows(Exception.class, () -> bind(Map.of("neuralbank.risk.weights.transfer", "0")));
+        assertThrows(Exception.class, () -> bind(Map.of("neuralbank.risk.rules.bot-typing.points", "-1")));
+    }
+}

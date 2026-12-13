@@ -20,6 +20,17 @@ public interface TaskSessionRepository extends JpaRepository<TaskSession, UUID> 
 
     int countByBankSessionId(UUID bankSessionId);
 
+    // Veri toplama modunda kapanmış segmentler: oturumlar zaman sırasıyla, içinde segmentler açılış
+    // sırasıyla (bir segmentin riski öncekilerin kararına dayanır). FAILED'da da kurallar çalışır.
+    @Query("""
+            select s.sessionId from TaskSession s, BankSession b
+            where s.bankSessionId = b.bankSessionId
+              and b.mode = neuralid.backend.db.BankMode.COLLECTION
+              and s.status in (neuralid.backend.db.SessionStatus.PROCESSED, neuralid.backend.db.SessionStatus.FAILED)
+            order by b.startedAt, b.bankSessionId, s.startedAt, s.sessionId
+            """)
+    List<UUID> findCollectedSegmentIds();
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select s from TaskSession s where s.bankSessionId = :bankSessionId and s.status = :status")
     List<TaskSession> findOpenSegmentsForUpdate(@Param("bankSessionId") UUID bankSessionId,
