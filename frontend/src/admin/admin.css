@@ -137,6 +137,7 @@
 .action-STEP_UP { background: #fef3c7; color: #92400e; }
 .action-BLOCK { background: #fee2e2; color: #991b1b; }
 .reason-RULE { background: #fef3c7; color: #92400e; }
+.reason-PEAK { background: #fee2e2; color: #991b1b; }
 .reason-FEATURE { background: var(--color-accent-soft); color: var(--color-accent); }
 
 .admin-detail-head {

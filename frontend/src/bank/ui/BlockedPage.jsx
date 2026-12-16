@@ -18,7 +18,7 @@ function BlockedPage({ risk, wrongCodes, onExit }) {
         <div className="result-reasons">
           <p className="result-reasons-title">{wrongCodes ? 'Doğrulama istenmesinin nedenleri' : 'Karar nedenleri'}</p>
           <ul>
-            {reasons.map((r) => <li key={r.feature ?? r.rule}>{r.text}</li>)}
+            {reasons.map((r) => <li key={`${r.kind}-${r.segments?.join() ?? ''}-${r.feature ?? r.rule ?? ''}`}>{r.text}</li>)}
           </ul>
         </div>
       )}

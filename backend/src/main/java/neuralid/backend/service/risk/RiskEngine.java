@@ -18,6 +18,9 @@ import java.util.Map;
  *   <li>Davranış riski: skorlanmış segmentlerin risklerinin ağırlıklı ortalaması; hiç yoksa 0.</li>
  *   <li>Toplam risk: {@code min(1000, davranış riski + kural puanları)}. Bir kural oturumda en
  *       fazla bir kez puan verir: sonraki segmentte yeniden tetiklenirse yüksek olan puan sayılır.</li>
+ *   <li>{@code monotonic} açıkken (varsayılan) toplam risk oturum içinde düşmez:
+ *       {@code max(önceki toplam risk, yeni hesap)}. Önceki değer korunduysa nedenlerin başında o değerin
+ *       geldiği segment (PEAK) ve o segmentin özellik nedenleri yer alır.</li>
  * </ul>
  */
 final class RiskEngine {
@@ -56,9 +59,15 @@ final class RiskEngine {
             }
         }
         double behaviorRisk = weightSum == 0 ? 0 : weighted / weightSum;
-        int total = (int) Math.min(MAX_RISK, Math.round(behaviorRisk) + (long) points);
+        int computed = (int) Math.min(MAX_RISK, Math.round(behaviorRisk) + (long) points);
+        RiskAssessment peak = risk.monotonic() ? heldPeak(previous, computed) : null;
+        int total = peak == null ? computed : peak.riskScore();
 
         List<RiskReason> reasons = new ArrayList<>();
+        if (peak != null) {
+            reasons.add(RiskReason.peak(peak.segment(), peak.riskScore(), computed));
+            peak.reasons().stream().filter(r -> r.kind() == RiskReason.Kind.FEATURE).forEach(reasons::add);
+        }
         if (score != null) {
             reasons.addAll(topFeatures(segment, contributions, risk.reasons()));
         }
@@ -66,6 +75,18 @@ final class RiskEngine {
 
         return new RiskAssessment(segment, profileStatus, score, segmentRisk, points - totalPoints(earlier), total,
                 action(total, risk), fired.stream().map(RiskReason::rule).toList(), List.copyOf(reasons));
+    }
+
+    // Hesaplanandan yüksek önceki toplam riskin ilk ulaşıldığı segment; yoksa null. İlk ulaşılan seçilir:
+    // sonraki segmentler o değeri yalnızca korumuştur.
+    private static RiskAssessment heldPeak(List<RiskAssessment> previous, int computed) {
+        RiskAssessment peak = null;
+        for (RiskAssessment p : previous) {
+            if (p.riskScore() > computed && (peak == null || p.riskScore() > peak.riskScore())) {
+                peak = p;
+            }
+        }
+        return peak;
     }
 
     // Kural başına tek neden: önce bu segmentte tetiklenenler, sonra yalnızca öncekilerde tetiklenenler

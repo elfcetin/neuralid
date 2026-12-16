@@ -56,7 +56,7 @@ function DecisionPanel({ risk }) {
       </table>
       <p className="risk-panel-title">Nedenler</p>
       {risk.reasons.length > 0
-        ? <ul>{risk.reasons.map((r) => <li key={r.feature ?? r.rule}>{r.text}</li>)}</ul>
+        ? <ul>{risk.reasons.map((r) => <li key={`${r.kind}-${r.segments?.join() ?? ''}-${r.feature ?? r.rule ?? ''}`}>{r.text}</li>)}</ul>
         : <p className="risk-panel-note">Belirgin bir sapma ya da kural yok.</p>}
       <p className="risk-panel-note">
         Eşikler: {risk.stepUpAt} ve üstü SMS doğrulaması, {risk.blockAt} ve üstü transferi durdurma.

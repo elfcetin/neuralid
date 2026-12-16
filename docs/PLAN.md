@@ -127,7 +127,7 @@ CREATE TABLE risk_assessment (
   risk_score      INT NOT NULL CHECK (risk_score BETWEEN 0 AND 1000),  -- bu segmentten sonraki birikimli değer
   action          VARCHAR(10) NOT NULL CHECK (action IN ('ALLOW','STEP_UP','BLOCK')),
   rules_fired     TEXT[] NOT NULL DEFAULT '{}',   -- SQL ile analiz için
-  reasons         JSONB NOT NULL,                 -- [{kind,feature|rule,contribution|points,text,…}]
+  reasons         JSONB NOT NULL,                 -- [{kind,feature|rule,contribution|points|riskScore,text,…}]
   config          JSONB NOT NULL,                 -- kullanılan eşik/kural puanları (yeniden üretilebilirlik)
   created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -153,6 +153,7 @@ CREATE TABLE step_up_challenge (
   - Segment riski: `segmentRisk = round(1000 · min(score / (2·threshold), 1))`. Bu formülde mevcut 3.0 eşiği 500'e denk geliyor.
   - Davranış riski: o ana kadar skorlanmış segmentlerin ağırlıklı ortalaması (LOGIN 0.35, DASHBOARD 0.15, TRANSFER 0.5; skorlanmamış segmentin payı diğerlerine dağılır).
   - Toplam risk: `min(1000, davranış riski + kural puanları)`. Kural puanları oturum boyunca birikir, ama bir kural oturumda en fazla bir kez puan verir (birden fazla segmentte tetiklenirse yüksek olan puan). `rules_fired` segmentte tetiklenenler, `rule_points` segmentin toplama eklediği puandır; `risk_score` birikimlidir.
+  - **Toplam risk düşmez** (`neuralbank.risk.monotonic=true`, varsayılan): `risk_score = max(önceki toplam risk, yeni ağırlıklı ortalama + kural puanları)`. Yoksa girişte BLOCK alan bir saldırgan, sakin geçen ana sayfa ve transferle ortalamayı SMS'e indirebiliyordu (ör. 916 → 805 → 784). Önceki değer korunduğunda nedenlerin başında `PEAK` nedeni (en yüksek değere ilk ulaşılan segment) ve o segmentin özellik nedenleri yer alır. `false` ile eski davranış (yalnızca ağırlıklı ortalama).
   - Aksiyon: 500'ün altı ALLOW, 500 ve üstü STEP_UP, 800 ve üstü BLOCK. BLOCK yalnızca transferde uygulanıyor.
   - **Aksiyonlar yalnızca DEMO modunda uygulanıyor.** COLLECTION modunda karar `risk_assessment`'a yazılıyor ama istemciye her zaman `ALLOW` dönüyor; SMS adımı ve transfer durdurma hiç yok. Böylece toplanan davranış verisi müdahaleyle bozulmuyor.
   - SMS doğrulaması bir kez geçildiyse yeniden istenmiyor; transferdeki BLOCK yine uygulanıyor. Transferden önceki BLOCK da SMS demek.

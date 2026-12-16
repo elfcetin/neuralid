@@ -13,6 +13,8 @@ public record RiskProperties(
         // Toplam risk bu değere ulaşınca aksiyon
         @DefaultValue("500") int stepUpAt,
         @DefaultValue("800") int blockAt,
+        // true: toplam risk oturum içinde düşmez (önceki en yüksek değer korunur)
+        @DefaultValue("true") boolean monotonic,
         @DefaultValue Weights weights,
         @DefaultValue Rules rules,
         @DefaultValue Reasons reasons) {

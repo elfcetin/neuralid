@@ -52,6 +52,13 @@ function sessionFromUrl() {
   return new URLSearchParams(window.location.search).get(SESSION_PARAM);
 }
 
+// PEAK: toplam risk daha önceki bir segmentin en yüksek değerinde tutuldu (neuralbank.risk.monotonic)
+const REASON_TAGS = Object.freeze({
+  FEATURE: () => 'Davranış',
+  RULE: (r) => `Kural +${r.points}`,
+  PEAK: (r) => `En yüksek ${r.riskScore}`,
+});
+
 const isUnauthorized = (err) => err instanceof ApiError && err.status === 401;
 
 function AdminApp() {
@@ -338,8 +345,8 @@ function DetailBody({ detail }) {
             ? (
               <ul>
                 {g.reasons.map((r) => (
-                  <li key={`${r.kind}-${r.feature ?? r.rule}`}>
-                    <span className={`tag reason-${r.kind}`}>{r.kind === 'RULE' ? `Kural +${r.points}` : 'Davranış'}</span> {r.text}
+                  <li key={`${r.kind}-${r.segments?.join() ?? ''}-${r.feature ?? r.rule ?? ''}`}>
+                    <span className={`tag reason-${r.kind}`}>{REASON_TAGS[r.kind]?.(r) ?? r.kind}</span> {r.text}
                   </li>
                 ))}
               </ul>

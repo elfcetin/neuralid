@@ -767,6 +767,7 @@ class BankApiIntegrationTest {
                 .andExpect(jsonPath("$.verificationThreshold").value(3.0))
                 .andExpect(jsonPath("$.risk.stepUpAt").value(500))
                 .andExpect(jsonPath("$.risk.blockAt").value(800))
+                .andExpect(jsonPath("$.risk.monotonic").value(true))
                 .andExpect(jsonPath("$.risk.rules.botTyping.points").value(400));
     }
 

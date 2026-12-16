@@ -119,6 +119,12 @@ Segmenti kapatır. Özellik çıkarma, doğrulama ve risk hesabı **bu istek iç
 
 - `score`: bu segmentten sonraki birikimli risk (0–1000). `segmentScore`: segmentin Scaled Manhattan skoru; profil yokken `null`, bu durumda risk yalnızca kurallardan gelir.
 - `reasons`: önce bu segmentin en çok sapan özellikleri, sonra oturumda o ana kadar tetiklenen kurallar. Kural başına tek neden vardır ve bir kez puan verir; `segments` tetiklendiği segmentlerdir, metinde de yazar.
+- Toplam risk oturum içinde düşmez (`neuralbank.risk.monotonic`, varsayılan `true`): `score = max(önceki toplam risk, bu segmentten sonra hesaplanan)`. Önceki değer korunduysa `reasons` bir `PEAK` nedeniyle başlar; `segments` en yüksek değere ilk ulaşılan segment, `riskScore` o değerdir. Ardından o segmentin özellik nedenleri, sonra bu segmentinkiler ve kurallar gelir:
+
+  ```json
+  {"kind":"PEAK","segments":["LOGIN"],"riskScore":916,
+   "text":"En yüksek risk Giriş segmentinde: 916 korunuyor (bu segmentten sonra hesaplanan 784)"}
+  ```
 - `action` transferden önce de `BLOCK` olabilir; durdurulacak transfer olmadığı için arayüz bunu SMS doğrulaması olarak uygular. SMS geçildiyse yeniden istenmez: `STEP_UP` (ve transferden önce `BLOCK`) yerine `ALLOW` döner. Transferde `BLOCK` her durumda uygulanır.
 - Risk hesaplanamadıysa akış kesilmez: `action` `ALLOW`, `risk` `null`.
 
@@ -298,7 +304,7 @@ Etkin ayarlar, salt okunur; `risk_assessment.config` ile aynı biçim:
 ```json
 // 200
 {"verificationThreshold":3.0,
- "risk":{"stepUpAt":500,"blockAt":800,"weights":{"login":0.35,"dashboard":0.15,"transfer":0.5},
+ "risk":{"stepUpAt":500,"blockAt":800,"monotonic":true,"weights":{"login":0.35,"dashboard":0.15,"transfer":0.5},
          "rules":{"pastePassword":{"points":350},"pasteIban":{"points":150},
                   "botTyping":{"points":400,"minFlights":8,"maxMeanMs":25.0,"maxCv":0.08},
                   "passwordHesitation":{"points":150,"minMs":5000}},

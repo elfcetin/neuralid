@@ -24,6 +24,12 @@ const DETAIL = {
         { kind: 'FEATURE', feature: 'pwd_flightMeanMs', text: 'Şifre yazma ritmi: 212 ms, profilde 118 ms (4,7 MAD uzak)' },
         { kind: 'RULE', rule: 'PASTE_PASSWORD', points: 350, text: 'Giriş: Şifre yazılmadı, yapıştırıldı' },
       ], config: {} },
+    { sessionId: 's3', segment: 'TRANSFER', status: 'PROCESSED', eventCount: 40, profileStatus: 'SCORED',
+      behaviorScore: 1.8, segmentRisk: 300, rulePoints: 0, riskScore: 598, action: 'STEP_UP', rulesFired: [],
+      reasons: [
+        { kind: 'PEAK', segments: ['LOGIN'], riskScore: 598, text: 'En yüksek risk Giriş segmentinde: 598 korunuyor (bu segmentten sonra hesaplanan 412)' },
+        { kind: 'FEATURE', segments: ['LOGIN'], feature: 'pwd_flightMeanMs', text: 'Şifre yazma ritmi: 212 ms, profilde 118 ms (4,7 MAD uzak)' },
+      ], config: {} },
     { sessionId: 's2', segment: 'DASHBOARD', status: 'STARTED', eventCount: 0, profileStatus: null,
       behaviorScore: null, segmentRisk: null, rulePoints: null, riskScore: null, action: null, rulesFired: [],
       reasons: [], config: null },
@@ -200,8 +206,11 @@ test('oturum detayı segment segment skor, kural puanı, risk, aksiyon ve nedenl
     .map((tr) => [...tr.children].map((c) => c.textContent));
   expect(rows).toEqual([
     ['Giriş', 'İşlendi', 'Skorlandı', '4.25', '708', '+350', '598', 'SMS doğrulaması', '2'],
+    ['Transfer', 'İşlendi', 'Skorlandı', '1.80', '300', '+0', '598', 'SMS doğrulaması', '40'],
     ['Ana sayfa', 'Açık', '—', '—', '—', '—', '—', '—', '0'],
   ]);
+  // Toplam risk girişteki en yüksek değerde tutuldu: hangi segmentten geldiği nedenlerde
+  expect(text()).toContain('En yüksek 598 En yüksek risk Giriş segmentinde: 598 korunuyor (bu segmentten sonra hesaplanan 412)');
   expect(text()).toContain('Kural +350 Giriş: Şifre yazılmadı, yapıştırıldı');
   expect(text()).toContain('Karar yok.');
   expect(text()).toContain(SESSION.account);       // detayda tam kimlik

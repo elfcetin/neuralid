@@ -19,6 +19,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class RiskEngineTest {
@@ -87,6 +88,66 @@ class RiskEngineTest {
         assertEquals(transfer, result.segmentRisk());
         assertEquals(expected, result.riskScore());
         assertEquals(0, result.rulePoints());
+    }
+
+    // Girişte 917 (BLOCK), ana sayfa ve transfer 300: ağırlıklı ortalama 516'ya iner
+    private static List<RiskAssessment> highLoginThenCalm(RiskConfig config) {
+        RiskAssessment login = RiskEngine.assess(TaskType.LOGIN, ProfileStatus.SCORED, scored(5.5), NO_SIGNALS,
+                List.of(), config);
+        RiskAssessment dashboard = RiskEngine.assess(TaskType.DASHBOARD, ProfileStatus.SCORED, scored(1.8),
+                NO_SIGNALS, List.of(login), config);
+        RiskAssessment transfer = RiskEngine.assess(TaskType.TRANSFER, ProfileStatus.SCORED, scored(1.8),
+                NO_SIGNALS, List.of(login, dashboard), config);
+        return List.of(login, dashboard, transfer);
+    }
+
+    @Test
+    void totalRiskNeverFallsWithinASessionAndNamesThePeakSegment() {
+        List<RiskAssessment> session = highLoginThenCalm(CONFIG);
+        RiskAssessment login = session.get(0);
+        assertEquals(917, login.riskScore());
+        assertEquals(RiskAction.BLOCK, login.action());
+        assertTrue(login.reasons().stream().noneMatch(r -> r.kind() == RiskReason.Kind.PEAK));
+
+        for (RiskAssessment later : session.subList(1, 3)) {
+            assertEquals(300, later.segmentRisk());
+            assertEquals(917, later.riskScore(), later.segment().name());
+            assertEquals(RiskAction.BLOCK, later.action());
+
+            RiskReason peak = later.reasons().getFirst();
+            assertEquals(RiskReason.Kind.PEAK, peak.kind());
+            assertEquals(List.of(TaskType.LOGIN), peak.segments());   // ilk ulaşılan segment, korunan değil
+            assertEquals(917, peak.riskScore());
+            // Ardından en yüksek riskin geldiği segmentin özellik nedenleri
+            assertEquals(List.of(TaskType.LOGIN), later.reasons().get(1).segments());
+            assertEquals(RiskReason.Kind.FEATURE, later.reasons().get(1).kind());
+            // Kendi özelliği yok (1.8 < 2 MAD), yalnızca devralınanlar
+            assertEquals(2, later.reasons().size());
+        }
+        assertEquals("En yüksek risk Giriş segmentinde: 917 korunuyor (bu segmentten sonra hesaplanan 516)",
+                session.get(2).reasons().getFirst().text());
+    }
+
+    @Test
+    void withoutMonotonicTheTotalFollowsTheWeightedAverage() {
+        RiskConfig config = new RiskConfig(3.0, bind(Map.of("neuralbank.risk.monotonic", false)));
+        RiskAssessment transfer = highLoginThenCalm(config).get(2);
+
+        assertEquals(516, transfer.riskScore());   // (0.35·917 + 0.15·300 + 0.5·300) / 1
+        assertEquals(RiskAction.STEP_UP, transfer.action());
+        assertTrue(transfer.reasons().stream().noneMatch(r -> r.kind() == RiskReason.Kind.PEAK));
+    }
+
+    @Test
+    void aHigherNewTotalReplacesThePeakWithoutAPeakReason() {
+        RiskAssessment login = RiskEngine.assess(TaskType.LOGIN, ProfileStatus.SCORED, scored(3), NO_SIGNALS,
+                List.of(), CONFIG);
+        RiskAssessment transfer = RiskEngine.assess(TaskType.TRANSFER, ProfileStatus.SCORED, scored(6),
+                NO_SIGNALS, List.of(login), CONFIG);
+
+        assertEquals(500, login.riskScore());
+        assertEquals(794, transfer.riskScore());   // (0.35·500 + 0.5·1000) / 0.85
+        assertTrue(transfer.reasons().stream().noneMatch(r -> r.kind() == RiskReason.Kind.PEAK));
     }
 
     @Test
