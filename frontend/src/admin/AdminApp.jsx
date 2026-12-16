@@ -1,0 +1,309 @@
+import { useCallback, useEffect, useState } from 'react';
+import { ApiError } from '../services/apiClient.js';
+import * as adminApi from '../services/adminApi.js';
+import {
+  ACTION_LABELS, MODE_LABELS, PROFILE_LABELS, SEGMENT_LABELS, SEGMENT_STATUS_LABELS, STATUS_LABELS,
+  formatDateTime, formatScore, genuineLabel, shortId,
+} from './format.js';
+import './admin.css';
+
+// Analist paneli (/admin): oturum listesi, filtreler ve segment segment karar ayrıntısı.
+// Token tarayıcı sekmesi boyunca sessionStorage'da tutulur.
+const TOKEN_KEY = 'neuralbank.adminToken';
+const PAGE_SIZE = 50;
+const NO_FILTERS = Object.freeze({ genuine: '', mode: '', action: '' });
+
+function readToken() {
+  try {
+    return window.sessionStorage.getItem(TOKEN_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function storeToken(token) {
+  try {
+    if (token) window.sessionStorage.setItem(TOKEN_KEY, token);
+    else window.sessionStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // sessionStorage kapalıysa token yalnızca bellekte kalır
+  }
+}
+
+function describeError(err) {
+  if (err instanceof ApiError) {
+    if (err.code === 'BANK_SESSION_NOT_FOUND') return 'Oturum bulunamadı.';
+    return `Sunucu hatası (${err.status}): ${err.message}`;
+  }
+  return 'Sunucuya ulaşılamadı.';
+}
+
+const isUnauthorized = (err) => err instanceof ApiError && err.status === 401;
+
+function AdminApp() {
+  const [token, setToken] = useState(readToken);
+  const [tokenError, setTokenError] = useState(null);
+
+  function logIn(value) {
+    storeToken(value);
+    setTokenError(null);
+    setToken(value);
+  }
+
+  // 401: token yanlış ya da değişti; giriş formuna dönülür
+  const rejectToken = useCallback(() => {
+    storeToken('');
+    setTokenError('Token geçersiz.');
+    setToken('');
+  }, []);
+
+  return (
+    <div className="admin-app">
+      <header className="admin-header">
+        <div className="admin-header-inner">
+          <h1>NeuralBank · Analist paneli</h1>
+          {token && <button type="button" className="btn-link" onClick={() => logIn('')}>Çıkış</button>}
+        </div>
+      </header>
+      <main className="admin-main">
+        {token
+          ? <Sessions key={token} token={token} onUnauthorized={rejectToken} />
+          : <TokenForm error={tokenError} onSubmit={logIn} />}
+      </main>
+    </div>
+  );
+}
+
+function TokenForm({ error, onSubmit }) {
+  const [value, setValue] = useState('');
+  return (
+    <form className="admin-card admin-token" onSubmit={(e) => { e.preventDefault(); if (value.trim()) onSubmit(value.trim()); }}>
+      <label htmlFor="admin-token">Analist token'ı</label>
+      <input id="admin-token" type="password" className="text-input" autoComplete="off" value={value}
+        onChange={(e) => setValue(e.target.value)} />
+      {error && <p className="admin-error" role="alert">{error}</p>}
+      <button type="submit" className="btn-primary">Giriş</button>
+    </form>
+  );
+}
+
+function Sessions({ token, onUnauthorized }) {
+  const [filters, setFilters] = useState(NO_FILTERS);
+  const [page, setPage] = useState({ items: [], nextBefore: null, loaded: false });
+  const [config, setConfig] = useState(null);
+  const [selected, setSelected] = useState(null);
+  const [error, setError] = useState(null);
+
+  // Filtre değişince liste baştan yüklenir; yarışta eski cevap yazılmaz
+  useEffect(() => {
+    let current = true;
+    adminApi.listSessions(token, { ...filters, limit: PAGE_SIZE })
+      .then((result) => {
+        if (!current) return;
+        setPage({ ...result, loaded: true });
+        setError(null);
+      })
+      .catch((err) => {
+        if (!current) return;
+        if (isUnauthorized(err)) onUnauthorized();
+        else setError(describeError(err));
+      });
+    return () => { current = false; };
+  }, [token, filters, onUnauthorized]);
+
+  useEffect(() => {
+    let current = true;
+    adminApi.getRiskConfig(token)
+      .then((result) => { if (current) setConfig(result); })
+      .catch(() => { /* eşik özeti isteğe bağlı */ });
+    return () => { current = false; };
+  }, [token]);
+
+  async function loadMore() {
+    try {
+      const result = await adminApi.listSessions(token, { ...filters, limit: PAGE_SIZE, before: page.nextBefore });
+      setPage((p) => ({ items: [...p.items, ...result.items], nextBefore: result.nextBefore, loaded: true }));
+    } catch (err) {
+      if (isUnauthorized(err)) onUnauthorized();
+      else setError(describeError(err));
+    }
+  }
+
+  const setFilter = (name) => (e) => {
+    setSelected(null);
+    setFilters((f) => ({ ...f, [name]: e.target.value }));
+  };
+
+  return (
+    <>
+      {config && (
+        <p className="admin-config">
+          Eşikler: SMS ≥ {config.risk.stepUpAt}, durdurma ≥ {config.risk.blockAt}
+          {' '}· davranış skoru eşiği {config.verificationThreshold} (segment riski 500)
+        </p>
+      )}
+      <section className="admin-card">
+        <div className="admin-filters">
+          <Filter id="filter-genuine" label="Kişi" value={filters.genuine} onChange={setFilter('genuine')}
+            options={[['', 'Hepsi'], ['true', 'Gerçek kullanıcı'], ['false', 'Saldırgan']]} />
+          <Filter id="filter-mode" label="Mod" value={filters.mode} onChange={setFilter('mode')}
+            options={[['', 'Hepsi'], ...Object.entries(MODE_LABELS)]} />
+          <Filter id="filter-action" label="Karar" value={filters.action} onChange={setFilter('action')}
+            options={[['', 'Hepsi'], ...Object.entries(ACTION_LABELS)]} />
+        </div>
+        {error && <p className="admin-error" role="alert">{error}</p>}
+        <SessionTable items={page.items} loaded={page.loaded} selectedId={selected}
+          onSelect={(id) => setSelected(id === selected ? null : id)} />
+        {page.nextBefore && (
+          <button type="button" className="btn-link admin-more" onClick={loadMore}>Daha fazla</button>
+        )}
+      </section>
+      {selected && (
+        <SessionDetail key={selected} token={token} bankSessionId={selected} onUnauthorized={onUnauthorized}
+          onClose={() => setSelected(null)} />
+      )}
+    </>
+  );
+}
+
+function Filter({ id, label, value, onChange, options }) {
+  return (
+    <label className="admin-filter" htmlFor={id}>
+      <span>{label}</span>
+      <select id={id} value={value} onChange={onChange}>
+        {options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
+      </select>
+    </label>
+  );
+}
+
+function SessionTable({ items, loaded, selectedId, onSelect }) {
+  if (!loaded) return <p className="admin-note">Yükleniyor…</p>;
+  if (items.length === 0) return <p className="admin-note">Oturum yok.</p>;
+  return (
+    <div className="admin-table-wrap">
+      <table className="admin-table" aria-label="Oturumlar">
+        <thead>
+          <tr>
+            <th scope="col">Tarih</th><th scope="col">Hesap</th><th scope="col">Actor</th>
+            <th scope="col">Kişi</th><th scope="col">Mod</th><th scope="col">Son risk</th>
+            <th scope="col">Karar</th><th scope="col">Durum</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((s) => (
+            <tr key={s.bankSessionId} className={s.bankSessionId === selectedId ? 'is-selected' : undefined}
+              data-session={s.bankSessionId} onClick={() => onSelect(s.bankSessionId)}>
+              <td>
+                <button type="button" className="btn-link" onClick={(e) => { e.stopPropagation(); onSelect(s.bankSessionId); }}>
+                  {formatDateTime(s.startedAt)}
+                </button>
+              </td>
+              <td title={s.account}><code>{shortId(s.account)}</code></td>
+              <td title={s.actor}><code>{shortId(s.actor)}</code></td>
+              <td><span className={s.genuine ? 'tag tag-genuine' : 'tag tag-attacker'}>{genuineLabel(s.genuine)}</span></td>
+              <td>{MODE_LABELS[s.mode] ?? s.mode}</td>
+              <td className="num">{s.finalRisk ?? '—'}</td>
+              <td>{s.finalAction ? <span className={`tag action-${s.finalAction}`}>{ACTION_LABELS[s.finalAction]}</span> : '—'}</td>
+              <td>{STATUS_LABELS[s.status] ?? s.status}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function SessionDetail({ token, bankSessionId, onUnauthorized, onClose }) {
+  const [detail, setDetail] = useState(null);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    let current = true;
+    adminApi.getSession(token, bankSessionId)
+      .then((result) => { if (current) setDetail(result); })
+      .catch((err) => {
+        if (!current) return;
+        if (isUnauthorized(err)) onUnauthorized();
+        else setError(describeError(err));
+      });
+    return () => { current = false; };
+  }, [token, bankSessionId, onUnauthorized]);
+
+  return (
+    <section className="admin-card admin-detail" aria-label="Oturum detayı">
+      <div className="admin-detail-head">
+        <h2>Oturum <code>{shortId(bankSessionId)}</code></h2>
+        <button type="button" className="btn-link" onClick={onClose}>Kapat</button>
+      </div>
+      {error && <p className="admin-error" role="alert">{error}</p>}
+      {!detail && !error && <p className="admin-note">Yükleniyor…</p>}
+      {detail && <DetailBody detail={detail} />}
+    </section>
+  );
+}
+
+function DetailBody({ detail }) {
+  const { session: s, segments } = detail;
+  return (
+    <>
+      <dl className="admin-facts">
+        <dt>Başlangıç</dt><dd>{formatDateTime(s.startedAt)}</dd>
+        <dt>Hesap</dt><dd><code>{s.account}</code></dd>
+        <dt>Actor</dt><dd><code>{s.actor}</code></dd>
+        <dt>Kişi</dt><dd>{genuineLabel(s.genuine)}</dd>
+        <dt>Mod</dt><dd>{MODE_LABELS[s.mode] ?? s.mode}</dd>
+        <dt>Durum</dt><dd>{STATUS_LABELS[s.status] ?? s.status}{s.transferStatus ? ` · transfer ${s.transferStatus}` : ''}{s.stepUpPassed ? ' · SMS doğrulandı' : ''}</dd>
+        <dt>Son risk</dt><dd>{s.finalRisk ?? '—'}{s.finalAction ? ` · ${ACTION_LABELS[s.finalAction]}` : ''}</dd>
+      </dl>
+      {segments.length === 0
+        ? <p className="admin-note">Segment yok.</p>
+        : (
+          <div className="admin-table-wrap">
+            <table className="admin-table" aria-label="Segmentler">
+              <thead>
+                <tr>
+                  <th scope="col">Segment</th><th scope="col">Durum</th><th scope="col">Profil</th>
+                  <th scope="col">Davranış skoru</th><th scope="col">Segment riski</th><th scope="col">Kural puanı</th>
+                  <th scope="col">Toplam risk</th><th scope="col">Aksiyon</th><th scope="col">Olay</th>
+                </tr>
+              </thead>
+              <tbody>
+                {segments.map((g) => (
+                  <tr key={g.sessionId}>
+                    <th scope="row">{SEGMENT_LABELS[g.segment] ?? g.segment}</th>
+                    <td>{SEGMENT_STATUS_LABELS[g.status] ?? g.status}</td>
+                    <td>{PROFILE_LABELS[g.profileStatus] ?? '—'}</td>
+                    <td className="num">{formatScore(g.behaviorScore)}</td>
+                    <td className="num">{g.segmentRisk ?? '—'}</td>
+                    <td className="num">{g.rulePoints == null ? '—' : `+${g.rulePoints}`}</td>
+                    <td className="num"><strong>{g.riskScore ?? '—'}</strong></td>
+                    <td>{g.action ? ACTION_LABELS[g.action] : '—'}</td>
+                    <td className="num">{g.eventCount}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      {segments.map((g) => (
+        <div key={g.sessionId} className="admin-reasons">
+          <h3>{SEGMENT_LABELS[g.segment] ?? g.segment}: nedenler</h3>
+          {g.reasons.length > 0
+            ? (
+              <ul>
+                {g.reasons.map((r) => (
+                  <li key={`${r.kind}-${r.feature ?? r.rule}`}>
+                    <span className={`tag reason-${r.kind}`}>{r.kind === 'RULE' ? `Kural +${r.points}` : 'Davranış'}</span> {r.text}
+                  </li>
+                ))}
+              </ul>
+            )
+            : <p className="admin-note">{g.action ? 'Belirgin bir sapma ya da kural yok.' : 'Karar yok.'}</p>}
+        </div>
+      ))}
+    </>
+  );
+}
+
+export default AdminApp;

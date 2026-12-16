@@ -27,6 +27,9 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -43,7 +46,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.flyway.default-schema=" + BankApiIntegrationTest.SCHEMA,
         "spring.flyway.schemas=" + BankApiIntegrationTest.SCHEMA,
         "spring.flyway.clean-disabled=false",
-        "neuralid.verification.enroll-sessions=3"
+        "neuralid.verification.enroll-sessions=3",
+        "neuralbank.admin.token=" + BankApiIntegrationTest.ADMIN_TOKEN
 })
 @AutoConfigureMockMvc
 @DirtiesContext
@@ -51,6 +55,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class BankApiIntegrationTest {
 
     static final String SCHEMA = "neuralbank_test";
+    static final String ADMIN_TOKEN = "test-admin-token";
 
     private static final String PASSWORD = "demo-şifre-1";
     private static final AtomicInteger CODES = new AtomicInteger();
@@ -656,6 +661,117 @@ class BankApiIntegrationTest {
         mockMvc.perform(get("/api/v1/bank/instructions"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.transfer.description").value(TransferFeatureExtractor.DESCRIPTION_TEXT));
+    }
+
+    // --- Analist paneli -------------------------------------------------------------
+
+    @Test
+    void adminEndpointsRequireTheToken() throws Exception {
+        for (String path : List.of("/api/v1/admin/sessions", "/api/v1/admin/sessions/" + UUID.randomUUID(),
+                "/api/v1/admin/risk-config")) {
+            expectError(mockMvc.perform(get(path)), 401, "ADMIN_TOKEN_INVALID");
+            expectError(mockMvc.perform(get(path).header("X-Admin-Token", "wrong")), 401, "ADMIN_TOKEN_INVALID");
+            expectError(mockMvc.perform(get(path).header("X-Admin-Token", "")), 401, "ADMIN_TOKEN_INVALID");
+        }
+    }
+
+    // Saldırgan, COLLECTION: şifre ve IBAN yapıştırma + robotik IBAN → 900, BLOCK
+    private Visit blockedAttack() throws Exception {
+        Visit visit = openUntilTransfer(register(), newCode(), "COLLECTION", PASTED_PASSWORD);
+        sync(visit.transfer, botIban());
+        transfer(visit.bank, visit.transfer).andExpect(status().isOk());
+        return visit;
+    }
+
+    @Test
+    void adminListsAndFiltersSessions() throws Exception {
+        Visit attack = blockedAttack();
+        String owner = register();
+        String demo = login(owner, owner, "DEMO").path("bankSessionId").asString();
+
+        JsonNode blocked = body(admin("/api/v1/admin/sessions?mode=COLLECTION&genuine=false&action=BLOCK&limit=200")
+                .andExpect(status().isOk()));
+        JsonNode row = null;
+        for (JsonNode item : blocked.path("items")) {
+            assertEquals("COLLECTION", item.path("mode").asString());
+            assertFalse(item.path("genuine").asBoolean());
+            assertEquals("BLOCK", item.path("finalAction").asString());
+            if (item.path("bankSessionId").asString().equals(attack.bank)) {
+                row = item;
+            }
+        }
+        assertNotNull(row, "blocked attack is listed");
+        assertEquals(900, row.path("finalRisk").asInt());
+        assertEquals("COMPLETED", row.path("status").asString());
+        assertEquals("[\"BOT_TYPING\",\"PASTE_IBAN\",\"PASTE_PASSWORD\"]", row.path("rulesFired").toString());
+        assertTrue(row.path("startedAt").asString().endsWith("Z"));
+        assertEquals(text("SELECT account_id::text FROM bank_session WHERE bank_session_id = ?", attack.bank),
+                row.path("account").asString());
+        assertNotEquals(row.path("account").asString(), row.path("actor").asString());
+
+        // En yeni önce; karar yoksa son risk ve aksiyon null
+        admin("/api/v1/admin/sessions?limit=1")
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].bankSessionId").value(demo))
+                .andExpect(jsonPath("$.items[0].genuine").value(true))
+                .andExpect(jsonPath("$.items[0].finalRisk").isEmpty())
+                .andExpect(jsonPath("$.items[0].finalAction").isEmpty())
+                .andExpect(jsonPath("$.nextBefore").isNotEmpty());
+        admin("/api/v1/admin/sessions?genuine=true&mode=COLLECTION&limit=200")
+                .andExpect(jsonPath("$.items[?(@.bankSessionId == '%s')]".formatted(attack.bank)).isEmpty())
+                .andExpect(jsonPath("$.items[?(@.bankSessionId == '%s')]".formatted(demo)).isEmpty());
+        admin("/api/v1/admin/sessions?before=2000-01-01T00:00:00Z")
+                .andExpect(jsonPath("$.items.length()").value(0))
+                .andExpect(jsonPath("$.nextBefore").isEmpty());
+
+        expectError(admin("/api/v1/admin/sessions?limit=0"), 400, "VALIDATION");
+        expectError(admin("/api/v1/admin/sessions?limit=201"), 400, "VALIDATION");
+        expectError(admin("/api/v1/admin/sessions?action=MAYBE"), 400, "VALIDATION");
+    }
+
+    @Test
+    void adminSessionDetailShowsEverySegmentWithReasons() throws Exception {
+        Visit attack = blockedAttack();
+
+        admin("/api/v1/admin/sessions/" + attack.bank)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.session.bankSessionId").value(attack.bank))
+                .andExpect(jsonPath("$.session.finalRisk").value(900))
+                .andExpect(jsonPath("$.segments.length()").value(3))
+                .andExpect(jsonPath("$.segments[0].segment").value("LOGIN"))
+                .andExpect(jsonPath("$.segments[0].rulePoints").value(350))
+                .andExpect(jsonPath("$.segments[0].riskScore").value(350))
+                .andExpect(jsonPath("$.segments[0].eventCount").value(2))
+                .andExpect(jsonPath("$.segments[1].segment").value("DASHBOARD"))
+                .andExpect(jsonPath("$.segments[2].segment").value("TRANSFER"))
+                .andExpect(jsonPath("$.segments[2].status").value("PROCESSED"))
+                .andExpect(jsonPath("$.segments[2].profileStatus").value("ENROLLING"))
+                .andExpect(jsonPath("$.segments[2].behaviorScore").isEmpty())
+                .andExpect(jsonPath("$.segments[2].rulePoints").value(550))
+                .andExpect(jsonPath("$.segments[2].riskScore").value(900))
+                .andExpect(jsonPath("$.segments[2].action").value("BLOCK"))
+                .andExpect(jsonPath("$.segments[2].eventCount").value(22))
+                .andExpect(jsonPath("$.segments[2].rulesFired.length()").value(2))
+                .andExpect(jsonPath("$.segments[2].reasons.length()").value(3))
+                .andExpect(jsonPath("$.segments[2].reasons[2].rule").value("PASTE_PASSWORD"))
+                .andExpect(jsonPath("$.segments[2].config.risk.blockAt").value(800));
+
+        expectError(admin("/api/v1/admin/sessions/" + UUID.randomUUID()), 404, "BANK_SESSION_NOT_FOUND");
+        expectError(admin("/api/v1/admin/sessions/not-a-uuid"), 400, "VALIDATION");
+    }
+
+    @Test
+    void adminRiskConfigShowsTheActiveSettings() throws Exception {
+        admin("/api/v1/admin/risk-config")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.verificationThreshold").value(3.0))
+                .andExpect(jsonPath("$.risk.stepUpAt").value(500))
+                .andExpect(jsonPath("$.risk.blockAt").value(800))
+                .andExpect(jsonPath("$.risk.rules.botTyping.points").value(400));
+    }
+
+    private ResultActions admin(String path) throws Exception {
+        return mockMvc.perform(get(path).header("X-Admin-Token", ADMIN_TOKEN));
     }
 
     // --- Yardımcılar ---------------------------------------------------------------

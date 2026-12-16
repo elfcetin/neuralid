@@ -1,0 +1,178 @@
+/* Analist paneli: index.css'teki renk değişkenleri ve form öğeleri üzerine, yoğun tablo düzeni */
+
+.admin-app {
+  min-height: 100vh;
+}
+
+.admin-header {
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.admin-header-inner,
+.admin-main {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 12px 20px;
+}
+
+.admin-header-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.admin-header h1 {
+  margin: 0;
+  font-size: 1.15rem;
+  color: var(--color-accent);
+}
+
+.admin-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  padding: 16px;
+  margin-bottom: 16px;
+}
+
+.admin-token {
+  max-width: 360px;
+  margin: 40px auto;
+  display: grid;
+  gap: 10px;
+}
+
+.admin-config,
+.admin-note {
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+  margin: 0 0 12px;
+}
+
+.admin-error {
+  color: var(--color-error);
+  margin: 0 0 12px;
+}
+
+.admin-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.admin-filter {
+  display: flex;
+  flex-direction: column;
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+  gap: 4px;
+}
+
+.admin-filter select {
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 6px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.admin-table-wrap {
+  overflow-x: auto;
+}
+
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.admin-table th,
+.admin-table td {
+  text-align: left;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--color-divider);
+  white-space: nowrap;
+}
+
+.admin-table thead th {
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.admin-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-table tbody tr {
+  cursor: pointer;
+}
+
+.admin-table tbody tr:hover,
+.admin-table tbody tr.is-selected {
+  background: var(--color-accent-soft);
+}
+
+.admin-more {
+  margin-top: 12px;
+}
+
+.tag {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: var(--color-divider);
+}
+
+.tag-genuine { background: #dcfce7; color: #166534; }
+.tag-attacker { background: #fee2e2; color: #991b1b; }
+.action-ALLOW { background: #dcfce7; color: #166534; }
+.action-STEP_UP { background: #fef3c7; color: #92400e; }
+.action-BLOCK { background: #fee2e2; color: #991b1b; }
+.reason-RULE { background: #fef3c7; color: #92400e; }
+.reason-FEATURE { background: var(--color-accent-soft); color: var(--color-accent); }
+
+.admin-detail-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.admin-detail h2 {
+  font-size: 1.05rem;
+  margin: 0 0 12px;
+}
+
+.admin-detail h3 {
+  font-size: 0.95rem;
+  margin: 16px 0 6px;
+}
+
+.admin-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  font-size: 0.875rem;
+  margin: 0 0 16px;
+}
+
+.admin-facts dt {
+  color: var(--color-text-muted);
+}
+
+.admin-facts dd {
+  margin: 0;
+}
+
+.admin-reasons ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.875rem;
+}

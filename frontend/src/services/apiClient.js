@@ -46,8 +46,9 @@ async function request(path, options = {}) {
   }
 }
 
-export function get(path) {
-  return request(path);
+// headers: ör. analist panelinin X-Admin-Token başlığı
+export function get(path, { headers } = {}) {
+  return request(path, headers ? { headers } : {});
 }
 
 // keepalive: sayfa kapanırken bile isteğin tamamlanması için (gövde ≤ 64 KB olmalı)

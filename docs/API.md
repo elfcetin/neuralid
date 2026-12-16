@@ -1,6 +1,6 @@
 # NeuralBank API
 
-Durum: kimlik, bank oturumu, segment, `transfer`, `end` ve talimat uç noktaları uygulandı (3. adım). Risk motoru (6. adım), step-up ve `GET …/risk` (7. adım) da uygulandı. `/admin` 8. adımda. Plan ve gerekçeler: [PLAN.md](PLAN.md).
+Durum: kimlik, bank oturumu, segment, `transfer`, `end` ve talimat uç noktaları uygulandı (3. adım). Risk motoru (6. adım), step-up ve `GET …/risk` (7. adım) ve `/admin` analist uç noktaları (8. adım) da uygulandı. Plan ve gerekçeler: [PLAN.md](PLAN.md).
 
 ## Genel kurallar
 
@@ -220,27 +220,90 @@ Transfer açıklama alanına yazılacak sabit metin. Tek kaynağı backend'deki 
 
 ## Analist
 
-Tüm `/admin` uç noktaları `X-Admin-Token` başlığı ister; değer `.env`'deki `NEURALBANK_ADMIN_TOKEN` ile eşleşmeli, yoksa 401 `ADMIN_TOKEN_INVALID`.
-
-### `GET /admin/sessions?mode=COLLECTION&genuine=false&action=BLOCK&limit=50&before=<ISO zaman>`
+Arayüz: `/admin` (aynı frontend, ayrı sayfa). Tüm `/admin` uç noktaları `X-Admin-Token` başlığı ister. Değer `application.properties`'teki `neuralbank.admin.token` (varsayılan `neuralbank-demo-admin`; `.env`'de `NEURALBANK_ADMIN_TOKEN` ile değiştirilebilir). Demo için basit, paylaşılan bir token: kullanıcı ya da rol yok. Başlık yoksa ya da değer farklıysa, uç nokta var olsun olmasın 401:
 
 ```json
+{"status":401,"error":"Unauthorized","code":"ADMIN_TOKEN_INVALID","message":"Missing or invalid X-Admin-Token"}
+```
+
+Uç noktalar salt okunurdur; hiçbir satırı değiştirmez. Kimlikler (`account`, `actor`) tam UUID döner; panel listede ilk 8 karakteri gösterir.
+
+### `GET /admin/sessions`
+
+Bank oturumları, en yeni önce. Tüm parametreler isteğe bağlı:
+
+| Parametre | Değer | Anlamı |
+|---|---|---|
+| `genuine` | `true` \| `false` | gerçek kullanıcı (account = actor) ya da saldırgan |
+| `mode` | `COLLECTION` \| `DEMO` | |
+| `action` | `ALLOW` \| `STEP_UP` \| `BLOCK` | son kararın eşiklerden gelen aksiyonu (`finalAction`); kararı olmayan oturumlar bu filtreyle hiç dönmez |
+| `limit` | 1–200, varsayılan 50 | |
+| `before` | ISO-8601 zaman | yalnızca bundan önce başlamış oturumlar (sayfalama) |
+
+```json
+// 200
 {
   "items":[
     {"bankSessionId":"c3d…","account":"9b1e…","actor":"5f0…","genuine":false,"mode":"COLLECTION",
-     "startedAt":"…","status":"BLOCKED","finalRisk":840,"finalAction":"BLOCK","rulesFired":["PASTE_PASSWORD"]}
+     "status":"COMPLETED","transferStatus":"COMPLETED","stepUpPassed":false,
+     "startedAt":"2026-12-16T10:02:11Z","endedAt":"2026-12-16T10:05:40Z",
+     "finalRisk":900,"finalAction":"BLOCK","rulesFired":["BOT_TYPING","PASTE_IBAN","PASTE_PASSWORD"]}
   ],
-  "nextBefore":"…"
+  "nextBefore":"2026-12-16T10:02:11Z"
 }
 ```
 
+- `finalRisk`, `finalAction`: segment sırasına göre (LOGIN → DASHBOARD → TRANSFER) son kararı olan segmentin birikimli riski ve eşiklerin verdiği aksiyon. COLLECTION oturumunda da eşiklerin kararıdır (uygulanmamıştır). Karar yoksa ikisi de `null`.
+- `rulesFired`: oturumun tüm segmentlerinde tetiklenen kurallar, tekrarsız ve alfabetik.
+- `nextBefore`: sayfa dolduysa son satırın `startedAt`'i (sonraki sayfa için `before`); dolmadıysa `null`.
+
+| Durum | code | Ne zaman |
+|---|---|---|
+| 400 | `VALIDATION` | `limit` 1–200 dışında, geçersiz `mode`/`action`/`genuine`/`before` |
+| 401 | `ADMIN_TOKEN_INVALID` | |
+
 ### `GET /admin/sessions/{bankSessionId}`
 
-Oturumun kendisini ve sırayla segmentlerini döner. Her segmentte `segment`, `status`, `profileStatus`, `behaviorScore`, `segmentRisk`, `rulePoints`, `riskScore`, `action`, `reasons[]`, `config` (o an kullanılan eşikler) ve `eventCount` bulunur.
+Oturum (listedeki satırla aynı alanlar) ve segmentleri, sırayla:
+
+```json
+// 200
+{
+  "session":{"bankSessionId":"c3d…","account":"9b1e…","actor":"5f0…","genuine":false,"finalRisk":900, "…":"…"},
+  "segments":[
+    {"sessionId":"a10…","segment":"LOGIN","status":"PROCESSED","startedAt":"…","submittedAt":"…","eventCount":42,
+     "profileStatus":"SCORED","behaviorScore":4.25,"segmentRisk":708,"rulePoints":350,"riskScore":598,
+     "action":"STEP_UP","rulesFired":["PASTE_PASSWORD"],
+     "reasons":[{"kind":"FEATURE","segments":["LOGIN"],"feature":"pwd_flightMeanMs","label":"Şifre yazma ritmi",
+                 "contribution":4.7,"value":212,"profileMean":118,"text":"…"}],
+     "config":{"verificationThreshold":3.0,"risk":{"stepUpAt":500,"blockAt":800,"…":"…"}}}
+  ]
+}
+```
+
+- `behaviorScore`: segmentin Scaled Manhattan davranış skoru (ENROLLING'de `null`). `segmentRisk`: onun 0–1000 karşılığı. `rulePoints`: segmentin toplama eklediği kural puanı. `riskScore`: bu segmentten sonraki birikimli toplam risk. `action`: eşiklerin kararı. `reasons`: `risk_assessment.reasons` (biçim `GET …/risk` ile aynı). `config`: kararda kullanılan ayarlar.
+- Kararı olmayan segment (açık, yarım kalmış ya da işlenememiş) yine listelenir; risk alanları `null`, `reasons` boş, `rulesFired` boş.
+- `eventCount`: segmentin `interaction_event` satır sayısı.
+
+| Durum | code | Ne zaman |
+|---|---|---|
+| 400 | `VALIDATION` | id UUID değil |
+| 401 | `ADMIN_TOKEN_INVALID` | |
+| 404 | `BANK_SESSION_NOT_FOUND` | |
 
 ### `GET /admin/risk-config`
 
-Etkin eşikleri ve kural puanlarını salt okunur olarak döner.
+Etkin ayarlar, salt okunur; `risk_assessment.config` ile aynı biçim:
+
+```json
+// 200
+{"verificationThreshold":3.0,
+ "risk":{"stepUpAt":500,"blockAt":800,"weights":{"login":0.35,"dashboard":0.15,"transfer":0.5},
+         "rules":{"pastePassword":{"points":350},"pasteIban":{"points":150},
+                  "botTyping":{"points":400,"minFlights":8,"maxMeanMs":25.0,"maxCv":0.08},
+                  "passwordHesitation":{"points":150,"minMs":5000}},
+         "reasons":{"topFeatures":3,"minContribution":2.0}}}
+```
 
 ## Kaldırılanlar ve kalanlar
 

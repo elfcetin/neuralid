@@ -1,0 +1,170 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from load import feature_columns, load_vectors
+from neuralbank_eval import (
+    SESSION,
+    evaluate,
+    main,
+    operating_point,
+    results_table,
+    scope_scores,
+    select_rows,
+    session_totals,
+    to_markdown,
+)
+from synthetic import generate_neuralbank
+
+
+def _scope(evals, name):
+    return next(e for e in evals if e.scope == name)
+
+
+# ------------------------------------------------------------------------ load.py
+
+def test_load_reads_the_neuralbank_export_format(tmp_path):
+    # export.sh'nin yazdığı biçim: genuine t/f, ENROLLING'de boş skor, Postgres dizileri
+    path = tmp_path / "v.csv"
+    path.write_text(
+        "participant_id,actor,genuine,mode,bank_session_id,session_id,segment,submitted_at,profile_status,"
+        "behavior_score,segment_risk,rule_points,risk_score,action,rules_fired,feature_names,features\n"
+        "a1,a1,t,COLLECTION,b1,s1,LOGIN,2026-12-17 10:00:00+00,SCORED,2.5,417,0,146,ALLOW,{},"
+        "\"{pwd_flightMeanMs,pasteCount}\",\"{118.5,0}\"\n"
+        "a1,x9,f,COLLECTION,b2,s2,TRANSFER,2026-12-17 11:00:00+00,UNSCORED,,,350,350,ALLOW,"
+        "\"{PASTE_PASSWORD}\",{},{}\n",
+        encoding="utf-8")
+    df = load_vectors(path)
+
+    assert list(df["genuine"]) == [True, False]
+    assert list(df["task_type"]) == ["LOGIN", "TRANSFER"]
+    assert df["behavior_score"].iloc[0] == pytest.approx(2.5)
+    assert np.isnan(df["behavior_score"].iloc[1])
+    assert list(df["risk_score"]) == [146.0, 350.0]
+    assert df["rules_fired"].tolist() == [[], ["PASTE_PASSWORD"]]
+    assert feature_columns(df) == ["pwd_flightMeanMs", "pasteCount"]
+    assert np.isnan(df["pwd_flightMeanMs"].iloc[1])
+
+
+# ---------------------------------------------------------------------------- veri
+
+def test_only_scored_collection_segments_are_used():
+    df = generate_neuralbank(n_accounts=3, include_excluded=True)
+    assert {"DEMO"} <= set(df["mode"]) and {"ENROLLING"} <= set(df["profile_status"])
+
+    rows = select_rows(df)
+    assert set(rows["mode"]) == {"COLLECTION"}
+    assert "ENROLLING" not in set(rows["profile_status"])
+    # 3 hesap × (2 gerçek + 1 saldırgan) oturum × 3 segment
+    assert len(rows) == 27
+
+
+def test_select_rows_requires_neuralbank_columns():
+    with pytest.raises(ValueError, match="genuine"):
+        select_rows(pd.DataFrame({"participant_id": [], "segment": []}))
+
+
+def test_session_total_is_the_last_segments_cumulative_risk():
+    df = pd.DataFrame({
+        "participant_id": ["a"] * 4, "actor": ["a", "a", "a", "x"], "genuine": [True, True, True, False],
+        "bank_session_id": ["b1", "b1", "b1", "b2"],
+        # sıra karışık: toplam risk TRANSFER'inki olmalı
+        "segment": ["TRANSFER", "LOGIN", "DASHBOARD", "LOGIN"],
+        "risk_score": [420.0, 100.0, 300.0, 650.0],
+    })
+    totals = session_totals(df).set_index("bank_session_id")
+    assert totals.loc["b1", "risk_score"] == 420
+    assert totals.loc["b1", "last_segment"] == "TRANSFER"
+    assert totals.loc["b1", "n_segments"] == 3
+    assert totals.loc["b2", "risk_score"] == 650
+    assert not totals.loc["b2", "genuine"]
+
+
+def test_unscored_segments_are_dropped_from_segment_scopes():
+    df = generate_neuralbank(n_accounts=2)
+    df.loc[0, "behavior_score"] = np.nan
+    seg = df.loc[0, "segment"]
+    rows = select_rows(df)
+    assert len(scope_scores(rows, seg)) == (rows["segment"] == seg).sum() - 1
+
+
+# ---------------------------------------------------------------------- metrikler
+
+def test_operating_point():
+    frr, far = operating_point([1, 2, 3, 4], [2.5, 5, 6, 7], threshold=3)
+    assert frr == pytest.approx(0.5)   # 3 ve 4 reddedilir
+    assert far == pytest.approx(0.25)  # 2.5 kabul edilir
+
+
+def test_separable_synthetic_data_gives_low_eer_and_a_threshold_between_classes():
+    df = generate_neuralbank(n_accounts=10, genuine_per_account=3, attacks_per_account=2, separation=8)
+    evals, notes = evaluate(df)
+    assert notes == []
+    for e in evals:
+        assert e.warnings == []
+        assert e.eer < 0.05, e.scope
+        assert e.auc > 0.95, e.scope
+        assert e.genuine.mean() < e.eer_threshold <= e.attacker.max()
+    assert _scope(evals, SESSION).n_attacker_sessions == 20
+    assert _scope(evals, "LOGIN").attacker.size == 20
+
+
+def test_overlapping_classes_give_eer_near_half():
+    df = generate_neuralbank(n_accounts=20, genuine_per_account=3, attacks_per_account=3, separation=0)
+    e = _scope(evaluate(df)[0], "TRANSFER")
+    assert 0.3 < e.eer < 0.7
+
+
+def test_few_attackers_warn_but_still_evaluate():
+    df = generate_neuralbank(n_accounts=2, attacks_per_account=1)   # 2 saldırgan oturumu
+    evals, notes = evaluate(df, min_attackers=3)
+    assert any("2 saldırgan oturumu" in n for n in notes)
+    for e in evals:
+        assert any("güvenilir değil" in w for w in e.warnings)
+        assert not np.isnan(e.eer)
+
+
+def test_no_attackers_gives_nan_eer_and_warning():
+    df = generate_neuralbank(n_accounts=3, attacks_per_account=0)
+    evals, notes = evaluate(df)
+    assert notes and "0 saldırgan" in notes[0]
+    for e in evals:
+        assert np.isnan(e.eer) and e.roc is None
+        assert any("saldırgan skoru yok" in w for w in e.warnings)
+    table = results_table(evals)
+    assert table["eer"].isna().all()
+    assert "| — |" in to_markdown(table, notes, "t")
+
+
+# ---------------------------------------------------------------------------- CLI
+
+def test_cli_writes_csv_markdown_and_plots(tmp_path, capsys):
+    df = generate_neuralbank(n_accounts=1, genuine_per_account=3, attacks_per_account=1)
+    # tek hesap: saldırgan yeni bir kişi
+    assert (~df["genuine"]).sum() == 3
+    csv = tmp_path / "vectors.csv"
+    out = df.assign(
+        genuine=df["genuine"].map({True: "t", False: "f"}),
+        submitted_at=df["submitted_at"].map(lambda t: t.isoformat()),
+        rules_fired=df["rules_fired"].map(lambda r: "{" + ",".join(r) + "}"),
+        feature_names="{}", features="{}",
+    ).drop(columns=["task_type"])
+    out.to_csv(csv, index=False)
+
+    assert main(["--csv", str(csv), "--out", str(tmp_path / "out")]) == 0
+    printed = capsys.readouterr().out
+    assert "UYARI" in printed and "1 saldırgan oturumu" in printed
+
+    files = {p.name for p in (tmp_path / "out").iterdir()}
+    assert files == {"neuralbank_eval.csv", "neuralbank_eval.md", "neuralbank_roc.png", "neuralbank_scores.png"}
+    table = pd.read_csv(tmp_path / "out" / "neuralbank_eval.csv")
+    assert list(table["scope"]) == ["LOGIN", "DASHBOARD", "TRANSFER", "SESSION"]
+    assert {"eer", "eer_threshold", "auc", "frr_at_current", "far_at_current"} <= set(table.columns)
+    md = (tmp_path / "out" / "neuralbank_eval.md").read_text(encoding="utf-8")
+    assert md.count("\n| ") == 5 and "**Uyarılar**" in md
+    assert (tmp_path / "out" / "neuralbank_roc.png").read_bytes()[:4] == b"\x89PNG"
+
+
+def test_cli_runs_on_synthetic_data(tmp_path):
+    assert main(["--source", "synthetic", "--out", str(tmp_path)]) == 0
+    assert (tmp_path / "neuralbank_scores.png").exists()

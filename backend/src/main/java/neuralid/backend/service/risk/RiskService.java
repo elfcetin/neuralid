@@ -50,6 +50,11 @@ public class RiskService {
         this.config = new RiskConfig(verificationService.getThreshold(), properties);
     }
 
+    // Etkin ayarlar (analist paneli; salt okunur)
+    public RiskConfig config() {
+        return config;
+    }
+
     // Kararı kaydeder; dönen aksiyon yalnızca DEMO modunda ALLOW'dan farklı olabilir
     @Transactional
     public RiskDecision assess(UUID sessionId) {

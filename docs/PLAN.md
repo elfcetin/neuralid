@@ -149,7 +149,7 @@ CREATE TABLE step_up_challenge (
 - **Profil için gereken oturum sayısı** yapılandırılabilir: mevcut `neuralid.verification.enroll-sessions` (varsayılan 3), segment başına uygulanıyor.
 - **Profile giren oturumlar:** profil yalnızca `genuine = true AND mode = 'COLLECTION'` olan oturumlardan kuruluyor. `VerificationService.findForParticipant` sorgusuna bu join ekleniyor. Saldırgan oturumları ve demo oturumları profile hiç girmiyor.
 - **Risk formülü** (değerler `neuralbank.risk.*` altında, değiştirilebilir):
-  - Segment skoru alan bazında ağırlıklı: önce her alanın (`rcpt_`, `iban_`, `amt_`, `desc_`, ortak; LOGIN'de yalnızca `user_`, `pwd_`; yapıştırma ve sekme sayısı orada skora girmez) kendi ortalama katkısı, sonra alanların ortalaması. Yoksa TRANSFER'de özelliklerin ~50'si açıklamadan geldiği için skoru o alan belirlerdi. `session_verification.score` da bu skordur. 3.0 eşiği düz ortalamaya göre seçilmişti, 8. adımda yeniden kalibre edilmeli.
+  - Segment skoru alan bazında ağırlıklı: önce her alanın (`rcpt_`, `iban_`, `amt_`, `desc_`, ortak; LOGIN'de yalnızca `user_`, `pwd_`; yapıştırma ve sekme sayısı orada skora girmez) kendi ortalama katkısı, sonra alanların ortalaması. Yoksa TRANSFER'de özelliklerin ~50'si açıklamadan geldiği için skoru o alan belirlerdi. `session_verification.score` da bu skordur. 3.0 eşiği düz ortalamaya göre seçilmişti; yeniden kalibrasyon `analysis/neuralbank_eval.py`'nin EER eşiğiyle, yeterli saldırgan oturumu toplandıktan sonra yapılacak (aşağıda "Analiz").
   - Segment riski: `segmentRisk = round(1000 · min(score / (2·threshold), 1))`. Bu formülde mevcut 3.0 eşiği 500'e denk geliyor.
   - Davranış riski: o ana kadar skorlanmış segmentlerin ağırlıklı ortalaması (LOGIN 0.35, DASHBOARD 0.15, TRANSFER 0.5; skorlanmamış segmentin payı diğerlerine dağılır).
   - Toplam risk: `min(1000, davranış riski + kural puanları)`. Kural puanları oturum boyunca birikir, ama bir kural oturumda en fazla bir kez puan verir (birden fazla segmentte tetiklenirse yüksek olan puan). `rules_fired` segmentte tetiklenenler, `rule_points` segmentin toplama eklediği puandır; `risk_score` birikimlidir.
@@ -188,7 +188,7 @@ CREATE TABLE step_up_challenge (
 | — | **4. gün sonu: veri toplanabilir.** 2 kişiyle pilot (biri gerçek kullanıcı, biri saldırgan) ve analiz için export denemesi. | | 2 sa |
 | 6 ✅ | Risk motoru: kurallar, 0–1000 eşleme, aksiyon, nedenler, `risk_assessment` tablosu, yapılandırma. Ayrıca toplanmış oturumlar için yeniden skorlama (backfill) komutu: ham olaylar saklandığı için 5. günden önceki veriler de sonradan skorlanabiliyor. | Tablo tabanlı birim testleri (kural tetikleme, sınır değerler, ağırlıklandırma); backfill çıktısının ikinci çalıştırmada aynı kalması | 6 sa |
 | 7 ✅ | Simüle SMS doğrulaması, transferin durdurulması (yalnızca DEMO modu), `?demo=1` risk göstergesi ve karar paneli | MockMvc (yanlış kod, süre aşımı, 3 hata sonrası BLOCK); demo ve veri toplama modlarında cevap alanları | 4 sa |
-| 8 | `/admin` paneli (liste ve segment detayı, token koruması) ve analiz uyarlaması: `export.sh`'a `genuine`/`actor`/`mode` sütunları, gerçek kullanıcı ile saldırgan arasında segment bazında EER, eşik kalibrasyonu | MockMvc (401, filtreler); `analysis/` altında pytest | 6 sa |
+| 8 ✅ | `/admin` paneli (liste ve segment detayı, token koruması) ve analiz uyarlaması: `export.sh`'a `genuine`/`actor`/`mode` sütunları, gerçek kullanıcı ile saldırgan arasında segment bazında EER, eşik kalibrasyonu | MockMvc (401, filtreler); `analysis/` altında pytest | 6 sa |
 
 **Takvim**
 
@@ -203,6 +203,12 @@ CREATE TABLE step_up_challenge (
 | 7 | Adım 8 |
 
 Toplam yaklaşık 43 saat.
+
+### Analiz (8. adım)
+
+- `analysis/export.sh` segment başına bir satır yazar: yalnızca COLLECTION oturumları, risk kararı olan ve ENROLLING olmayan segmentler. Sütunlar: `participant_id` (hesap), `actor`, `genuine`, `mode`, `bank_session_id`, `segment`, `profile_status`, `behavior_score`, `segment_risk`, `rule_points`, `risk_score`, `action`, `rules_fired` ve özellik vektörü.
+- `analysis/neuralbank_eval.py`: LOGIN, DASHBOARD, TRANSFER için davranış skorunda, SESSION için oturumun toplam riskinde (son segmentin `risk_score`'u) gerçek kullanıcı ile saldırgan karşılaştırması. Hesaplar birlikte (pooled) değerlendirilir. Çıktı: EER, EER eşiği, AUC, mevcut eşiklerde (3.0 ve 500) FRR/FAR, dağılım ve ROC grafikleri.
+- Kalibrasyon: segmentlerdeki EER eşiği `neuralid.verification.threshold` adayı, SESSION'daki `neuralbank.risk.step-up-at` adayı. Değiştirince backfill (`backfill-risk`) çalıştırılıp analiz tekrarlanır. 3'ten az saldırgan oturumuyla betik uyarır; o durumda eşik değiştirilmemeli.
 
 ### Veri toplama protokolü
 
