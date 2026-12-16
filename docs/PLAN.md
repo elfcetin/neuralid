@@ -30,7 +30,7 @@ git cherry-pick -x b2560f4
 
 1. **Pasif ve sürekli izleme:** kayıt/giriş, ana sayfa (bakiye, son işlemler, menü) ve para transferi formu (alıcı, IBAN, tutar, açıklama). Her sayfa bir segment: LOGIN, DASHBOARD, TRANSFER. Mevcut Logger her sayfada çalışıyor; yapıştırma (paste) olayı da kaydediliyor.
 2. **Kendi şifresi:** katılımcı ilk girişte kullanıcı adını (katılımcı kodu) ve kendi demo şifresini belirliyor. Şifre yalnızca hash olarak saklanıyor. Şifre ve kullanıcı adı alanlarında tuşun kendisi kaydedilmiyor, yalnızca kategori ve zamanlama (mevcut CODE_ENTRY mantığı).
-3. **Kişisel profil:** segment başına, ilk 3 oturumdan; mevcut Scaled Manhattan (20 ms MAD tabanı, kopya özellikler hariç).
+3. **Kişisel profil:** segment başına, ilk 5 oturumdan (2026-12-16'ya kadar 3); mevcut Scaled Manhattan (20 ms MAD tabanı, kopya özellikler hariç).
 4. **Popülasyon kuralları:** şifre ya da IBAN yapıştırma, bot hızında ya da aşırı düzenli yazma, şifreden önce uzun tereddüt.
 5. **Risk motoru:** segment skorları ve kurallar → 0–1000 risk skoru, her segment sonunda güncelleniyor. Eşiklere göre aksiyon: geçir / simüle SMS kodu / transferi durdur. Her karar insanın okuyabileceği nedenlerle dönüyor (en çok katkı yapan özellikler ve tetiklenen kurallar). Eşikler yapılandırılabilir.
 6. **Analist paneli (`/admin`):** oturum listesi; oturum detayında segment segment risk, karar ve nedenler.
@@ -146,7 +146,7 @@ CREATE TABLE step_up_challenge (
 
 ### Modelin davranışı
 
-- **Profil için gereken oturum sayısı** yapılandırılabilir: mevcut `neuralid.verification.enroll-sessions` (varsayılan 3), segment başına uygulanıyor.
+- **Profil için gereken oturum sayısı** yapılandırılabilir: mevcut `neuralid.verification.enroll-sessions` (varsayılan 5; 2026-12-16'ya kadar 3), segment başına uygulanıyor. Önceden 3 oturumla kurulmuş profiller olduğu gibi kalır.
 - **Profile giren oturumlar:** profil yalnızca `genuine = true AND mode = 'COLLECTION'` olan oturumlardan kuruluyor. `VerificationService.findForParticipant` sorgusuna bu join ekleniyor. Saldırgan oturumları ve demo oturumları profile hiç girmiyor.
 - **Risk formülü** (değerler `neuralbank.risk.*` altında, değiştirilebilir):
   - Segment skoru alan bazında ağırlıklı: önce her alanın (`rcpt_`, `iban_`, `amt_`, `desc_`, ortak; LOGIN'de yalnızca `user_`, `pwd_`; yapıştırma ve sekme sayısı orada skora girmez) kendi ortalama katkısı, sonra alanların ortalaması. Yoksa TRANSFER'de özelliklerin ~50'si açıklamadan geldiği için skoru o alan belirlerdi. `session_verification.score` da bu skordur. 3.0 eşiği düz ortalamaya göre seçilmişti; yeniden kalibrasyon `analysis/neuralbank_eval.py`'nin EER eşiğiyle, yeterli saldırgan oturumu toplandıktan sonra yapılacak (aşağıda "Analiz").
@@ -213,8 +213,11 @@ Toplam yaklaşık 43 saat.
 
 ### Veri toplama protokolü
 
-- **Kişi başı 5 gerçek oturum:** ilk 3'ü profili kuruyor, son 2'si gerçek kullanıcı skorlarını (yanlış ret oranı) veriyor. Saldırgan denemeleri, hedef hesabın profili kurulduktan sonra anlamlı. Oturumlar arka arkaya yapılırsa profil fazla dar çıkar; oturumlar arasına mola konmalı.
+- **Kişi başı 7 gerçek oturum:** ilk 5'i profili kuruyor (`enroll-sessions=5`), sonraki 2'si doğrulama oturumu: gerçek kullanıcı skorlarını (yanlış ret oranı) veriyor. Oturumlar arka arkaya yapılırsa profil fazla dar çıkar; oturumlar arasına mola konmalı.
+- **Kişi başı 1–2 saldırgan girişi:** her katılımcı, profili kurulmuş (5 oturumu tamamlanmış) başka bir katılımcının hesabına 1–2 kez girer. Profil kurulmadan yapılan saldırgan girişi ENROLLING olur ve analizde kullanılmaz (`export.sh` dışarıda bırakır). Hedefler, her hesaba en az bir saldırgan girişi düşecek şekilde dağıtılmalı; `neuralbank_eval.py` 3'ten az saldırgan oturumunda uyarı verir.
+- **Sıra:** önce herkes 5 profil oturumunu tamamlar; doğrulama ve saldırgan oturumları ondan sonra, karışık sırayla yapılır.
 - Saldırgan denemesi: B katılımcısına A'nın kullanıcı adı ve şifresi veriliyor; B, onay ekranına kendi kodunu (actor), giriş ekranına A'nın bilgilerini yazıyor. `genuine` sütunu bu ikisinden hesaplanıyor.
+- **Demo şifresi** en az 10 karakter, harf ve rakam içermeli (kayıtta hem arayüz hem backend doğrular). Uzun ve karışık şifre daha çok tuş ve geçiş, yani daha ayırt edici bir giriş davranışı demek.
 - Katılımcılara gerçek şifrelerini **kullanmamaları** açıkça söylenmeli, çünkü şifre saldırgan senaryosu için başka katılımcılara verilecek. Bu, onay metnine eklenmeli.
 - Veri toplama yeni, boş bir veritabanında yapılıyor; eski görev verisi (7 katılımcı, 155 oturum) ayrı kalıyor.
 - Tarayıcının şifre otomatik doldurması kapatılmalı, yoksa tuş olayı oluşmuyor. Şifre alanlarında `autocomplete="new-password"` kullanılıyor (Chrome `off` değerini şifre alanlarında bazen yok sayıyor); pilotta yine de kontrol edilmeli.
@@ -224,5 +227,6 @@ Toplam yaklaşık 43 saat.
 1. **Veri toplama modunda SMS ve durdurma uygulanmıyor;** kararlar yalnızca kaydediliyor. Aksiyonlar yalnızca DEMO modunda.
 2. **Transfer açıklaması** talimat kartındaki sabit, kurgusal metin; bu alanda ham tuş tutuluyor. Diğer transfer alanlarında yalnızca kategori.
 3. **Veritabanı:** veri toplama için yeni, sıfırlanmış bir veritabanı.
-4. **Profil için gereken oturum sayısı** yapılandırılabilir (`neuralid.verification.enroll-sessions`, varsayılan 3).
-5. **Protokol:** kişi başı 5 gerçek oturum.
+4. **Profil için gereken oturum sayısı** yapılandırılabilir (`neuralid.verification.enroll-sessions`, varsayılan 5; 2026-12-16'da 3'ten yükseltildi).
+5. **Protokol:** kişi başı 5 profil + 2 doğrulama oturumu ve başkasının hesabına 1–2 saldırgan girişi (2026-12-16; önceden 5 gerçek oturum).
+6. **Demo şifresi** en az 10 karakter, harf ve rakam (2026-12-16; önceden 6 karakter).

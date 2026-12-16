@@ -518,9 +518,14 @@ class BankApiIntegrationTest {
         expectError(register("P", PASSWORD, "P", true), 400, "VALIDATION");
         String fresh = newCode();
         expectError(register(fresh, "12345", fresh, true), 400, "VALIDATION");
-        expectError(register(fresh, "x".repeat(65), fresh, true), 400, "VALIDATION");
-        expectError(register(fresh, "ş".repeat(37), fresh, true), 400, "VALIDATION");   // 74 bayt > BCrypt sınırı
-        register(fresh, "x".repeat(64), fresh, true).andExpect(status().isCreated());
+        expectError(register(fresh, "abcdefgh1", fresh, true), 400, "VALIDATION");      // 9 karakter
+        expectError(register(fresh, "abcdefghij", fresh, true), 400, "VALIDATION");     // rakam yok
+        expectError(register(fresh, "1234567890", fresh, true), 400, "VALIDATION");     // harf yok
+        expectError(register(fresh, "x".repeat(64) + "1", fresh, true), 400, "VALIDATION");
+        expectError(register(fresh, "ş".repeat(36) + "1", fresh, true), 400, "VALIDATION");   // 73 bayt > BCrypt sınırı
+        register(fresh, "x".repeat(63) + "1", fresh, true).andExpect(status().isCreated());
+        String other = newCode();
+        register(other, "abcdefghi1", other, true).andExpect(status().isCreated());   // tam 10 karakter
     }
 
     @Test

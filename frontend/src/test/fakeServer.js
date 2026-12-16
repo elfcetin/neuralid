@@ -20,6 +20,7 @@ export function installFakeServer({ password, assessment = { action: 'ALLOW', ri
         ? [201, { bankSessionId: 'b1', loginSegment: segment('LOGIN') }]
         : [401, { status: 401, error: 'Unauthorized', code: 'INVALID_CREDENTIALS', message: 'x' }];
     }
+    if (path === '/api/v1/auth/register') return [201, { participantId: 'p1', username: body.username }];
     if (path === '/api/v1/logs/sync') return [202];
     if (path === '/api/v1/bank/instructions') return [200, { transfer: { description: DESCRIPTION } }];
     if (path === '/api/v1/bank-sessions/b1/segments') return [201, segment(body.segment)];

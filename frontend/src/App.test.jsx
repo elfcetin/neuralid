@@ -7,6 +7,7 @@ import { DESCRIPTION, installFakeServer } from './test/fakeServer.js';
 import { codeOf, keyDown, keyUp, paste } from './test/domEvents.js';
 
 const PASSWORD = 'wqx!83jk';
+const NEW_PASSWORD = 'wqx!83jk-5r';
 
 let root;
 
@@ -328,4 +329,32 @@ test('sekme kapanınca açık oturum keepalive ile bitirilir', async () => {
   expect(server.requests.filter((r) => r.path.endsWith('/end'))).toEqual([
     { method: 'POST', path: '/api/v1/bank-sessions/b1/end', body: undefined, keepalive: true },
   ]);
+});
+
+test('kayıt: şifre en az 10 karakter, harf ve rakam içermeli; kural formda yazıyor', async () => {
+  const server = installFakeServer({ password: PASSWORD });
+  await open();
+  await giveConsent('QXZ-91');
+  await act(async () => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Hesap oluşturun').click());
+  await waitFor(() => $('password-repeat'));
+  expect($('password-hint').textContent).toBe('En az 10 karakter, harf ve rakam içersin. Gerçek bir şifrenizi kullanmayın.');
+
+  await fill('username', 'QXZ-91');
+  for (const [weak, message] of [['abc12345', 'Şifre en az 10 karakter olmalı.'],
+    ['abcdefghijk', 'Şifre en az bir harf ve bir rakam içermeli.']]) {
+    await act(async () => { setValue($('password'), ''); setValue($('password-repeat'), ''); });
+    await fill('password', weak);
+    await fill('password-repeat', weak);
+    await submit();
+    expect($('password-error').textContent).toBe(message);
+  }
+  expect(server.paths()).not.toContain('/api/v1/auth/register');
+
+  await act(async () => { setValue($('password'), ''); setValue($('password-repeat'), ''); });
+  await fill('password', NEW_PASSWORD);
+  await fill('password-repeat', NEW_PASSWORD);
+  await submit();
+  await waitFor(() => pageText().includes('Hesabınız oluşturuldu'));
+  const request = server.requests.find((r) => r.path === '/api/v1/auth/register');
+  expect(request.body).toMatchObject({ username: 'QXZ-91', password: NEW_PASSWORD, actorCode: 'QXZ-91' });
 });

@@ -41,7 +41,7 @@ public class VerificationService {
                                BehaviorVectorRepository behaviorVectorRepository,
                                ParticipantProfileRepository profileRepository,
                                SessionVerificationRepository verificationRepository,
-                               @Value("${neuralid.verification.enroll-sessions:3}") int enrollSessions,
+                               @Value("${neuralid.verification.enroll-sessions:5}") int enrollSessions,
                                @Value("${neuralid.verification.threshold:3.0}") double threshold) {
         if (enrollSessions < 1) {
             throw new IllegalArgumentException("neuralid.verification.enroll-sessions must be at least 1");

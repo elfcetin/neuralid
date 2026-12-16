@@ -17,7 +17,8 @@ import java.util.UUID;
 @Service
 public class AuthService {
 
-    static final int MIN_PASSWORD_LENGTH = 6;
+    // Uzun ve karışık şifre daha çok tuş ve geçiş üretir: davranış daha ayırt edici olur
+    static final int MIN_PASSWORD_LENGTH = 10;
     static final int MAX_PASSWORD_LENGTH = 64;
     // BCrypt yalnızca ilk 72 baytı kullanır (Türkçe harfler 2 bayt)
     static final int MAX_PASSWORD_BYTES = 72;
@@ -43,10 +44,10 @@ public class AuthService {
         if (!ParticipantIds.isValid(username)) {
             throw new BankException(BankError.VALIDATION, "username must match ^[A-Z0-9-]{2,20}$");
         }
-        if (password == null || password.length() < MIN_PASSWORD_LENGTH || password.length() > MAX_PASSWORD_LENGTH
-                || exceedsBcryptLimit(password)) {
+        if (!isAcceptablePassword(password)) {
             throw new BankException(BankError.VALIDATION, "password must be " + MIN_PASSWORD_LENGTH + "-"
-                    + MAX_PASSWORD_LENGTH + " characters and at most " + MAX_PASSWORD_BYTES + " bytes");
+                    + MAX_PASSWORD_LENGTH + " characters, at most " + MAX_PASSWORD_BYTES
+                    + " bytes and contain a letter and a digit");
         }
         if (!ParticipantIds.normalize(username).equals(ParticipantIds.normalize(actorCode))) {
             throw new BankException(BankError.ACTOR_MISMATCH, "Only the account owner can register");
@@ -93,6 +94,18 @@ public class AuthService {
         if (!Boolean.TRUE.equals(consentGiven)) {
             throw new BankException(BankError.CONSENT_REQUIRED, "consentGiven must be true");
         }
+    }
+
+    // Kayıt kuralı: uzunluk (karakter, code point olarak), BCrypt bayt sınırı, en az bir harf ve bir rakam.
+    // Harf: Unicode harf (Türkçe dahil); rakam: 0–9 dahil Unicode ondalık rakam.
+    static boolean isAcceptablePassword(String password) {
+        if (password == null) {
+            return false;
+        }
+        int length = password.codePointCount(0, password.length());
+        return length >= MIN_PASSWORD_LENGTH && length <= MAX_PASSWORD_LENGTH && !exceedsBcryptLimit(password)
+                && password.codePoints().anyMatch(Character::isLetter)
+                && password.codePoints().anyMatch(Character::isDigit);
     }
 
     private static boolean exceedsBcryptLimit(String password) {

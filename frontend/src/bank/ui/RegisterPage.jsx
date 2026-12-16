@@ -2,10 +2,8 @@ import { useState } from 'react';
 import * as bankApi from '../../services/bankApi';
 import { isValidParticipantCode, normalizeParticipantCode } from '../../services/participantId';
 import { errorMessage } from '../errors';
+import { MAX_PASSWORD, PASSWORD_HINT, passwordError } from '../password';
 import TextField from './TextField';
-
-const MIN_PASSWORD = 6;
-const MAX_PASSWORD = 64;
 
 // İlk giriş: kullanıcı adı (= kendi katılımcı kodu) ve demo şifresi (iki kez).
 // Kayıt ekranı bir segment değil; davranışı kaydedilmez.
@@ -20,9 +18,8 @@ function RegisterPage({ actorCode, consentGiven, onRegistered, onShowLogin }) {
   function validate() {
     const next = {};
     if (!isValidParticipantCode(username)) next.username = 'Kullanıcı adınız katılımcı kodunuzdur (ör. P07).';
-    if (password.length < MIN_PASSWORD || password.length > MAX_PASSWORD) {
-      next.password = `Şifre ${MIN_PASSWORD}–${MAX_PASSWORD} karakter olmalı.`;
-    }
+    const invalidPassword = passwordError(password);
+    if (invalidPassword) next.password = invalidPassword;
     if (repeat !== password) next.repeat = 'Şifreler aynı değil.';
     return next;
   }
@@ -72,7 +69,7 @@ function RegisterPage({ actorCode, consentGiven, onRegistered, onShowLogin }) {
         value={password}
         onChange={(e) => setPassword(e.target.value)}
         maxLength={MAX_PASSWORD}
-        hint="Gerçek bir şifrenizi kullanmayın."
+        hint={PASSWORD_HINT}
         error={errors.password}
       />
       <TextField
