@@ -81,16 +81,32 @@ async function choose(id, value) {
   });
 }
 
+let scrolled;
+
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   window.sessionStorage.clear();
+  window.history.replaceState(null, '', '/admin');
+  // jsdom'da düzen yok: kaydırma çağrısı kaydedilir
+  scrolled = [];
+  Element.prototype.scrollIntoView = vi.fn(function scrollIntoView() { scrolled.push(this); });
   installServer();
 });
 
 afterEach(async () => {
   await act(async () => root.unmount());
   vi.unstubAllGlobals();
+  delete Element.prototype.scrollIntoView;
 });
+
+const detailHeading = () => document.querySelector('[aria-label="Oturum detayı"] h2');
+const dateLink = () => document.querySelector(`[data-session="${SESSION.bankSessionId}"] a`);
+
+async function openWithToken() {
+  window.sessionStorage.setItem('neuralbank.adminToken', TOKEN);
+  await open();
+  await waitFor(() => dateLink() !== null);
+}
 
 test('token olmadan liste istenmez; yanlış token giriş formuna geri döner', async () => {
   await open();
@@ -126,10 +142,56 @@ test('oturum listesi kısaltılmış kimliklerle ve filtrelerle', async () => {
   expect(window.sessionStorage.getItem('neuralbank.adminToken')).toBe(TOKEN);
 });
 
+// Hata: detay uzun listenin altında açılıyor, sayfa kaymıyor ve adres değişmiyordu; tıklama hiçbir
+// şey yapmıyor gibi görünüyordu
+test('tarih bağlantısı detayı açar: adres değişir, sayfa detaya kayar ve başlığa odaklanılır', async () => {
+  await openWithToken();
+  expect(dateLink().getAttribute('href')).toBe(`/admin?session=${SESSION.bankSessionId}`);
+  expect(detailHeading()).toBeNull();
+
+  await act(async () => dateLink().click());
+  await waitFor(() => text().includes('Şifre yazma ritmi'));
+
+  expect(window.location.pathname + window.location.search).toBe(`/admin?session=${SESSION.bankSessionId}`);
+  expect(scrolled).toEqual([detailHeading()]);
+  expect(document.activeElement).toBe(detailHeading());
+  expect(document.querySelector('tr.is-selected').dataset.session).toBe(SESSION.bankSessionId);
+  expect(requests.map((r) => r.path)).toContain(`/api/v1/admin/sessions/${SESSION.bankSessionId}`);
+
+  // Aynı bağlantıya yeniden tıklamak detayı kapatmaz
+  await act(async () => dateLink().click());
+  expect(detailHeading()).not.toBeNull();
+
+  // Kapat: adresten de kalkar
+  const close = [...document.querySelectorAll('[aria-label="Oturum detayı"] button')].find((b) => b.textContent === 'Kapat');
+  await act(async () => close.click());
+  expect(detailHeading()).toBeNull();
+  expect(window.location.search).toBe('');
+});
+
+test('adresteki oturum sayfa açılınca gösterilir; geri tuşu detayı kapatır', async () => {
+  window.history.replaceState(null, '', `/admin?session=${SESSION.bankSessionId}`);
+  await openWithToken();
+  await waitFor(() => text().includes('Şifre yazma ritmi'));
+  // Liste detaydan sonra yüklenip onu aşağı iter: yüklenince yeniden kaydırılır
+  expect(scrolled).toEqual([detailHeading(), detailHeading()]);
+  expect(document.activeElement).toBe(detailHeading());
+
+  await act(async () => {
+    window.history.replaceState(null, '', '/admin');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  expect(detailHeading()).toBeNull();
+
+  await act(async () => {
+    window.history.replaceState(null, '', `/admin?session=${SESSION.bankSessionId}`);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  expect(detailHeading()).not.toBeNull();
+});
+
 test('oturum detayı segment segment skor, kural puanı, risk, aksiyon ve nedenler', async () => {
-  window.sessionStorage.setItem('neuralbank.adminToken', TOKEN);
-  await open();
-  await waitFor(() => document.querySelector(`[data-session="${SESSION.bankSessionId}"]`) !== null);
+  await openWithToken();
 
   await act(async () => document.querySelector(`[data-session="${SESSION.bankSessionId}"]`).click());
   await waitFor(() => text().includes('Şifre yazma ritmi'));

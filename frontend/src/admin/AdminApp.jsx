@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../services/apiClient.js';
 import * as adminApi from '../services/adminApi.js';
 import {
@@ -36,6 +36,20 @@ function describeError(err) {
     return `Sunucu hatası (${err.status}): ${err.message}`;
   }
   return 'Sunucuya ulaşılamadı.';
+}
+
+// Seçili oturum adreste: /admin?session=<id>. Bağlantı yeni sekmede açılabilir, geri tuşu detayı kapatır.
+const SESSION_PARAM = 'session';
+
+function sessionHref(bankSessionId) {
+  const url = new URL(window.location.href);
+  if (bankSessionId) url.searchParams.set(SESSION_PARAM, bankSessionId);
+  else url.searchParams.delete(SESSION_PARAM);
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
+function sessionFromUrl() {
+  return new URLSearchParams(window.location.search).get(SESSION_PARAM);
 }
 
 const isUnauthorized = (err) => err instanceof ApiError && err.status === 401;
@@ -91,7 +105,7 @@ function Sessions({ token, onUnauthorized }) {
   const [filters, setFilters] = useState(NO_FILTERS);
   const [page, setPage] = useState({ items: [], nextBefore: null, loaded: false });
   const [config, setConfig] = useState(null);
-  const [selected, setSelected] = useState(null);
+  const [selected, setSelected] = useState(sessionFromUrl);
   const [error, setError] = useState(null);
 
   // Filtre değişince liste baştan yüklenir; yarışta eski cevap yazılmaz
@@ -129,8 +143,22 @@ function Sessions({ token, onUnauthorized }) {
     }
   }
 
+  // Seçim adrese yazılır (geçmişe yeni kayıt); geri/ileri tuşu adresteki seçimi geri yükler
+  const select = useCallback((id) => {
+    if (sessionHref(id) !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+      window.history.pushState(null, '', sessionHref(id));
+    }
+    setSelected(id);
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => setSelected(sessionFromUrl());
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
   const setFilter = (name) => (e) => {
-    setSelected(null);
+    select(null);
     setFilters((f) => ({ ...f, [name]: e.target.value }));
   };
 
@@ -153,14 +181,15 @@ function Sessions({ token, onUnauthorized }) {
         </div>
         {error && <p className="admin-error" role="alert">{error}</p>}
         <SessionTable items={page.items} loaded={page.loaded} selectedId={selected}
-          onSelect={(id) => setSelected(id === selected ? null : id)} />
+          onSelect={select} />
         {page.nextBefore && (
           <button type="button" className="btn-link admin-more" onClick={loadMore}>Daha fazla</button>
         )}
       </section>
       {selected && (
-        <SessionDetail key={selected} token={token} bankSessionId={selected} onUnauthorized={onUnauthorized}
-          onClose={() => setSelected(null)} />
+        <SessionDetail key={selected} token={token} bankSessionId={selected} listLoaded={page.loaded}
+          onUnauthorized={onUnauthorized}
+          onClose={() => select(null)} />
       )}
     </>
   );
@@ -195,9 +224,15 @@ function SessionTable({ items, loaded, selectedId, onSelect }) {
             <tr key={s.bankSessionId} className={s.bankSessionId === selectedId ? 'is-selected' : undefined}
               data-session={s.bankSessionId} onClick={() => onSelect(s.bankSessionId)}>
               <td>
-                <button type="button" className="btn-link" onClick={(e) => { e.stopPropagation(); onSelect(s.bankSessionId); }}>
+                {/* Gerçek bağlantı: Ctrl/Cmd/orta tıkla yeni sekmede açılır; düz tıklama sayfada açar */}
+                <a className="btn-link" href={sessionHref(s.bankSessionId)} onClick={(e) => {
+                  e.stopPropagation();
+                  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                  e.preventDefault();
+                  onSelect(s.bankSessionId);
+                }}>
                   {formatDateTime(s.startedAt)}
-                </button>
+                </a>
               </td>
               <td title={s.account}><code>{shortId(s.account)}</code></td>
               <td title={s.actor}><code>{shortId(s.actor)}</code></td>
@@ -214,9 +249,19 @@ function SessionTable({ items, loaded, selectedId, onSelect }) {
   );
 }
 
-function SessionDetail({ token, bankSessionId, onUnauthorized, onClose }) {
+function SessionDetail({ token, bankSessionId, listLoaded, onUnauthorized, onClose }) {
   const [detail, setDetail] = useState(null);
   const [error, setError] = useState(null);
+  const headingRef = useRef(null);
+
+  // Detay uzun listenin altında açılır: görünür olsun diye oraya kaydırılır ve başlığa odaklanılır
+  // (ekran okuyucu da yeni bölümü duyurur). Oturum değişince bileşen key ile yeniden kurulur.
+  // Adresten açılışta liste sonradan yüklenip detayı aşağı iter: liste gelince bir kez daha kaydırılır.
+  useEffect(() => {
+    const heading = headingRef.current;
+    heading?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    heading?.focus({ preventScroll: true });
+  }, [listLoaded]);
 
   useEffect(() => {
     let current = true;
@@ -233,7 +278,7 @@ function SessionDetail({ token, bankSessionId, onUnauthorized, onClose }) {
   return (
     <section className="admin-card admin-detail" aria-label="Oturum detayı">
       <div className="admin-detail-head">
-        <h2>Oturum <code>{shortId(bankSessionId)}</code></h2>
+        <h2 ref={headingRef} tabIndex={-1}>Oturum <code>{shortId(bankSessionId)}</code></h2>
         <button type="button" className="btn-link" onClick={onClose}>Kapat</button>
       </div>
       {error && <p className="admin-error" role="alert">{error}</p>}
