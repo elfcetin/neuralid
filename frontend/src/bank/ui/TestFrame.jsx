@@ -12,9 +12,11 @@ import ProgressBar from '../../ui/ProgressBar';
 // - Olayları çerçeve değil test yakalar: içerik kendi alanında useEventCapture kullanır. Çerçeve
 //   aşama geçişinde gecikme ya da animasyon eklemez (ölçümü etkilemesin).
 // - "Devam" testi bitirir (App'te onComplete): canContinue false ya da busy iken kapalı.
+// - canStart false iken "Başla" kapalı (ör. fare testinde cihaz seçilmeden). className çerçeveye eklenir
+//   (ör. fare testlerinin geniş alanı için).
 function TestFrame({
-  title, instructions, index, total, busy = false, canContinue = true,
-  onStart, onContinue, continueLabel = 'Devam', children,
+  title, instructions, index, total, busy = false, canContinue = true, canStart = true,
+  onStart, onContinue, continueLabel = 'Devam', className = '', children,
 }) {
   const [started, setStarted] = useState(false);
 
@@ -24,7 +26,7 @@ function TestFrame({
   }
 
   return (
-    <section className="panel panel-wide test-frame" aria-labelledby="test-frame-title"
+    <section className={`panel panel-wide test-frame ${className}`.trim()} aria-labelledby="test-frame-title"
       data-phase={started ? 'running' : 'intro'}>
       <header className="panel-head">
         <p className="eyebrow">Test {index}/{total}</p>
@@ -46,7 +48,7 @@ function TestFrame({
         <>
           <div className="test-frame-instructions">{instructions}</div>
           <div className="panel-actions">
-            <button type="button" className="btn btn-primary btn-lg" onClick={handleStart} disabled={busy}>
+            <button type="button" className="btn btn-primary btn-lg" onClick={handleStart} disabled={busy || !canStart}>
               Başla
             </button>
           </div>

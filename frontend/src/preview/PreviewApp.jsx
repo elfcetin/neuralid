@@ -2,6 +2,7 @@
 // gerçek akışta ulaşması zor olanlar (dolu test listesi, TestFrame, demo sonuçları, SMS) dahil.
 // main.jsx bunu import.meta.env.DEV ile yükler: üretim derlemesine girmez. Giriş/kayıt formları
 // gönderilirse gerçek API'ye gider; önizlemede göndermeye gerek yok.
+import { useState } from 'react';
 import Logo from '../brand/Logo';
 import { Mode } from '../bank/flow';
 import AppHeader from '../bank/ui/AppHeader';
@@ -13,11 +14,34 @@ import StepUpPage from '../bank/ui/StepUpPage';
 import TestFrame from '../bank/ui/TestFrame';
 import TestListPage from '../bank/ui/TestListPage';
 import ParagraphTest from '../bank/tests/ParagraphTest';
+import SliderTest from '../bank/tests/mouse/SliderTest';
+import TargetTest from '../bank/tests/mouse/TargetTest';
+import TraceTest from '../bank/tests/mouse/TraceTest';
 import WelcomePage from '../bank/ui/WelcomePage';
 import '../bank/bank.css';
 import './preview.css';
 
 const noop = () => {};
+
+// Fare testleri henüz bataryada değil (Aşama A): "Devam"a basınca kayıt sunucuya gitmez, burada özetlenir
+function MousePreview({ Test, ...props }) {
+  const [recording, setRecording] = useState(null);
+  if (!recording) return <Test index={1} total={3} onComplete={setRecording} {...props} />;
+  const counts = Object.entries(recording.events.reduce((acc, e) => ({ ...acc, [e.eventType]: (acc[e.eventType] ?? 0) + 1 }), {}));
+  return (
+    <section className="panel panel-wide" aria-labelledby="mouse-preview-title">
+      <header className="panel-head">
+        <p className="eyebrow">Önizleme · gönderilmedi</p>
+        <h2 id="mouse-preview-title">{recording.task}: {recording.events.length} olay</h2>
+      </header>
+      <p className="field-hint">{recording.events[0]?.value}</p>
+      <ul>{counts.map(([type, n]) => <li key={type}><code>{type}</code>: {n}</li>)}</ul>
+      <div className="panel-actions">
+        <button type="button" className="btn btn-primary" onClick={() => setRecording(null)}>Yeniden dene</button>
+      </div>
+    </section>
+  );
+}
 
 const RISK = {
   score: 620, segmentScore: 3.4, action: 'STEP_UP', stepUpPassed: false, stepUpAt: 500, blockAt: 800,
@@ -82,6 +106,9 @@ const SCREENS = [
         content="Sabah erkenden kalkıp pencereyi açtım. Hava serin, sokaklar henüz sessizdi." />
     ),
   },
+  { key: 'fare-hedef', label: 'Test: hedef tıklama', render: () => <MousePreview Test={TargetTest} askDevice /> },
+  { key: 'fare-slider', label: 'Test: kaydırıcı', render: () => <MousePreview Test={SliderTest} /> },
+  { key: 'fare-cizgi', label: 'Test: çizgi takibi', render: () => <MousePreview Test={TraceTest} /> },
   { key: 'bitis', label: 'Bitiş (veri toplama)', render: () => <DonePage onRestart={noop} /> },
   { key: 'sonuc-allow', label: 'Sonuç: Kimlik doğrulandı', render: () => <DonePage verdict="ALLOW" reasons={[]} onRestart={noop} /> },
   { key: 'sonuc-stepup', label: 'Sonuç: Şüpheli', render: () => <DonePage verdict="STEP_UP" reasons={RISK.reasons} onRestart={noop} /> },

@@ -645,3 +645,180 @@
   align-items: center;
   margin: var(--nid-space-3) 0 0;
 }
+
+/* ---------- Fare testleri (MOUSE_TARGET / MOUSE_SLIDER / MOUSE_TRACE) ----------
+   Alan sabit boyutlu (800 px genişlik); çerçeve onu alacak kadar geniş. Ölçüm sırasında hiçbir geçiş ya da
+   animasyon yok (prefers-reduced-motion'dan bağımsız olarak hep kapalı). */
+.test-frame-mouse {
+  max-width: calc(800px + 2 * var(--nid-space-8) + 2px);
+}
+
+.mouse-test {
+  display: grid;
+  gap: var(--nid-space-3);
+}
+
+.mouse-status {
+  margin: 0;
+  min-height: 3em; /* metin değişince alan kaymasın */
+  font-size: var(--nid-text-sm);
+  color: var(--nid-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.mouse-arena {
+  position: relative;
+  box-sizing: border-box;
+  overflow: hidden;
+  background: var(--nid-surface-sunken);
+  border: 1px solid var(--nid-border-strong);
+  border-radius: var(--nid-radius-md);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+.mouse-arena,
+.mouse-arena * {
+  transition: none !important;
+  animation: none !important;
+}
+
+.mouse-target {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: var(--nid-primary);
+  border: 2px solid var(--nid-primary-hover);
+  pointer-events: none; /* isabeti alan hesaplar (merkeze uzaklık ≤ yarıçap) */
+}
+
+.slider-target {
+  position: absolute;
+  top: var(--nid-space-5);
+  left: 0;
+  right: 0;
+  margin: 0;
+  text-align: center;
+  font-size: var(--nid-text-lg, 1.125rem);
+  font-variant-numeric: tabular-nums;
+}
+
+.slider-track {
+  position: absolute;
+  height: 6px;
+  border-radius: var(--nid-radius-pill);
+  background: var(--nid-border-strong);
+  pointer-events: none;
+}
+
+.slider-thumb {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: var(--nid-surface);
+  border: 3px solid var(--nid-primary);
+  cursor: grab;
+}
+
+.slider-thumb[data-dragging] {
+  cursor: grabbing;
+  background: var(--nid-primary-soft);
+}
+
+.slider-value,
+.slider-end {
+  position: absolute;
+  font-size: var(--nid-text-sm);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.slider-value {
+  width: 60px;
+  text-align: center;
+  font-weight: 600;
+}
+
+.slider-end {
+  width: 24px;
+  text-align: center;
+  color: var(--nid-text-muted);
+}
+
+.trace-svg {
+  display: block;
+  pointer-events: none;
+}
+
+.trace-band,
+.trace-line,
+.trace-done {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.trace-band {
+  stroke: var(--nid-primary-soft);
+}
+
+.trace-line {
+  stroke: var(--nid-border-strong);
+  stroke-width: 2;
+  stroke-dasharray: 6 6;
+}
+
+.trace-done {
+  stroke: var(--nid-primary);
+  stroke-width: 6;
+}
+
+.trace-start,
+.trace-end {
+  fill: var(--nid-surface);
+  stroke-width: 3;
+}
+
+.trace-start {
+  stroke: var(--nid-success);
+}
+
+.trace-end {
+  stroke: var(--nid-primary);
+}
+
+.trace-label {
+  font-size: 12px;
+  font-weight: 600;
+  text-anchor: middle;
+  fill: var(--nid-text);
+}
+
+.mouse-off-path {
+  margin: 0;
+}
+
+/* Cihaz seçimi (onay ekranı ve ilk fare testinin talimatı) */
+.device-choice {
+  margin: var(--nid-space-4) 0 0;
+  padding: var(--nid-space-3) var(--nid-space-4);
+  border: 1px solid var(--nid-border);
+  border-radius: var(--nid-radius-md);
+}
+
+.device-choice legend {
+  padding: 0 var(--nid-space-1);
+  font-weight: 600;
+}
+
+.device-choice-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--nid-space-2) var(--nid-space-5);
+}
+
+.device-choice .field-hint {
+  margin: var(--nid-space-2) 0 0;
+}

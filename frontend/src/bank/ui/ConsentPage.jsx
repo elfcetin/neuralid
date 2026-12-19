@@ -1,15 +1,23 @@
 import { useState } from 'react';
 import { isValidParticipantCode, normalizeParticipantCode } from '../../services/participantId';
 import { AlertIcon, CheckIcon, KeyboardIcon, ListIcon, ShieldIcon } from '../../ui/icons';
-import { TURKISH_Q_NOTE } from '../tests/paragraph';
+import InputDeviceChoice from '../tests/mouse/InputDeviceChoice';
+import { loadInputDevice, saveInputDevice } from '../tests/mouse/inputDevice';
 import TextField from './TextField';
 
 // Onay ve klavyedeki kişinin kendi kodu (actor). Hesap sahibi giriş ekranında ayrıca yazılır;
 // ikisi farklıysa oturum saldırgan denemesi olarak etiketlenir. Onay, kayıt ve giriş isteğinde
-// consentGiven olarak sunucuya gider.
+// consentGiven olarak sunucuya gider. Fare/trackpad seçimi isteğe bağlıdır (fare testleri henüz bataryada değil);
+// seçilirse sekme boyunca hatırlanır ve ilk fare testinde hazır gelir.
 function ConsentPage({ onAccept }) {
   const [checked, setChecked] = useState(false);
   const [code, setCode] = useState('');
+  const [device, setDevice] = useState(loadInputDevice);
+
+  function chooseDevice(value) {
+    saveInputDevice(value);
+    setDevice(value);
+  }
 
   const codeValid = isValidParticipantCode(code);
   const showCodeError = code.trim() !== '' && !codeValid;
@@ -48,7 +56,7 @@ function ConsentPage({ onAccept }) {
         <li>
           <span className="consent-icon" aria-hidden="true"><KeyboardIcon size={18} /></span>
           <span>
-            <strong>{TURKISH_Q_NOTE}</strong> Paragraf yazma testinde tuşların klavyedeki yeri ölçülür; başka bir
+            <strong>Bu çalışma Türkçe Q klavye gerektirir.</strong> Paragraf yazma testinde tuşların klavyedeki yeri ölçülür; başka bir
             düzen (ör. F klavye ya da İngilizce Q) sonuçları bozar.
           </span>
         </li>
@@ -57,6 +65,8 @@ function ConsentPage({ onAccept }) {
           <span>Veriler yalnızca akademik amaçla kullanılır. İstediğiniz zaman çalışmadan ayrılabilirsiniz.</span>
         </li>
       </ul>
+
+      <InputDeviceChoice value={device} onChange={chooseDevice} idPrefix="consent-device" />
 
       <div className="callout callout-warning consent-warning" role="note">
         <span className="callout-icon" aria-hidden="true"><AlertIcon size={18} /></span>

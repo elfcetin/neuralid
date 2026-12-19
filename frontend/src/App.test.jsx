@@ -91,7 +91,7 @@ async function click(label) {
 async function giveConsent(code) {
   await click('Başla');
   await fill('actor-code', code);
-  expect(pageText()).toContain('Bu test Türkçe Q klavye gerektirir.');
+  expect(pageText()).toContain('Bu çalışma Türkçe Q klavye gerektirir.');
   await act(async () => $('consent-checkbox').click());
   await submit();
 }
