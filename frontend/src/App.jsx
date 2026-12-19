@@ -32,6 +32,7 @@ const INITIAL = {
   stepUpEnabled: false,   // sunucuda SMS doğrulaması açık mı (giriş cevabı)
   completedTests: 0,
   segmentSessionId: null, // açık test segmenti
+  segmentContent: null,   // açık testin içeriği (segment açılış cevabındaki content; ör. paragraf)
   verdict: null,          // yalnızca demo: son kapanan segmentin kararı (bitişte demo sonucu)
   challenge: null,        // SMS ekranının ilk kodu
   stepUpThen: null,       // SMS doğrulanınca gidilecek ekran
@@ -99,10 +100,13 @@ function App() {
     if (route.screen === Screen.STEP_UP) {
       const challenge = await bankApi.startStepUp(bankSessionId);
       if (!isCurrent()) return;
-      update({ ...session, verdict, screen: Screen.STEP_UP, segmentSessionId: null, challenge, stepUpThen: route.then });
+      update({ ...session, verdict, screen: Screen.STEP_UP, segmentSessionId: null, segmentContent: null, challenge, stepUpThen: route.then });
       return;
     }
-    update({ ...session, verdict, screen: route.screen, segmentSessionId: null, challenge: null, stepUpThen: null });
+    update({
+      ...session, verdict, screen: route.screen, segmentSessionId: null, segmentContent: null,
+      challenge: null, stepUpThen: null,
+    });
   }
 
   function handleConsent({ actorCode, consentGiven }) {
@@ -151,10 +155,10 @@ function App() {
       return undefined;
     }
     return run(async (isCurrent) => {
-      const { sessionId } = await bankApi.startSegment(bankSessionId, test);
+      const { sessionId, content } = await bankApi.startSegment(bankSessionId, test);
       if (!isCurrent()) return;
       Logger.getInstance().startSession(sessionId, bankApi.syncEvents);
-      update({ screen: Screen.TEST, segmentSessionId: sessionId });
+      update({ screen: Screen.TEST, segmentSessionId: sessionId, segmentContent: content ?? null });
     });
   }
 
@@ -269,7 +273,10 @@ function App() {
         break;
       case Screen.TEST: {
         const Test = TEST_COMPONENTS[next];
-        content = Test ? <Test busy={busy} onComplete={handleTestComplete} /> : null;
+        content = Test ? (
+          <Test content={state.segmentContent} index={state.completedTests + 1} total={state.tests.length}
+            busy={busy} onComplete={handleTestComplete} />
+        ) : null;
         break;
       }
       case Screen.STEP_UP:

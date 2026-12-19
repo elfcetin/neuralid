@@ -98,7 +98,11 @@ public final class ScaledManhattan {
             AbstractFeatureExtractor.MOUSE_SPEED_STD,
             AbstractFeatureExtractor.MOUSE_STRAIGHTNESS_MEAN);
 
-    private static final Set<TaskType> TYPING_TASKS = Set.of(TaskType.TYPING, TaskType.CODE_ENTRY, TaskType.LOGIN);
+    private static final Set<TaskType> TYPING_TASKS =
+            Set.of(TaskType.TYPING, TaskType.CODE_ENTRY, TaskType.LOGIN, TaskType.PARAGRAPH);
+
+    // Yalnızca alan önekli özellikleri skorlanan segmentler (LOGIN: user_/pwd_, PARAGRAPH: para_)
+    private static final Set<TaskType> FIELD_ONLY_TASKS = Set.of(TaskType.LOGIN, TaskType.PARAGRAPH);
 
     /**
      * Bir özelliğin skora katkısının üst sınırı (MAD cinsinden). Eşik 3.0 civarındayken 10,
@@ -152,9 +156,10 @@ public final class ScaledManhattan {
         if (UNSCORED_FEATURES.contains(featureName)) {
             return false;
         }
-        // LOGIN: yalnızca user_ ve pwd_. Ortak özellikler (yapıştırma, sekme sayısı) neredeyse hep 0'dır;
-        // ayrı bir grup olarak ortalamaya girseler iki alanın sapmasını üçte bir azaltırlardı.
-        if (taskType == TaskType.LOGIN && BankField.ofFeature(featureName) == null) {
+        // LOGIN (user_, pwd_) ve PARAGRAPH (para_): yalnızca alan özellikleri. Ortak özellikler (yapıştırma,
+        // sekme sayısı) neredeyse hep 0'dır; ayrı bir grup olarak ortalamaya girseler alanların sapmasını
+        // bastırırlardı.
+        if (FIELD_ONLY_TASKS.contains(taskType) && BankField.ofFeature(featureName) == null) {
             return false;
         }
         return !(TYPING_TASKS.contains(taskType) && MOUSE_FEATURES.contains(featureName));

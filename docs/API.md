@@ -97,8 +97,10 @@ Sıradaki testin segmentini açar.
 // istek
 {"segment":"<TEST>"}
 // 201
-{"sessionId":"d20…","segment":"<TEST>","startedAt":"…"}
+{"sessionId":"d20…","segment":"<TEST>","startedAt":"…","content":"…"}
 ```
+
+`content`: testin içeriği (görev satırındaki `task.content`). `PARAGRAPH`'ta yazılacak paragraf; istemci metni buradan alır, tek kaynak sunucudur. Giriş cevabındaki `loginSegment` de bu alanı taşır (anlamı yok, yok sayılır).
 
 | Durum | code | Ne zaman |
 |---|---|---|

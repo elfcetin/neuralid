@@ -57,7 +57,7 @@ async function open(search = '', { tests = [] } = {}) {
 }
 
 function setValue(el, value) {
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, value);
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, value); // input ya da textarea
   el.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
@@ -486,4 +486,27 @@ test('kayıt: şifre en az 10 karakter, harf ve rakam içermeli; kurallar formda
   await waitFor(() => pageText().includes('Hesabınız oluşturuldu'));
   const request = server.requests.find((r) => r.path === '/api/v1/auth/register');
   expect(request.body).toMatchObject({ username: 'QXZ-91', password: NEW_PASSWORD, actorCode: 'QXZ-91' });
+});
+
+test('paragraf yazma testi: sunucunun metni gösterilir, tuşlar ham kaydedilir', async () => {
+  const text = 'Kuş uçtu.';
+  const server = installFakeServer({ password: PASSWORD, tests: ['PARAGRAPH'], contents: { PARAGRAPH: text } });
+  await open();
+  await logIn();
+  expect(listStates()).toEqual(['Paragraf yazma · Sırada']);
+
+  await click('Teste başla');
+  await waitFor(() => $('test-frame-title'));
+  expect(pageText()).toContain('Test 1/1');
+  await click('Başla');
+  expect(document.querySelector('[data-testid="paragraph-target"]').textContent).toBe(text);
+  await fill('paragraph', text);
+  await click('Devam');
+  await waitFor(() => $('tests-title'));
+  expect(listStates()).toEqual(['Paragraf yazma · Tamamlandı']);
+
+  const events = server.syncs().filter((b) => b.sessionID === 'PARAGRAPH-2').flatMap((b) => b.events);
+  expect(events.filter((e) => e.eventType === 'FOCUS').map((e) => e.value)).toEqual(['paragraph']);
+  expect(events.filter((e) => e.eventType === 'KEYSTROKE').map((e) => e.value).join('')).toBe(text);
+  expect(server.paths()).toContain('/api/v1/bank-sessions/b1/segments/PARAGRAPH-2/complete');
 });

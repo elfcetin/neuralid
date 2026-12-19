@@ -73,7 +73,12 @@ LETTER, DIGIT, MODIFIER, NAVIGATION, ENTER, DELETION = "LETTER", "DIGIT", "MODIF
 def _key_positions() -> dict[str, tuple[float, float]]:
     """Q klavyede tuş merkezleri (tuş genişliği = 1). Uzak geçiş ek gecikmesi için."""
     rows = [("1234567890", 0.0, 0.0), ("qwertyuiop", 0.5, 1.0), ("asdfghjkl", 0.75, 2.0), ("zxcvbnm", 1.25, 3.0)]
-    return {ch: (offset + i, y) for keys, offset, y in rows for i, ch in enumerate(keys)}
+    positions = {ch: (offset + i, y) for keys, offset, y in rows for i, ch in enumerate(keys)}
+    # Türkçe Q klavyenin ek tuşları (paragraf testi); ı, i'nin yerinde. Mevcut tuşların yeri değişmez ki
+    # LOGIN olayları aynı tohumla aynı kalsın.
+    positions.update({"ı": positions["i"], "ğ": (10.5, 1.0), "ü": (11.5, 1.0), "ş": (9.75, 2.0),
+                      "ö": (8.25, 3.0), "ç": (9.25, 3.0), ".": (10.25, 3.0), ",": (11.25, 3.0)})
+    return positions
 
 
 KEY_POS = _key_positions()
@@ -81,8 +86,16 @@ FAR_KEY_DISTANCE = 3.0
 
 
 def key_distance(a: str, b: str) -> float:
-    (ax, ay), (bx, by) = KEY_POS[a.lower()], KEY_POS[b.lower()]
+    """Q klavyede iki tuş arası uzaklık; konumu bilinmeyen tuş (boşluk vb.) için 0."""
+    if tr_lower(a) not in KEY_POS or tr_lower(b) not in KEY_POS:
+        return 0.0
+    (ax, ay), (bx, by) = KEY_POS[tr_lower(a)], KEY_POS[tr_lower(b)]
     return math.hypot(ax - bx, ay - by)
+
+
+def tr_lower(ch: str) -> str:
+    """Türkçe küçük harf: I → ı, İ → i."""
+    return {"I": "ı", "İ": "i"}.get(ch, ch.lower())
 
 
 def category(ch: str) -> str:
@@ -269,7 +282,7 @@ class Credentials:
         return f"Credentials(username={self.username!r}, password=***)"
 
 
-def login_events(typist: Typist, creds: Credentials, start_ms: float) -> list[dict]:
+def login_events(typist: Typist, creds: Credentials, start_ms: float, content: str | None = None) -> list[dict]:
     """LOGIN segmenti: tarayıcının giriş sayfasında ürettiği olaylar (frontend captureEvents.js).
 
     Sayfa açılınca kullanıcı adı alanı otomatik odaklanır; kullanıcı adı yazılır, şifre alanına Tab ya
@@ -305,10 +318,74 @@ def login_events(typist: Typist, creds: Credentials, start_ms: float) -> list[di
     return log.ordered()
 
 
-# Segment adı → üretici. Paragraf, fare vb. testler gelince buraya eklenir; imza aynı kalır:
-# (typist, credentials, başlangıç zamanı ms) → olay listesi
-SEGMENT_GENERATORS: dict[str, Callable[[Typist, Credentials, float], list[dict]]] = {
+# Paragraf testinde "Başla" ve "Devam" düğmelerinin yaklaşık konumu (test kartına göre, px)
+PARAGRAPH_XY = {"start": (120, 330), "continue": (120, 640)}
+PARAGRAPH_FIELD = "paragraph"
+WRONG_KEYS = "asdfghjklertyuıopnm"
+
+
+def paragraph_events(typist: Typist, creds: Credentials, start_ms: float, content: str | None = None) -> list[dict]:
+    """PARAGRAPH segmenti: tarayıcının paragraf yazma testinde ürettiği olaylar (bank/tests/ParagraphTest.jsx).
+
+    Talimat okunur, "Başla"ya tıklanır, alan kendiliğinden odaklanır (FOCUS "paragraph"), paragraf yazılır,
+    "Devam"a tıklanır. Metin sabit olduğu için alan hassas değil: değerler tuşun kendisi (KeyboardEvent.key).
+    Büyük harf kişinin alışkanlığıyla (Shift / CapsLock / küçük); ara sıra yanlış tuş ve Backspace;
+    cümle sonlarında biraz daha uzun ara (2 sn'lik PAUSE eşiğinin altında).
+    """
+    if not content:
+        raise SystemExit("PARAGRAPH segmentinin içeriği (paragraf) sunucudan gelmedi")
+    p, rng = typist.persona, typist.rng
+    log = EventLog(clock=start_ms)
+    log.wait(lognormal(rng, 4000, 1500))                                 # talimatı okuma
+    move_mouse(log, typist, (rng.uniform(80, 400), rng.uniform(80, 200)), PARAGRAPH_XY["start"])
+    log.emit("MOUSE_CLICK", "BUTTON")
+    log.emit("FOCUS", PARAGRAPH_FIELD, at=log.clock + 5)                 # alan kendiliğinden odaklanır
+    log.wait(lognormal(rng, p.think_ms * 1.5, p.think_ms * 0.5))         # paragrafa göz atma
+
+    caps_on = False
+    prev: str | None = None
+    for ch in content:
+        if prev is not None:
+            gap = typist.flight(prev, ch)
+            if prev in ".,":
+                gap = min(gap + rng.uniform(150, 600), MAX_FLIGHT_MS - 100)
+            log.wait(gap)
+        upper = ch.isalpha() and ch != tr_lower(ch)
+        if p.caps_style == "capslock" and upper != caps_on:
+            typist.press(log, "CapsLock")
+            caps_on = upper
+            log.wait(typist.flight(None, None))
+        if rng.random() < p.correction_prob:
+            typist.press(log, rng.choice(WRONG_KEYS))                    # yanlış tuş
+            log.wait(lognormal(rng, 260, 90))                            # fark etme
+            log.emit("DELETION", None)
+            log.emit("KEY_UP", "Backspace", at=log.clock + typist.hold())
+            log.wait(typist.hold_last(log))
+            log.wait(typist.flight(None, None))
+        if upper and p.caps_style == "shift":
+            log.emit("KEYSTROKE", "Shift")
+            log.wait(lognormal(rng, 90, 30))
+            typist.press(log, ch)
+            log.emit("KEY_UP", "Shift", at=log.clock + rng.uniform(20, 80))
+            log.wait(log.events[-1]["timestamp"] - log.clock)
+        else:
+            typist.press(log, ch if p.caps_style != "lower" else tr_lower(ch))
+        prev = ch
+    if caps_on:
+        log.wait(typist.flight(None, None))
+        typist.press(log, "CapsLock")
+
+    log.wait(lognormal(rng, 900, 300))
+    move_mouse(log, typist, PARAGRAPH_XY["start"], PARAGRAPH_XY["continue"])
+    log.emit("MOUSE_CLICK", "BUTTON")
+    return log.ordered()
+
+
+# Segment adı → üretici. Yeni testler buraya eklenir; imza aynı kalır:
+# (typist, credentials, başlangıç zamanı ms, segment içeriği) → olay listesi
+SEGMENT_GENERATORS: dict[str, Callable[[Typist, Credentials, float, str | None], list[dict]]] = {
     "LOGIN": login_events,
+    "PARAGRAPH": paragraph_events,
 }
 
 
@@ -479,14 +556,13 @@ def run_session(api: Api, typist: Typist, creds: Credentials, actor_code: str, s
     if missing:
         raise SystemExit(f"Bu testler için üretici yok: {missing} (SEGMENT_GENERATORS'a ekleyin)")
 
-    segments = [("LOGIN", login["loginSegment"]["sessionId"])]
+    segment = login["loginSegment"]
     clock = start_ms
     for index, name in enumerate(["LOGIN", *login.get("tests", [])]):
         if index > 0:
             segment = api.post(f"/api/v1/bank-sessions/{bank_id}/segments", {"segment": name})
-            segments.append((name, segment["sessionId"]))
-        session_id = segments[-1][1]
-        events = SEGMENT_GENERATORS[name](typist, creds, clock)
+        session_id = segment["sessionId"]
+        events = SEGMENT_GENERATORS[name](typist, creds, clock, segment.get("content"))
         check_human(events)
         for i in range(0, len(events), MAX_BATCH):
             api.post("/api/v1/logs/sync", {"sessionID": session_id, "events": events[i:i + MAX_BATCH]})

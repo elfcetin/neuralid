@@ -121,7 +121,9 @@ class ScaledManhattanTest {
         for (TaskType type : TaskType.values()) {
             assertFalse(ScaledManhattan.isScored(type, HESITATION), type.name());
             assertFalse(ScaledManhattan.isScored(type, AbstractFeatureExtractor.BACKTRACKING_FREQUENCY), type.name());
-            assertEquals(type != TaskType.LOGIN, ScaledManhattan.isScored(type, LATENCY), type.name());
+            // LOGIN ve PARAGRAPH'ta yalnızca alan önekli özellikler skorlanır
+            boolean fieldOnly = type == TaskType.LOGIN || type == TaskType.PARAGRAPH;
+            assertEquals(!fieldOnly, ScaledManhattan.isScored(type, LATENCY), type.name());
         }
         // meanHesitationMs profilden çok uzak ama skora girmez: |1000-1000| / 100 = 0 → 0
         String[] names = {LATENCY, HESITATION};
