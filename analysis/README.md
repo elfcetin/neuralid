@@ -23,8 +23,10 @@ python3 -m venv .venv
 ./export.sh                                   # -> data/vectors.csv
 
 # 2) Değerlendir
-.venv/bin/python neuralbank_eval.py           # data/vectors.csv
-.venv/bin/python neuralbank_eval.py --source synthetic          # sahte veriyle deneme
+.venv/bin/python neuralbank_eval.py           # data/vectors.csv, yalnızca gerçek katılımcılar
+.venv/bin/python neuralbank_eval.py --source synthetic          # yalnızca simüle katılımcılar (synthetic/generate.py)
+.venv/bin/python neuralbank_eval.py --source all                # gerçek + sentetik
+.venv/bin/python neuralbank_eval.py --fake                      # CSV olmadan bellekte sahte veriyle deneme
 .venv/bin/python neuralbank_eval.py --behavior-threshold 3.0 --step-up-at 500 --min-attackers 3
 ```
 
@@ -82,6 +84,7 @@ mevcut eşik çizgileri).
 | `load.py` | CSV'deki Postgres dizilerini (`feature_names`, `features`, `rules_fired`) ayrıştırıp her özelliği ayrı sütun yapar. NeuralBank biçimini ve eski görev biçimini okur. |
 | `synthetic.py` | `generate(...)`: eski görev biçiminde sahte oturumlar. `generate_neuralbank(...)`: export biçiminde sahte NeuralBank segmentleri (gerçek/saldırgan skorları, birikimli risk). |
 | `neuralbank_eval.py` | Gerçek kullanıcı ve saldırgan: segment ve oturum bazında dağılım, EER, eşik, ROC, tablo. |
+| `synthetic/generate.py`, `synthetic/clear.py` | Simüle katılımcı üreteci (gerçek API üzerinden) ve temizliği; bkz. `docs/PLAN.md`, "Sentetik veri". |
 | `verify.py` | Kişi bazlı protokol (zero-effort impostor), modeller, EER, ROC grafiği, CLI. NeuralBank verisinde yalnızca `genuine` satırları kullanır; kırılımlar `ALL`, `LOGIN`, `DASHBOARD`, `TRANSFER`. |
 | `rescore_p10.py` | Bir katılımcının oturumlarını (varsayılan P10, taklitçi T5) eski Scaled Manhattan skoru, aday formül değişiklikleri (1: ms tabanı, 2: TYPING grup ağırlığı, 3: kopya özellikleri, 4: yazma görevlerinde fare özellikleri) ve backend'in şimdiki skoruyla (1+3+4) yeniden puanlar. Profil DB'deki `participant_profile`'dan alınır; her DB skorunun eski ya da yeni formülle eşleştiği kontrol edilir. `python3 rescore_p10.py` → `out/rescore_p10.{md,csv}`. Yalnızca standart kütüphane. |
 | `cmu_benchmark.py` | Aynı modelleri açık CMU keystroke verisinde makale protokolüyle çalıştırır (aşağıda). |

@@ -40,6 +40,14 @@ public class AuthService {
 
     @Transactional
     public UUID register(String username, String password, String actorCode, Boolean consentGiven) {
+        return register(username, password, actorCode, consentGiven, false);
+    }
+
+    // synthetic: simüle katılımcı. Yetki denetimi çağıranda (AuthController: X-Admin-Token). Gerçek ve
+    // sentetik veri karışmasın: katılımcı satırı başka işaretle zaten varsa SYNTHETIC_MISMATCH.
+    @Transactional
+    public UUID register(String username, String password, String actorCode, Boolean consentGiven,
+                         boolean synthetic) {
         requireConsent(consentGiven);
         if (!ParticipantIds.isValid(username)) {
             throw new BankException(BankError.VALIDATION, "username must match ^[A-Z0-9-]{2,20}$");
@@ -56,6 +64,10 @@ public class AuthService {
         UUID participantId = ParticipantIds.of(username);
         if (accountRepository.existsById(participantId)) {
             throw usernameTaken();
+        }
+        participantRepository.insertIfAbsent(participantId, consentGiven, synthetic);
+        if (participantRepository.findSynthetic(participantId).orElse(false) != synthetic) {
+            throw syntheticMismatch();
         }
         participantRepository.recordConsent(participantId, consentGiven);
         try {
@@ -84,8 +96,16 @@ public class AuthService {
             throw new BankException(BankError.INVALID_CREDENTIALS, "Invalid username or password");
         }
 
-        // Saldırgan rolündeki kişinin kendi hesabı olmayabilir: katılımcı satırı burada oluşur
+        // Gerçek ve sentetik veri aynı oturumda karışmaz: sentetik hesaba yalnızca var olan sentetik
+        // katılımcı, gerçek hesaba yalnızca gerçek katılımcı (ya da yeni, gerçek sayılan kişi) girer
         UUID actorId = ParticipantIds.of(actorCode);
+        boolean accountSynthetic = participantRepository.findSynthetic(account.getParticipantId()).orElse(false);
+        boolean actorSynthetic = participantRepository.findSynthetic(actorId).orElse(false);
+        if (accountSynthetic != actorSynthetic) {
+            throw syntheticMismatch();
+        }
+
+        // Saldırgan rolündeki kişinin kendi hesabı olmayabilir: katılımcı satırı burada oluşur
         participantRepository.recordConsent(actorId, consentGiven);
         return bankSessionService.open(account.getParticipantId(), actorId, mode);
     }
@@ -110,6 +130,10 @@ public class AuthService {
 
     private static boolean exceedsBcryptLimit(String password) {
         return password.getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES;
+    }
+
+    private static BankException syntheticMismatch() {
+        return new BankException(BankError.SYNTHETIC_MISMATCH, "Real and synthetic participants cannot be mixed");
     }
 
     private static BankException usernameTaken() {

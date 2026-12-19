@@ -19,8 +19,10 @@ BASE_COLUMNS = ["participant_id", "session_id", "task_type", "submitted_at"]
 NEURALBANK_COLUMNS = ["participant_id", "actor", "genuine", "mode", "bank_session_id", "session_id", "segment",
                       "submitted_at", "profile_status", "behavior_score", "segment_risk", "rule_points",
                       "risk_score", "action", "rules_fired"]
+# İsteğe bağlı: simüle katılımcı oturumu (export.sh'nin yeni sürümü); eski CSV'de yok → hepsi gerçek
+OPTIONAL_COLUMNS = ["synthetic"]
 # Özellik olmayan sütunlar: verify.py bunları özellik saymaz
-META_COLUMNS = list(dict.fromkeys(BASE_COLUMNS + NEURALBANK_COLUMNS))
+META_COLUMNS = list(dict.fromkeys(BASE_COLUMNS + NEURALBANK_COLUMNS + OPTIONAL_COLUMNS))
 _FLOAT_COLUMNS = ["behavior_score", "segment_risk", "rule_points", "risk_score"]
 
 
@@ -111,10 +113,13 @@ def load_vectors(path: str | Path = DEFAULT_CSV) -> pd.DataFrame:
     clash = sorted(set(feats.columns) & set(META_COLUMNS))
     if clash:
         raise ValueError(f"Özellik adları meta sütunlarıyla çakışıyor: {clash}")
+    meta = meta + [c for c in OPTIONAL_COLUMNS if c in raw.columns]
     df = pd.concat([raw[meta], feats], axis=1)
     df["submitted_at"] = pd.to_datetime(df["submitted_at"], utc=True, format="ISO8601")
     if is_neuralbank(df.columns):
         df["genuine"] = df["genuine"].map(_parse_bool).astype(bool)
+        if "synthetic" in df.columns:
+            df["synthetic"] = df["synthetic"].map(_parse_bool).astype(bool)
         for col in _FLOAT_COLUMNS:
             df[col] = pd.to_numeric(df[col].replace("", None), errors="raise").astype(float)
         df["rules_fired"] = [[r for r in parse_pg_array(v) if r] if v else [] for v in df["rules_fired"]]

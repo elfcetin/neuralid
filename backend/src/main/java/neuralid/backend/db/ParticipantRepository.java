@@ -27,4 +27,18 @@ public interface ParticipantRepository extends JpaRepository<Participant, UUID> 
             WHERE participant.consent_given IS DISTINCT FROM EXCLUDED.consent_given
             """, nativeQuery = true)
     void recordConsent(@Param("participantId") UUID participantId, @Param("consentGiven") boolean consentGiven);
+
+    // Yeni katılımcıyı sentetik işaretiyle ekler; var olanın işaretine dokunmaz (onay recordConsent'te)
+    @Modifying
+    @Query(value = """
+            INSERT INTO participant (participant_id, consent_given, synthetic)
+            VALUES (:participantId, :consentGiven, :synthetic)
+            ON CONFLICT (participant_id) DO NOTHING
+            """, nativeQuery = true)
+    void insertIfAbsent(@Param("participantId") UUID participantId, @Param("consentGiven") boolean consentGiven,
+                        @Param("synthetic") boolean synthetic);
+
+    // participant.synthetic (V8); katılımcı yoksa boş
+    @Query(value = "SELECT synthetic FROM participant WHERE participant_id = :participantId", nativeQuery = true)
+    Optional<Boolean> findSynthetic(@Param("participantId") UUID participantId);
 }

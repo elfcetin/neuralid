@@ -6,25 +6,20 @@ import neuralid.backend.service.bank.BankError;
 import neuralid.backend.service.bank.BankException;
 import org.springframework.web.servlet.HandlerInterceptor;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-
 // /admin uç noktaları: X-Admin-Token yoksa ya da yanlışsa 401 ADMIN_TOKEN_INVALID (GlobalExceptionHandler)
 public class AdminTokenInterceptor implements HandlerInterceptor {
 
-    public static final String HEADER = "X-Admin-Token";
+    public static final String HEADER = AdminToken.HEADER;
 
-    private final byte[] expected;
+    private final AdminToken token;
 
-    public AdminTokenInterceptor(String token) {
-        this.expected = token.getBytes(StandardCharsets.UTF_8);
+    public AdminTokenInterceptor(AdminToken token) {
+        this.token = token;
     }
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
-        String given = request.getHeader(HEADER);
-        // Sabit süreli karşılaştırma
-        if (given == null || !MessageDigest.isEqual(expected, given.getBytes(StandardCharsets.UTF_8))) {
+        if (!token.matches(request.getHeader(HEADER))) {
             throw new BankException(BankError.ADMIN_TOKEN_INVALID, "Missing or invalid " + HEADER);
         }
         return true;

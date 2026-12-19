@@ -33,7 +33,7 @@ LOGIN segmenti (kullanıcı adı + şifre, yalnızca kategori ve zamanlama, BCry
 - **V7** (`V7__cognitive_battery.sql`) yalnızca DASHBOARD ve TRANSFER task satırlarını `active = false` yapar; hiçbir satır ya da sütun silinmez. Eski migration'lar değişmedi.
 - `TaskType.DASHBOARD/TRANSFER`, `TransferStatus`, `bank_session.transfer_status`, `step_up_challenge` ve eski `risk_assessment.config` biçimi okunmaya devam eder. Admin panelinde eski segmentler "Ana sayfa (eski)" / "Transfer (eski)", transfer durumu "eski transfer: …" olarak görünür.
 - Uç nokta yolları (`/bank-sessions/…`), tablo adları (`bank_session`) ve Java paket adları (`…bank`) şimdilik aynı; yeniden adlandırma ayrı bir adım.
-- `analysis/neuralbank_eval.py` segment listesi hâlâ `LOGIN, DASHBOARD, TRANSFER`; dokunulmadı. Yeni testler gelince uyarlanmalı.
+- `analysis/neuralbank_eval.py` segment listesi hâlâ `LOGIN, DASHBOARD, TRANSFER`; yeni testler gelince uyarlanmalı. (Sentetik veri adımında yalnızca `--source` eklendi.)
 
 ### Testler
 
@@ -46,8 +46,54 @@ LOGIN segmenti (kullanıcı adı + şifre, yalnızca kategori ve zamanlama, BCry
 | # | Adım | Durum |
 |---|---|---|
 | 1 | Yapı dönüşümü (bu bölüm) | ✅ 2e45884 |
-| 2 | Görsel tasarım: tokenlar (`frontend/src/styles/tokens.css`, açık/koyu tema), karşılama, başlık, onam, giriş/kayıt, test listesi, `TestFrame`, bitiş, admin; geliştirmede `/onizleme` | ✅ uygulandı, commit bekliyor |
-| 3+ | Testlerin eklenmesi (her biri: enum + extractor + bileşen + ağırlık + migration) | |
+| 2 | Görsel tasarım: tokenlar (`frontend/src/styles/tokens.css`, açık/koyu tema), karşılama, başlık, onam, giriş/kayıt, test listesi, `TestFrame`, bitiş, admin; geliştirmede `/onizleme` | ✅ 7afa01f |
+| 3 | Tanıtım sitesi (`/`), uygulama `/test`'e, herkese açık `GET /public/stats` | ✅ f997fb7 |
+| 4 | Sentetik veri üreteci (aşağıda "Sentetik veri") | ✅ uygulandı |
+| 5+ | Testlerin eklenmesi (her biri: enum + extractor + bileşen + ağırlık + migration + üreteçte segment fonksiyonu) | |
+
+### Sentetik veri
+
+Danışman onayıyla, gerçek katılımcı toplanana kadar sistem **simüle kullanıcılarla** gösterilir. Gerçek veriye geçilince ikisi hiçbir yerde karışmamalı; bu yüzden ayrım veride tutulur, yapılandırmada değil.
+
+**Ayrım nasıl korunur**
+
+- `participant.synthetic` (V8, varsayılan `false`). Oturum sentetiktir: hesap sahibi ya da klavyedeki kişi sentetikse.
+- `POST /auth/register` `synthetic: true`'yu yalnızca geçerli `X-Admin-Token` ile kabul eder; yoksa `403 SYNTHETIC_FORBIDDEN` ve hiçbir satır yazılmaz. Normal kayıt değişmedi (alan yok ya da `false`).
+- Sunucu gerçek ve sentetik katılımcıyı aynı oturumda kabul etmez (`409 SYNTHETIC_MISMATCH`): sentetik hesaba yalnızca var olan sentetik katılımcı, gerçek hesaba yalnızca gerçek katılımcı girer. Gerçek bir kişinin kodu sentetik olarak yeniden kaydedilemez.
+- Herkese açık panel (`/public/stats`) `dataSource` ile kaynağı söyler ve sentetik/karışık veride kapatılamayan uyarı gösterir. Admin listesinde "Sentetik" rozeti ve "Veri: Hepsi/Gerçek/Sentetik" filtresi var. `analysis/export.sh` `synthetic` sütununu yazar; `neuralbank_eval.py --source real` (varsayılan) sentetik satırları dışarıda bırakır.
+- Üreteç başlamadan önce sunucunun sentetik kaydı tanıdığını, hiçbir satır yazmayan bir istekle denetler: eski backend alanı yok sayıp hesabı gerçek diye açardı.
+
+**Nasıl üretilir** (`analysis/synthetic/generate.py`, yalnızca Python standart kütüphanesi; `requests` varsa onu kullanır)
+
+- Gerçek API'yi tarayıcının yaptığı gibi kullanır: kayıt → giriş → `/logs/sync` → segment `complete` → `finish`. Veri gerçek katılımcılarınkiyle aynı yoldan geçer: özellik çıkarımı, profil, Scaled Manhattan skoru, kurallar, risk.
+- Olaylar tarayıcının giriş sayfasında ürettiğinin aynısıdır (`captureEvents.js`): kullanıcı adı alanına otomatik odak, hassas alanlarda yalnızca tuş kategorisi (`LETTER`, `DIGIT`, `MODIFIER`…), Backspace için `DELETION`, şifre alanına Tab ya da tıklamayla geçiş, Enter ya da düğmeyle gönderme, ≥100 ms aralıklı fare hareketleri (kavisli, minimum-jerk hız profili).
+- Her kullanıcı (`SYN01`, `SYN02`…) kendi hesabını açar, 5 profil + 2 doğrulama oturumu yapar. Sonra `--attacks` kadar saldırı: rastgele bir kullanıcı başka bir hesaba şifreyi bilerek kendi ritmiyle girer (actor = saldırgan; başkasının şifresine yabancılık %10–40 yavaşlatır). Tüm oturumlar COLLECTION.
+- Şifreler kurala uyar (12 karakter, harf + rakam), `secrets` ile üretilir, yalnızca bellekte tutulur. `--seed` kişilikleri, planı ve tüm zamanlamaları belirler: aynı tohum aynı olay dizilerini verir (şifrenin harf/rakam yapısı ve uzak-tuş geçişleri tohumdan, karakterlerin kendisi `secrets`'tan; olaylar yalnızca kategori taşıdığı için dizi aynıdır).
+- Her oturum gönderilmeden önce `BOT_TYPING` (≥8 geçiş, ortalama < 25 ms ya da CV < 0,08) ve `PASSWORD_HESITATION` (≥ 5 sn) kurallarına karşı denetlenir.
+- Yeni test eklenince: `SEGMENT_GENERATORS`'a segment adı → üretici fonksiyon. Sunucunun bataryasında üreticisi olmayan test varsa üreteç durur.
+
+**Kişisel parametreler** (kullanıcı başına sabit, oturumdan oturuma ±%6 sapma)
+
+| Parametre | Aralık | Not |
+|---|---|---|
+| Tuş basılı kalma ortalaması | 80–130 ms | sapma ortalamanın %15–30'u; log-normal |
+| Tuşlar arası geçiş (KEY_UP → sonraki basış) | 110–280 ms | sapma %30–55 (CV); log-normal |
+| Uzak tuş geçişi ek gecikmesi | 25–90 ms | Q klavyede ≥ 3 tuş uzaklık |
+| Harf ↔ rakam satırı ek gecikmesi | 30–120 ms | |
+| Duraksama olasılığı | tuş başına %1–5 | 0,4–1,6 sn (2 sn'lik PAUSE eşiğinin altında) |
+| Düzeltme olasılığı | tuş başına %0–4 | yanlış tuş, ~260 ms fark etme, Backspace |
+| Büyük harf | Shift / CapsLock / küçük yazar | 5 : 2 : 3 |
+| Şifreye geçiş, gönderme | Tab %20–90, Enter %30–90 | yoksa fareyle |
+| Fare hızı | 1,6–3,6 ms/px | |
+
+**Temizlik**: `analysis/synthetic/clear.py` yalnızca sentetik katılımcılara bağlı satırları (oturum, segment, olay, vektör, doğrulama, risk, SMS, profil, hesap, katılımcı) siler. Önce tablo başına sayıyı gösterir, `evet` bekler. Silme tek işlemdir; sayılar onaylananla aynı değilse ya da gerçek veri sayıları değişecekse geri alınır. Karışık oturum varsa hiçbir şey silmez.
+
+**Sınırlılıklar: gerçek insan verisinin yerine geçmez**
+
+- Parametreler elle seçilmiş aralıklardan bağımsız çekilir; gerçek insanlarda özellikler birbiriyle ilişkilidir (hızlı yazan genelde daha düzenlidir), yorgunluk, öğrenme (aynı şifreyi yazdıkça hızlanma), cihaz ve klavye farkı, dikkat dağınıklığı yoktur.
+- Kişiler arası fark yalnızca bu birkaç parametreden gelir. Saldırganın ritmi kendi kişiliğinden ve sabit bir "yabancılık" çarpanından ibarettir; gerçek bir saldırgan taklit etmeye çalışabilir.
+- Fare hareketi yalnızca giriş formundaki birkaç noktaya gider; fare özellikleri şimdilik skora girmez.
+- Bu yüzden sentetik verideki EER, ayırt etme oranı ve eşikler hiçbir şey kanıtlamaz; **eşik kalibrasyonu gerçek veriyle yapılmalı**. Örnek: 8 kullanıcı ve 10 saldırıyla yapılan denemede gerçek kullanıcıların LOGIN skoru ortalaması 0,57 (0,33–1,19), saldırganlarınki 1,48 (0,58–2,52) çıktı: sıralama doğru, ama 3,0 eşiğini hiçbir saldırgan geçmedi. Bu üretecin parametrelerinin bir sonucudur; eşik bu veriye göre değiştirilmemeli.
 
 ---
 

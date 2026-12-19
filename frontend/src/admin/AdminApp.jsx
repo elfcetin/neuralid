@@ -14,7 +14,11 @@ import './admin.css';
 // Token tarayıcı sekmesi boyunca sessionStorage'da tutulur.
 const TOKEN_KEY = 'neuralbank.adminToken';
 const PAGE_SIZE = 50;
-const NO_FILTERS = Object.freeze({ genuine: '', mode: '', action: '' });
+const NO_FILTERS = Object.freeze({ source: '', genuine: '', mode: '', action: '' });
+
+// Simüle katılımcıların oturumları (participant.synthetic); gerçek veriyle karıştırılmasın diye rozetli
+const SOURCE_LABELS = { REAL: 'Gerçek', SYNTHETIC: 'Sentetik' };
+const SyntheticTag = () => <span className="tag tag-synthetic" title="Simüle kullanıcı (sentetik veri)">Sentetik</span>;
 
 function readToken() {
   try {
@@ -190,6 +194,8 @@ function Sessions({ token, onUnauthorized }) {
       )}
       <section className="admin-card">
         <div className="admin-filters">
+          <Filter id="filter-source" label="Veri" value={filters.source} onChange={setFilter('source')}
+            options={[['', 'Hepsi'], ...Object.entries(SOURCE_LABELS)]} />
           <Filter id="filter-genuine" label="Kişi" value={filters.genuine} onChange={setFilter('genuine')}
             options={[['', 'Hepsi'], ['true', 'Gerçek kullanıcı'], ['false', 'Saldırgan']]} />
           <Filter id="filter-mode" label="Mod" value={filters.mode} onChange={setFilter('mode')}
@@ -254,7 +260,12 @@ function SessionTable({ items, loaded, selectedId, onSelect }) {
               </td>
               <td title={s.account}><code>{shortId(s.account)}</code></td>
               <td title={s.actor}><code>{shortId(s.actor)}</code></td>
-              <td><span className={s.genuine ? 'tag tag-genuine' : 'tag tag-attacker'}>{genuineLabel(s.genuine)}</span></td>
+              <td>
+                <span className="admin-tags">
+                  <span className={s.genuine ? 'tag tag-genuine' : 'tag tag-attacker'}>{genuineLabel(s.genuine)}</span>
+                  {s.synthetic && <SyntheticTag />}
+                </span>
+              </td>
               <td>{MODE_LABELS[s.mode] ?? s.mode}</td>
               <td className="num">{s.finalRisk ?? '—'}</td>
               <td>{s.finalAction ? <span className={`tag action-${s.finalAction}`}>{ACTION_LABELS[s.finalAction]}</span> : '—'}</td>
@@ -315,6 +326,7 @@ function DetailBody({ detail }) {
         <dt>Hesap</dt><dd><code>{s.account}</code></dd>
         <dt>Actor</dt><dd><code>{s.actor}</code></dd>
         <dt>Kişi</dt><dd>{genuineLabel(s.genuine)}</dd>
+        <dt>Veri</dt><dd>{s.synthetic ? <SyntheticTag /> : 'Gerçek katılımcı'}</dd>
         <dt>Mod</dt><dd>{MODE_LABELS[s.mode] ?? s.mode}</dd>
         <dt>Durum</dt><dd>{STATUS_LABELS[s.status] ?? s.status}{s.transferStatus ? ` · eski transfer: ${s.transferStatus}` : ''}{s.stepUpPassed ? ' · SMS doğrulandı' : ''}</dd>
         <dt>Son risk</dt><dd>{s.finalRisk ?? '—'}{s.finalAction ? ` · ${ACTION_LABELS[s.finalAction]}` : ''}</dd>

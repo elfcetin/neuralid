@@ -160,6 +160,14 @@
 .tag-attacker,
 .action-BLOCK,
 .reason-PEAK { color: var(--nid-danger); background: var(--nid-danger-soft); border-color: var(--nid-danger-border); }
+.tag-synthetic { color: var(--nid-text-muted); background: var(--nid-surface-sunken); border-style: dashed; border-color: var(--nid-border-strong); }
+
+.admin-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
 .reason-FEATURE { color: var(--nid-primary); background: var(--nid-primary-soft); border-color: transparent; }
 
 .admin-detail-head {

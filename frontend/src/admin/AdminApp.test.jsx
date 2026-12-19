@@ -12,7 +12,7 @@ const SESSION = {
   actor: '5f0c4d2e-0000-4000-8000-000000000002',
   genuine: false, mode: 'COLLECTION', status: 'COMPLETED', transferStatus: 'COMPLETED', stepUpPassed: false,
   startedAt: '2026-12-16T10:02:11Z', endedAt: null, finalRisk: 900, finalAction: 'BLOCK',
-  rulesFired: ['BOT_TYPING', 'PASTE_IBAN', 'PASTE_PASSWORD'],
+  rulesFired: ['BOT_TYPING', 'PASTE_IBAN', 'PASTE_PASSWORD'], synthetic: false,
 };
 
 const DETAIL = {
@@ -40,18 +40,22 @@ const CONFIG = { verificationThreshold: 3, risk: { stepUpAt: 500, blockAt: 800 }
 
 let root;
 let requests;
+let listItems;
 
 function installServer() {
   requests = [];
+  listItems = [SESSION];
   vi.stubGlobal('fetch', vi.fn(async (path, { headers = {} } = {}) => {
     requests.push({ path, token: headers['X-Admin-Token'] });
     if (headers['X-Admin-Token'] !== TOKEN) {
       return new Response(JSON.stringify({ status: 401, error: 'Unauthorized', code: 'ADMIN_TOKEN_INVALID', message: 'x' }), { status: 401 });
     }
     if (path.startsWith('/api/v1/admin/sessions?')) {
-      return new Response(JSON.stringify({ items: [SESSION], nextBefore: null }), { status: 200 });
+      return new Response(JSON.stringify({ items: listItems, nextBefore: null }), { status: 200 });
     }
-    if (path === `/api/v1/admin/sessions/${SESSION.bankSessionId}`) return new Response(JSON.stringify(DETAIL), { status: 200 });
+    if (path === `/api/v1/admin/sessions/${SESSION.bankSessionId}`) {
+      return new Response(JSON.stringify({ ...DETAIL, session: listItems[0] }), { status: 200 });
+    }
     if (path === '/api/v1/admin/risk-config') return new Response(JSON.stringify(CONFIG), { status: 200 });
     return new Response('{}', { status: 404 });
   }));
@@ -138,14 +142,30 @@ test('oturum listesi kısaltılmış kimliklerle ve filtrelerle', async () => {
   expect(text()).toContain('Eşikler: şüpheli ≥ 500, reddedildi ≥ 800');
   expect(text()).not.toContain(SESSION.account);   // tam kimlik listede yazılmaz
 
+  expect(document.querySelector('.tag-synthetic')).toBeNull();   // gerçek oturumda rozet yok
+
+  await choose('filter-source', 'SYNTHETIC');
   await choose('filter-genuine', 'false');
   await choose('filter-mode', 'COLLECTION');
   await choose('filter-action', 'BLOCK');
   await waitFor(() => requests.some((r) => r.path.includes('action=BLOCK')));
   const last = requests.filter((r) => r.path.startsWith('/api/v1/admin/sessions?')).at(-1);
-  expect(last.path).toBe('/api/v1/admin/sessions?genuine=false&mode=COLLECTION&action=BLOCK&limit=50');
+  expect(last.path).toBe('/api/v1/admin/sessions?source=SYNTHETIC&genuine=false&mode=COLLECTION&action=BLOCK&limit=50');
   expect(requests.every((r) => r.token === TOKEN)).toBe(true);
   expect(window.sessionStorage.getItem('neuralbank.adminToken')).toBe(TOKEN);
+});
+
+test('sentetik katılımcının oturumu listede ve detayda "Sentetik" rozetli', async () => {
+  window.sessionStorage.setItem('neuralbank.adminToken', TOKEN);
+  await open();
+  listItems = [{ ...SESSION, synthetic: true }];
+  await choose('filter-source', 'SYNTHETIC');
+  await waitFor(() => document.querySelector('.tag-synthetic') !== null);
+  expect(document.querySelector(`[data-session="${SESSION.bankSessionId}"] .tag-synthetic`).textContent).toBe('Sentetik');
+
+  await act(async () => dateLink().click());
+  await waitFor(() => text().includes('Şifre yazma ritmi'));
+  expect(document.querySelectorAll('.tag-synthetic')).toHaveLength(2);
 });
 
 // Hata: detay uzun listenin altında açılıyor, sayfa kaymıyor ve adres değişmiyordu; tıklama hiçbir

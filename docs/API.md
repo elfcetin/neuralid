@@ -50,6 +50,10 @@ Durum (2026-12-19, `feature/cognitive-battery`): NeuralBank'in banka senaryosu k
 | 400 | `CONSENT_REQUIRED` | `consentGiven` true değil |
 | 403 | `ACTOR_MISMATCH` | `actorCode` ≠ `username` |
 | 409 | `USERNAME_TAKEN` | hesap zaten var |
+| 403 | `SYNTHETIC_FORBIDDEN` | `synthetic: true` ama geçerli `X-Admin-Token` yok; hiçbir satır yazılmaz |
+| 409 | `SYNTHETIC_MISMATCH` | bu kodla başka türden (gerçek ↔ sentetik) bir katılımcı satırı zaten var |
+
+**Sentetik katılımcı** (`analysis/synthetic/generate.py`): isteğe `"synthetic": true` ve `X-Admin-Token` başlığı eklenir; katılımcı `participant.synthetic = true` olarak açılır. Alan yoksa ya da `false` ise kayıt öncekiyle aynıdır (token gerekmez, gönderilse de katılımcı gerçek kalır).
 
 ### `POST /auth/login`
 
@@ -72,6 +76,7 @@ Durum (2026-12-19, `feature/cognitive-battery`): NeuralBank'in banka senaryosu k
 | 400 | `CONSENT_REQUIRED` | `consentGiven` true değil; önce bu kontrol edilir ve hiçbir satır yazılmaz |
 | 401 | `INVALID_CREDENTIALS` | kullanıcı yok ya da şifre yanlış; ikisi için aynı mesaj |
 | 400 | `VALIDATION` | eksik alan, geçersiz `actorCode` ya da `mode` |
+| 409 | `SYNTHETIC_MISMATCH` | hesap ile klavyedeki kişi farklı türden: sentetik hesaba yalnızca var olan sentetik katılımcı, gerçek hesaba yalnızca gerçek (ya da hiç kaydı olmayan yeni) katılımcı girer; hiçbir satır yazılmaz |
 | 429 | `TOO_MANY_ATTEMPTS` | isteğe bağlı, uygulanmadı: aynı kullanıcı adıyla 5 dakikada 10 hatalı deneme |
 
 Akışın ayrıntıları:
@@ -239,6 +244,7 @@ Oturumlar (eski NeuralBank oturumları dahil), en yeni önce. Tüm parametreler 
 | `genuine` | `true` \| `false` | gerçek kullanıcı (account = actor) ya da saldırgan |
 | `mode` | `COLLECTION` \| `DEMO` | |
 | `action` | `ALLOW` \| `STEP_UP` \| `BLOCK` | son kararın eşiklerden gelen aksiyonu (`finalAction`); kararı olmayan oturumlar bu filtreyle hiç dönmez |
+| `source` | `REAL` \| `SYNTHETIC` | gerçek katılımcıların ya da simüle katılımcıların oturumları (`synthetic`); verilmezse hepsi |
 | `limit` | 1–200, varsayılan 50 | |
 | `before` | ISO-8601 zaman | yalnızca bundan önce başlamış oturumlar (sayfalama) |
 
@@ -249,7 +255,8 @@ Oturumlar (eski NeuralBank oturumları dahil), en yeni önce. Tüm parametreler 
     {"bankSessionId":"c3d…","account":"9b1e…","actor":"5f0…","genuine":false,"mode":"COLLECTION",
      "status":"COMPLETED","transferStatus":null,"stepUpPassed":false,
      "startedAt":"2026-12-19T10:02:11Z","endedAt":"2026-12-19T10:05:40Z",
-     "finalRisk":900,"finalAction":"BLOCK","rulesFired":["BOT_TYPING","PASTE_IN_TEST","PASTE_PASSWORD"]}
+     "finalRisk":900,"finalAction":"BLOCK","rulesFired":["BOT_TYPING","PASTE_IN_TEST","PASTE_PASSWORD"],
+     "synthetic":false}
   ],
   "nextBefore":"2026-12-16T10:02:11Z"
 }
@@ -258,11 +265,12 @@ Oturumlar (eski NeuralBank oturumları dahil), en yeni önce. Tüm parametreler 
 - `finalRisk`, `finalAction`: açılış sırasına göre (`task_session.started_at`) son kararı olan segmentin birikimli riski ve eşiklerin verdiği aksiyon. COLLECTION oturumunda da eşiklerin kararıdır (uygulanmamıştır). Karar yoksa ikisi de `null`.
 - `rulesFired`: oturumun tüm segmentlerinde tetiklenen kurallar, tekrarsız ve alfabetik. Eski oturumlarda `PASTE_IBAN` görünebilir.
 - `transferStatus`: yalnızca eski NeuralBank oturumlarında dolu; yeni oturumlarda `null`.
+- `synthetic`: hesap sahibi ya da klavyedeki kişi simüle katılımcı (`participant.synthetic`). Panel bu oturumlarda "Sentetik" rozeti gösterir.
 - `nextBefore`: sayfa dolduysa son satırın `startedAt`'i (sonraki sayfa için `before`); dolmadıysa `null`.
 
 | Durum | code | Ne zaman |
 |---|---|---|
-| 400 | `VALIDATION` | `limit` 1–200 dışında, geçersiz `mode`/`action`/`genuine`/`before` |
+| 400 | `VALIDATION` | `limit` 1–200 dışında, geçersiz `mode`/`action`/`genuine`/`source`/`before` |
 | 401 | `ADMIN_TOKEN_INVALID` | |
 
 ### `GET /admin/sessions/{bankSessionId}`
@@ -343,7 +351,7 @@ Yalnızca **toplu ve anonim** sayılar. Hesap ID, actor ID, katılımcı kodu, o
 - **Karar ve risk**: oturumun son değerlendirmesi (admin listesiyle aynı kural: son segment). `groups[].sessions` yalnızca değerlendirmesi olan oturumları sayar; `decisions` ve `riskHistogram` (`binWidth` genişliğinde `binCount` kutu, son kutu `max`'ı da içerir) bunların dağılımıdır.
 - **Segmentler**: profil karşılaştırması yapılmış değerlendirmeler (`behavior_score` boş değil); segment ve grup başına ortalama Scaled Manhattan skoru (2 basamak) ve segment riski (tam sayı).
 - **5 kişi kuralı**: `minGroupSize` (5) kişiden azından oluşan her grup ya da segment-grup `suppressed: true` döner ve tüm sayıları `null` olur. Toplam kişi sayısı 5'in altındaysa `enoughData: false`, `totals: null`, iki grup da gizli, `segments: []`.
-- **`dataSource`**: oturumun hesap sahibi ya da yapanı `participant.synthetic = true` ise oturum sentetik sayılır (V8 göçü, varsayılan `false`). Hiç sentetik oturum yoksa `real`, hepsi sentetikse `synthetic`, karışıksa `mixed`; oturum yoksa `real`. Site `synthetic` ve `mixed` için kapatılamayan bir uyarı gösterir. Sentetik kullanıcı üreten bir araç bu bayrağı `true` yazmalıdır.
+- **`dataSource`**: oturumun hesap sahibi ya da yapanı `participant.synthetic = true` ise oturum sentetik sayılır (V8 göçü, varsayılan `false`). Hiç sentetik oturum yoksa `real`, hepsi sentetikse `synthetic`, karışıksa `mixed`; oturum yoksa `real`. Site `synthetic` ve `mixed` için kapatılamayan bir uyarı gösterir. Sentetik katılımcılar `analysis/synthetic/generate.py` ile üretilir (bkz. `POST /auth/register`).
 
 ## Kaldırılanlar ve kalanlar
 

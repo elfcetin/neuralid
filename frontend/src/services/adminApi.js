@@ -5,7 +5,7 @@ import { get } from './apiClient.js';
 const ADMIN = '/api/v1/admin';
 const auth = (token) => ({ headers: { 'X-Admin-Token': token } });
 
-// filters: { genuine, mode, action, before, limit }; boş değerler gönderilmez
+// filters: { source (REAL|SYNTHETIC), genuine, mode, action, before, limit }; boş değerler gönderilmez
 export function listSessions(token, filters = {}) {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) {

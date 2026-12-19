@@ -18,9 +18,11 @@ import java.util.UUID;
  * @param finalAction son kararın eşiklerden gelen aksiyonu; karar yoksa null
  * @param rulesFired  oturumda tetiklenen kurallar (tekrarsız, sıralı)
  * @param transferStatus yalnızca eski NeuralBank oturumlarında dolu
+ * @param synthetic   hesap sahibi ya da klavyedeki kişi simüle katılımcı (participant.synthetic)
  */
 public record AdminSessionSummary(UUID bankSessionId, UUID account, UUID actor, boolean genuine, BankMode mode,
                                   BankSessionStatus status, TransferStatus transferStatus, boolean stepUpPassed,
                                   OffsetDateTime startedAt, OffsetDateTime endedAt, Integer finalRisk,
-                                  RiskAction finalAction, List<String> rulesFired) {
+                                  RiskAction finalAction, List<String> rulesFired,
+                                  boolean synthetic) {
 }

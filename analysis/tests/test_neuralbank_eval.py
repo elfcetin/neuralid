@@ -6,6 +6,7 @@ from load import feature_columns, load_vectors
 from neuralbank_eval import (
     SESSION,
     evaluate,
+    filter_source,
     main,
     operating_point,
     results_table,
@@ -165,6 +166,54 @@ def test_cli_writes_csv_markdown_and_plots(tmp_path, capsys):
     assert (tmp_path / "out" / "neuralbank_roc.png").read_bytes()[:4] == b"\x89PNG"
 
 
-def test_cli_runs_on_synthetic_data(tmp_path):
-    assert main(["--source", "synthetic", "--out", str(tmp_path)]) == 0
+def test_cli_runs_on_fake_data(tmp_path):
+    assert main(["--fake", "--out", str(tmp_path)]) == 0
     assert (tmp_path / "neuralbank_scores.png").exists()
+
+
+def _write_csv(df, path):
+    df.assign(
+        genuine=df["genuine"].map({True: "t", False: "f"}),
+        submitted_at=df["submitted_at"].map(lambda t: t.isoformat()),
+        rules_fired=df["rules_fired"].map(lambda r: "{" + ",".join(r) + "}"),
+        feature_names="{}", features="{}",
+    ).drop(columns=["task_type"]).to_csv(path, index=False)
+
+
+def test_source_filters_real_and_synthetic_rows(tmp_path, capsys):
+    df = generate_neuralbank(n_accounts=6, genuine_per_account=3, attacks_per_account=2)
+    accounts = sorted(df["participant_id"].unique())
+    synthetic_accounts = set(accounts[:3])
+    df["synthetic"] = df["participant_id"].isin(synthetic_accounts)
+    csv = tmp_path / "vectors.csv"
+    _write_csv(df.assign(synthetic=df["synthetic"].map({True: "t", False: "f"})), csv)
+
+    loaded = load_vectors(csv)
+    assert loaded["synthetic"].dtype == bool
+    assert "synthetic" not in feature_columns(loaded)
+    real, synth, both = (filter_source(loaded, s) for s in ("real", "synthetic", "all"))
+    assert len(real) + len(synth) == len(both) == len(loaded)
+    assert not real["synthetic"].any() and synth["synthetic"].all()
+    assert set(synth["participant_id"]) == synthetic_accounts
+
+    # Varsayılan: yalnızca gerçek; tablo gerçek satırlardan
+    assert main(["--csv", str(csv), "--out", str(tmp_path / "real")]) == 0
+    assert "UYARI: sentetik veri dahil" not in capsys.readouterr().out
+    assert main(["--csv", str(csv), "--source", "synthetic", "--out", str(tmp_path / "syn")]) == 0
+    assert "UYARI: sentetik veri dahil" in capsys.readouterr().out
+    md = (tmp_path / "syn" / "neuralbank_eval.md").read_text(encoding="utf-8")
+    assert "sentetik veri" in md
+
+
+def test_old_csv_without_synthetic_column_is_all_real(tmp_path):
+    df = generate_neuralbank(n_accounts=2, genuine_per_account=3, attacks_per_account=1)
+    csv = tmp_path / "old.csv"
+    _write_csv(df, csv)
+    loaded = load_vectors(csv)
+    assert "synthetic" not in loaded.columns
+    assert len(filter_source(loaded, "real")) == len(loaded)
+    assert filter_source(loaded, "synthetic").empty
+    # Eski ad "csv" hâlâ çalışır (= real); sütun yokken --source synthetic açık hata verir
+    assert main(["--csv", str(csv), "--source", "csv", "--out", str(tmp_path / "o")]) == 0
+    with pytest.raises(SystemExit, match="synthetic sütunu yok"):
+        main(["--csv", str(csv), "--source", "synthetic", "--out", str(tmp_path / "o2")])

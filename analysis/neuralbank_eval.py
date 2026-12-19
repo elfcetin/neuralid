@@ -17,9 +17,16 @@ EER eşiği bir kalibrasyon önerisidir: segmentlerde neuralid.verification.thre
 riski 500'e denk gelen skor), SESSION'da neuralbank.risk.step-up-at'in karşılığı. Mevcut
 eşiklerdeki FRR/FAR da tabloda.
 
+Veri kaynağı (--source): export.sh'nin `synthetic` sütununa göre. `real` (varsayılan) yalnızca gerçek
+katılımcılar, `synthetic` yalnızca simüle katılımcılar (analysis/synthetic/generate.py), `all` ikisi
+birlikte. Sütunu olmayan eski CSV'de tüm satırlar gerçek sayılır. Sentetik veri gerçek insan verisinin
+yerine geçmez: eşik kalibrasyonu gerçek veriyle yapılmalı.
+
 Kullanım:
-  python neuralbank_eval.py                      # data/vectors.csv
-  python neuralbank_eval.py --source synthetic   # sahte veriyle uçtan uca deneme
+  python neuralbank_eval.py                      # data/vectors.csv, yalnızca gerçek katılımcılar
+  python neuralbank_eval.py --source synthetic   # yalnızca simüle katılımcılar
+  python neuralbank_eval.py --source all         # hepsi
+  python neuralbank_eval.py --fake               # CSV olmadan bellekte sahte veriyle uçtan uca deneme
 Çıktılar out/ altında: neuralbank_eval.{csv,md}, neuralbank_roc.png, neuralbank_scores.png
 """
 from __future__ import annotations
@@ -50,6 +57,20 @@ TEXT, MUTED, GRID = "#191919", "#666666", "#e5e5e5"
 
 
 # --------------------------------------------------------------------------- veri
+
+SOURCES = ("real", "synthetic", "all")
+SOURCE_TITLES = {"real": "gerçek katılımcılar", "synthetic": "sentetik veri", "all": "gerçek + sentetik"}
+
+
+def filter_source(df: pd.DataFrame, source: str) -> pd.DataFrame:
+    """Gerçek / sentetik / hepsi. `synthetic` sütunu yoksa (eski CSV) tüm satırlar gerçektir."""
+    if source not in SOURCES:
+        raise ValueError(f"source {SOURCES} içinden olmalı: {source!r}")
+    if source == "all":
+        return df
+    synthetic = df["synthetic"].astype(bool) if "synthetic" in df.columns else pd.Series(False, index=df.index)
+    return df[synthetic if source == "synthetic" else ~synthetic]
+
 
 def select_rows(df: pd.DataFrame) -> pd.DataFrame:
     """COLLECTION oturumlarının ENROLLING olmayan segmentleri."""
@@ -322,7 +343,11 @@ def write_outputs(evals: list[ScopeEval], warnings: list[str], out_dir: Path, ti
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--source", choices=["csv", "synthetic"], default="csv")
+    p.add_argument("--source", choices=[*SOURCES, "csv"], default="real",
+                   help="real (varsayılan): gerçek katılımcılar; synthetic: simüle katılımcılar; all: hepsi. "
+                        "csv: eski ad, real ile aynı")
+    p.add_argument("--fake", action="store_true",
+                   help="CSV yerine bellekte üretilen sahte veri (eski --source synthetic); pipeline denemesi")
     p.add_argument("--csv", type=Path, default=DEFAULT_CSV, help="export.sh çıktısı")
     p.add_argument("--out", type=Path, default=OUT_DIR, help="çıktı klasörü")
     p.add_argument("--behavior-threshold", type=float, default=3.0,
@@ -332,14 +357,21 @@ def main(argv=None) -> int:
                    help="bundan az saldırgan oturumunda uyarı verilir")
     args = p.parse_args(argv)
 
-    if args.source == "synthetic":
+    source = "real" if args.source == "csv" else args.source
+    if args.fake:
         from synthetic import generate_neuralbank
         df = generate_neuralbank()
-        title = "sentetik veri"
-        print("UYARI: sentetik veri; sonuçlar yalnızca pipeline'ın çalıştığını gösterir.\n")
+        title = "bellekte sahte veri"
+        print("UYARI: bellekte üretilen sahte veri; sonuçlar yalnızca pipeline'ın çalıştığını gösterir.\n")
     else:
         df = load_vectors(args.csv)
-        title = f"{args.csv.name}"
+        if source == "synthetic" and "synthetic" not in df.columns:
+            raise SystemExit(f"{args.csv} içinde synthetic sütunu yok: export.sh'nin yeni sürümüyle dışa aktarın")
+        df = filter_source(df, source)
+        title = f"{args.csv.name} ({SOURCE_TITLES[source]})"
+        if source != "real":
+            print("UYARI: sentetik veri dahil; gerçek insan verisinin yerine geçmez, eşik kalibrasyonu için "
+                  "kullanmayın.\n")
 
     evals, warnings = evaluate(df, args.behavior_threshold, args.step_up_at, args.min_attackers)
     warnings = warnings + [w for e in evals for w in e.warnings]

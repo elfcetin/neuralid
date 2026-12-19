@@ -29,12 +29,19 @@ public class AdminSessionRepository {
 
     // Segment sırası açılış sırasıdır (task_session.started_at); test listesi config'den gelir.
     // Son karar: en son açılan, kararı olan segmentinki
+    // Oturum sentetik: hesap sahibi ya da klavyedeki kişi simüle katılımcı. Kayıt ve giriş ikisinin
+    // karışmasını engeller (AuthService); yine de ikisinden biri yeter.
+    private static final String SYNTHETIC = """
+            EXISTS (SELECT 1 FROM participant p
+                    WHERE p.participant_id IN (b.account_id, b.actor_id) AND p.synthetic)""";
+
     private static final String SUMMARY_SELECT = """
             SELECT b.bank_session_id, b.account_id, b.actor_id, b.genuine, b.mode, b.status, b.transfer_status,
                    b.step_up_passed, b.started_at, b.ended_at, last.risk_score AS final_risk,
                    last.action AS final_action,
                    ARRAY(SELECT DISTINCT rule FROM risk_assessment r2, unnest(r2.rules_fired) AS rule
-                         WHERE r2.bank_session_id = b.bank_session_id ORDER BY rule) AS rules_fired
+                         WHERE r2.bank_session_id = b.bank_session_id ORDER BY rule) AS rules_fired,
+                   %s AS synthetic
             FROM bank_session b
             LEFT JOIN LATERAL (
                 SELECT r.risk_score, r.action FROM risk_assessment r
@@ -42,7 +49,7 @@ public class AdminSessionRepository {
                 WHERE r.bank_session_id = b.bank_session_id
                 ORDER BY ts.started_at DESC, ts.session_id DESC LIMIT 1
             ) last ON true
-            """;
+            """.formatted(SYNTHETIC);
 
     private static final String SEGMENTS_SQL = """
             SELECT ts.session_id, t.task_type, ts.status, ts.started_at, ts.submitted_at,
@@ -79,6 +86,9 @@ public class AdminSessionRepository {
         if (filter.action() != null) {
             where.append(" AND last.action = ?");
             args.add(filter.action().name());
+        }
+        if (filter.source() != null) {
+            where.append(filter.source() == AdminDataSource.SYNTHETIC ? " AND " : " AND NOT ").append(SYNTHETIC);
         }
         if (filter.before() != null) {
             where.append(" AND b.started_at < ?");
@@ -135,7 +145,8 @@ public class AdminSessionRepository {
                 rs.getObject("ended_at", OffsetDateTime.class),
                 rs.getObject("final_risk", Integer.class),
                 action == null ? null : RiskAction.valueOf(action),
-                strings(rs.getArray("rules_fired")));
+                strings(rs.getArray("rules_fired")),
+                rs.getBoolean("synthetic"));
     }
 
     private static List<String> strings(Array array) throws SQLException {
