@@ -7,7 +7,10 @@ gerçek katılımcılarınkiyle aynı yoldan geçer (özellik çıkarımı, prof
 participant.synthetic = true işaretlidir ve gerçek veriyle karışmaz:
 
   * Sentetik kayıt yalnızca X-Admin-Token ile kabul edilir (--admin-token ya da
-    NEURALBANK_ADMIN_TOKEN; uygulamanın varsayılanı neuralbank-demo-admin).
+    NEURALBANK_ADMIN_TOKEN: ortam değişkeni ya da depo kökündeki .env; uygulamanın varsayılanı
+    neuralbank-demo-admin).
+  * Veriyi backend yazar: backend ortak veritabanına (DB_URL) bağlıysa sentetik veri de oraya gider ve
+    ekipteki herkes görür. Silmek: clear.py (ortak veritabanında ayrıca onay ister).
   * Sunucu gerçek ve sentetik katılımcıyı aynı oturumda kabul etmez (SYNTHETIC_MISMATCH).
   * Silmek için: analysis/synthetic/clear.py
 
@@ -39,14 +42,17 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import os
 import random
 import secrets
 import string
 import sys
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import envfile  # noqa: E402
 
 DEFAULT_API = "http://localhost:8080"
 DEFAULT_ADMIN_TOKEN = "neuralbank-demo-admin"
@@ -594,8 +600,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--attacks", type=int, default=20, help="saldırı oturumu sayısı")
     p.add_argument("--seed", type=int, default=42, help="kişilikler, plan ve zamanlamalar için tohum")
     p.add_argument("--api", default=DEFAULT_API, help="backend adresi")
-    p.add_argument("--admin-token", default=os.environ.get("NEURALBANK_ADMIN_TOKEN", DEFAULT_ADMIN_TOKEN),
-                   help="X-Admin-Token (varsayılan: NEURALBANK_ADMIN_TOKEN ya da uygulamanın varsayılanı)")
+    p.add_argument("--admin-token", default=envfile.get("NEURALBANK_ADMIN_TOKEN", DEFAULT_ADMIN_TOKEN),
+                   help="X-Admin-Token (varsayılan: NEURALBANK_ADMIN_TOKEN, ortamdan ya da .env'den; "
+                        "yoksa uygulamanın varsayılanı)")
     p.add_argument("--dry-run", action="store_true", help="API'ye gitmeden planı ve bir örnek oturumu göster")
     args = p.parse_args(argv)
     if not 2 <= args.users <= 999:
@@ -622,6 +629,9 @@ def main(argv: list[str] | None = None) -> int:
               f"{sum(flights['password']) / len(flights['password']):.0f} ms; API'ye bir şey gönderilmedi.")
         return 0
 
+    if envfile.get("DB_URL"):
+        print("Not: .env'de DB_URL tanımlı. Backend onunla başlatıldıysa sentetik veri ORTAK veritabanına "
+              "yazılır (backend açılış günlüğünde \"Veritabanı: ORTAK\").")
     api = Api(args.api, args.admin_token)
     try:
         ensure_synthetic_support(api)

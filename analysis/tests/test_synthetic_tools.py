@@ -219,3 +219,83 @@ def test_clear_delete_is_one_checked_transaction():
     line = "|".join(str(i) for i in range(len(clear.TABLES) + len(clear.REAL_COUNTS)))
     counts, real_counts = clear.parse_counts(line)
     assert counts["interaction_event"] == 0 and real_counts["participant"] == len(clear.TABLES)
+
+
+# --------------------------------------------------------------------------- ortak veritabanı
+
+NEON = "jdbc:postgresql://ep-fake-1.eu-central-1.aws.neon.tech/neondb?sslmode=require&currentSchema=public"
+SHARED_FILE = {"DB_URL": NEON, "DB_USER": "neon_user", "DB_PASSWORD": "neon-secret"}
+
+
+@pytest.fixture
+def no_db_env(monkeypatch):
+    for name in ("DB_URL", "DB_USER", "DB_PASSWORD", "NEURALBANK_ADMIN_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+
+
+def test_envfile_reads_values_and_environment_wins(tmp_path, monkeypatch, no_db_env):
+    envfile = clear.envfile
+    path = tmp_path / ".env"
+    path.write_text("# yorum\n\nDB_USER=yerel\nDB_PASSWORD='tırnaklı'\nBOŞ=\n# DB_URL=jdbc:x\n", encoding="utf-8")
+    values = envfile.read(path)
+    assert values == {"DB_USER": "yerel", "DB_PASSWORD": "tırnaklı", "BOŞ": ""}
+    assert envfile.get("DB_URL", file_values=values) is None          # yorum satırı sayılmaz
+    assert envfile.get("BOŞ", "varsayılan", file_values=values) == "varsayılan"
+    monkeypatch.setenv("DB_USER", "ortamdan")
+    assert envfile.get("DB_USER", file_values=values) == "ortamdan"
+
+
+def test_clear_target_follows_db_url(no_db_env):
+    assert not clear.resolve_target(file_values={}).shared
+    shared = clear.resolve_target(file_values=SHARED_FILE)
+    assert shared.shared and shared.label == "ep-fake-1.eu-central-1.aws.neon.tech/neondb"
+    # JDBC'ye özgü parametre atılır, sslmode kalır; kullanıcı ve şifre adreste değil
+    assert shared.libpq_url == "postgresql://ep-fake-1.eu-central-1.aws.neon.tech/neondb?sslmode=require"
+    assert not clear.resolve_target(local=True, file_values=SHARED_FILE).shared
+    with pytest.raises(SystemExit):
+        clear.resolve_target(shared=True, file_values={})
+    with pytest.raises(SystemExit):
+        clear.resolve_target(file_values={"DB_URL": NEON})              # kullanıcı/şifre yok
+
+
+def test_clear_never_puts_shared_credentials_on_the_command_line(no_db_env):
+    target = clear.resolve_target(file_values=SHARED_FILE)
+    command = clear.psql_command(target)
+    assert "neon-secret" not in " ".join(command) and "neon_user" not in " ".join(command)
+    assert ["-e", "PGPASSWORD"] == command[command.index("PGPASSWORD") - 1:command.index("PGPASSWORD") + 1]
+    assert target.credentials == {"PGUSER": "neon_user", "PGPASSWORD": "neon-secret"}
+    assert "neon-secret" not in repr(target)
+
+
+def fake_database(monkeypatch, target):
+    line = "|".join(["3"] * (len(clear.TABLES) + len(clear.REAL_COUNTS)))
+    executed = []
+
+    def psql(sql):
+        executed.append(sql)
+        if sql.startswith(clear.MIXED_SQL):
+            return "0"
+        return "" if sql.startswith("BEGIN;") else line
+
+    monkeypatch.setattr(clear, "psql", psql)
+    monkeypatch.setattr(clear, "resolve_target", lambda **_: target)
+    return executed
+
+
+@pytest.mark.parametrize("answers, deleted", [(["evet"], False), (["ortak", "evet"], False), (["ORTAK", "evet"], True)])
+def test_clear_on_the_shared_database_asks_for_an_extra_confirmation(monkeypatch, capsys, no_db_env, answers, deleted):
+    target = clear.Target(shared=True, label="ep-fake/neondb", libpq_url="postgresql://ep-fake/neondb")
+    executed = fake_database(monkeypatch, target)
+    replies = iter(answers)
+    monkeypatch.setattr("builtins.input", lambda prompt: next(replies))
+    result = clear.main([])
+    assert any(sql.startswith("BEGIN;") for sql in executed) == deleted
+    assert result == (0 if deleted else 1)
+    assert "ORTAK veritabanı: ep-fake/neondb" in capsys.readouterr().out
+
+
+def test_clear_on_the_local_database_asks_only_once(monkeypatch, no_db_env):
+    executed = fake_database(monkeypatch, clear.Target(shared=False, label="yerel"))
+    monkeypatch.setattr("builtins.input", lambda prompt: "evet")
+    assert clear.main([]) == 0
+    assert any(sql.startswith("BEGIN;") for sql in executed)

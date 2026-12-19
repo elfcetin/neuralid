@@ -39,7 +39,7 @@ LOGIN segmenti (kullanıcı adı + şifre, yalnızca kategori ve zamanlama, BCry
 
 - `BankApiIntegrationTest` genel mekanizmayı `neuralbank.battery.tests=DASHBOARD,TRANSFER` ile sınar: gerçek test olmadığı için extractor'ı hazır eski iki tip test yerine geçer (yalnızca test şemasında yeniden aktif). SMS orada açılarak sınanır.
 - `BatteryDefaultsIntegrationTest` varsayılan ayarlarla: batarya LOGIN → PARAGRAPH, SMS kapalı, V9 sonrası görevler. Paragraf akışı (giriş → paragraf → Bitir → `COMPLETED`), paragrafta yapıştırma (`PASTE_IN_TEST`) ve 5 profil oturumundan sonra toplam riskin iki segmentin ağırlıklı ortalaması olduğu (0,4 / 0,6) burada sınanır. `BankApiIntegrationTest`, `PARAGRAPH` ağırlığını 0'layarak eski `DASHBOARD,TRANSFER` bataryasıyla çalışır.
-- Not: `BackendApplicationTests` `.env`'deki geliştirme veritabanına bağlanır; V7 orada da uygulandı (2026-12-19).
+- Bütün testler yerel Docker'daki ayrı `neuralid_test` veritabanında çalışır; geliştirme ve ortak veritabanına bağlanmaz (aşağıda "Ortak veritabanı"). Entegrasyon testleri bu veritabanında kendi şemalarını açıp siler.
 
 ### Sıradaki adımlar
 
@@ -104,6 +104,42 @@ Danışman onayıyla, gerçek katılımcı toplanana kadar sistem **simüle kull
 - Kişiler arası fark yalnızca bu birkaç parametreden gelir. Saldırganın ritmi kendi kişiliğinden ve sabit bir "yabancılık" çarpanından ibarettir; gerçek bir saldırgan taklit etmeye çalışabilir.
 - Fare hareketi yalnızca giriş formundaki birkaç noktaya gider; fare özellikleri şimdilik skora girmez.
 - Bu yüzden sentetik verideki EER, ayırt etme oranı ve eşikler hiçbir şey kanıtlamaz; **eşik kalibrasyonu gerçek veriyle yapılmalı**. Örnek: 8 kullanıcı ve 10 saldırıyla yapılan denemede gerçek kullanıcıların LOGIN skoru ortalaması 0,57 (0,33–1,19), saldırganlarınki 1,48 (0,58–2,52) çıktı: sıralama doğru, ama 3,0 eşiğini hiçbir saldırgan geçmedi. Bu üretecin parametrelerinin bir sonucudur; eşik bu veriye göre değiştirilmemeli.
+
+### Ortak veritabanı
+
+Ekip tek bir bulut PostgreSQL (Neon) kullanır: toplanan gerçek veri herkes için aynı yerde. Yerel Docker kişisel geliştirme ve testler için kalır.
+
+**Bağlanmak.** Ayarlar depo kökündeki `.env`'de (git'e girmez; şablon `.env.example`). Backend `DB_URL` tanımlıysa oraya bağlanır, değilse yerel Docker'a:
+
+```
+DB_URL=jdbc:postgresql://<host>/<veritabani>?sslmode=require
+DB_USER=<neon-kullanici>
+DB_PASSWORD=<neon-sifre>
+NEURALBANK_ADMIN_TOKEN=<uzun rastgele değer>
+LOCAL_DB_NAME=neuralid
+LOCAL_DB_USER=neuralid
+LOCAL_DB_PASSWORD=<yerel Docker şifresi>
+```
+
+- Host ve veritabanı adı Neon panelindeki bağlantı bilgisinden (ör. `ep-…-123456.eu-central-1.aws.neon.tech`, `neondb`). Kullanıcı ve şifre adrese değil `DB_USER` / `DB_PASSWORD`'a yazılır. Öneri: `-pooler` içermeyen (doğrudan) adres; Flyway migration sırasında oturum düzeyinde kilit kullanır, işlem düzeyinde havuzlama (PgBouncer) bununla sorun çıkarabilir.
+- `LOCAL_DB_*` yerel Docker'ındır (docker compose ve testler). `DB_USER` / `DB_PASSWORD` artık yalnızca ortak veritabanınındır; `DB_URL`'siz eski `.env`'ler (`DB_NAME` / `DB_USER` / `DB_PASSWORD` yerel Docker'ı gösterir) değişmeden çalışır.
+- `NEURALBANK_ADMIN_TOKEN`: admin paneli ve sentetik kayıt bu token'ı ister. Ortak veritabanında herkesin bildiği varsayılan (`neuralbank-demo-admin`) kalırsa backend açılışta uyarı yazar. Uzun rastgele bir değer üretin (ör. `openssl rand -hex 24`), ekip içinde güvenli bir kanaldan paylaşın.
+- Backend açılışta hangi veritabanına bağlandığını yazar (adres; kullanıcı ve şifre değil): `Veritabanı: ORTAK (host:5432/db)` ya da `Veritabanı: yerel (…)`.
+
+**Kural: backend'i başlatmadan önce her zaman `git pull`.** Flyway migration'ları backend açılırken uygulanır, ortak veritabanında herkes için:
+
+- Eski kodla açılan backend, veritabanında kendinden yeni bir migration görünce varsayılan olarak onu yok sayar ve yeni şemayla uyarısız çalışır; yanlış ya da eksik veri yazabilir.
+- Henüz merge edilmemiş bir dalın migration'ı ortak veritabanına uygulanırsa herkesi etkiler ve aynı numaralı başka bir migration (ör. iki dalda farklı V9) gelince checksum hatası yüzünden kimsenin backend'i açılmaz. Yeni migration'ı önce yerel Docker'da deneyin; ortak veritabanına yalnızca ortak daldan (`git pull` sonrası) bağlanın.
+- Uygulanmış bir migration dosyası değiştirilmez; düzeltme yeni bir migration'dır.
+
+**Testler neden her zaman yerelde.** Entegrasyon testleri şemaları Flyway `clean` ile siler, test verisi yazar ve `DROP SCHEMA` çalıştırır; ortak veritabanında bu gerçek veriyi yok eder. Bu yüzden:
+
+- `src/test/resources/config/application.properties` testlerin bağlantısını yerel `neuralid_test` veritabanına sabitler (`TEST_DB_NAME` ile değişir; yoksa ilk testte oluşturulur). `DB_URL` testlerde hiç okunmaz; kullanıcı `LOCAL_DB_USER` / `LOCAL_DB_PASSWORD`.
+- `TestDatabaseGuard` her Spring test bağlamından önce adresi denetler: adres `neon.tech` içeriyorsa, yerel değilse ya da test veritabanı değilse testler "TESTLER DURDURULDU" hatasıyla durur (ör. biri `SPRING_DATASOURCE_URL`'i ortak veritabanına çevirirse). Denendi: `DB_URL` Neon'u gösterirken testler yerelde geçer; datasource adresi Neon'a çevrilince durur.
+
+**Sentetik veri ortak veritabanında.** `generate.py` veriyi backend API'si üzerinden yazar: backend hangi veritabanına bağlıysa veri oraya gider ve herkes görür (admin'de "Sentetik" etiketi, panelde ayrı). Token `NEURALBANK_ADMIN_TOKEN`'dan (ortam ya da `.env`). `clear.py`, `DB_URL` tanımlıysa ortak veritabanını hedefler: başta "ORTAK veritabanı" uyarısı, silmeden önce "evet"ten ayrı olarak büyük harflerle "ORTAK" yazılması istenir; `--local` yerel Docker'ı seçer. psql yerel `neuralid-db` container'ında çalışır; ortak veritabanının kullanıcı ve şifresi komut satırına değil ortam değişkeniyle geçer. `export.sh` ve `rescore_p10.py` şimdilik yalnızca yerel container'ı okur.
+
+**Yerel Docker'a dönmek.** `.env`'de `DB_URL`, `DB_USER`, `DB_PASSWORD` satırlarının üçünü de `#` ile kapatın ve backend'i yeniden başlatın; açılışta `Veritabanı: yerel (localhost:5432/neuralid)` görünmeli. Yalnızca `DB_URL`'i kapatırsanız backend yerel Docker'a Neon kullanıcısıyla bağlanmaya çalışır ve açılmaz. Yerel container: `docker compose up -d` (`LOCAL_DB_*` ile).
 
 ---
 

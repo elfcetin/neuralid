@@ -229,7 +229,7 @@ Demo göstergesi, karar paneli ve sonuç ekranının nedenleri. Arayüz her segm
 
 ## Analist
 
-Arayüz: `/admin` (aynı frontend, ayrı sayfa). Tüm `/admin` uç noktaları `X-Admin-Token` başlığı ister. Değer `application.properties`'teki `neuralbank.admin.token` (varsayılan `neuralbank-demo-admin`; `.env`'de `NEURALBANK_ADMIN_TOKEN` ile değiştirilebilir). Demo için basit, paylaşılan bir token: kullanıcı ya da rol yok. Başlık yoksa ya da değer farklıysa, uç nokta var olsun olmasın 401:
+Arayüz: `/admin` (aynı frontend, ayrı sayfa). Tüm `/admin` uç noktaları `X-Admin-Token` başlığı ister. Değer `application.properties`'teki `neuralbank.admin.token` (varsayılan `neuralbank-demo-admin`; `.env`'de `NEURALBANK_ADMIN_TOKEN` ile değiştirilir; ortak veritabanına bağlıyken varsayılan kalırsa backend açılışta uyarı yazar, bkz. PLAN.md "Ortak veritabanı"). Demo için basit, paylaşılan bir token: kullanıcı ya da rol yok. Başlık yoksa ya da değer farklıysa, uç nokta var olsun olmasın 401:
 
 ```json
 {"status":401,"error":"Unauthorized","code":"ADMIN_TOKEN_INVALID","message":"Missing or invalid X-Admin-Token"}

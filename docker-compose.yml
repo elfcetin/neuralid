@@ -2,10 +2,12 @@ services:
   postgres:
       image: postgres:17
       container_name: neuralid-db
+      # Yalnızca yerel geliştirme ve testler için. DB_USER / DB_PASSWORD ortak veritabanınındır (Neon),
+      # burada kullanılmaz (docs/PLAN.md, "Ortak veritabanı").
       environment:
-        POSTGRES_DB: ${DB_NAME}
-        POSTGRES_USER: ${DB_USER}
-        POSTGRES_PASSWORD: ${DB_PASSWORD}
+        POSTGRES_DB: ${LOCAL_DB_NAME:-neuralid}
+        POSTGRES_USER: ${LOCAL_DB_USER:-neuralid}
+        POSTGRES_PASSWORD: ${LOCAL_DB_PASSWORD:?.env'de LOCAL_DB_PASSWORD tanımlı olmalı (bkz. .env.example)}
       ports:
         - "5432:5432"
       volumes:

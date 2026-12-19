@@ -39,7 +39,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Testler sırayla veri ekler (boş → 4 kişi → 6 gerçek + 2 saldırgan → sentetik işaret). Ayrı şema.
  */
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:postgresql://localhost:5432/${DB_NAME}?currentSchema=" + PublicStatsIntegrationTest.SCHEMA,
+        "spring.datasource.url=${neuralid.test.jdbc-url}?currentSchema=" + PublicStatsIntegrationTest.SCHEMA,
         "spring.flyway.default-schema=" + PublicStatsIntegrationTest.SCHEMA,
         "spring.flyway.schemas=" + PublicStatsIntegrationTest.SCHEMA,
         "spring.flyway.clean-disabled=false"

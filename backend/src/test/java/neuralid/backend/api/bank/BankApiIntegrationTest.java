@@ -47,7 +47,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * {@link BatteryDefaultsIntegrationTest}.
  */
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:postgresql://localhost:5432/${DB_NAME}?currentSchema=" + BankApiIntegrationTest.SCHEMA,
+        "spring.datasource.url=${neuralid.test.jdbc-url}?currentSchema=" + BankApiIntegrationTest.SCHEMA,
         "spring.flyway.default-schema=" + BankApiIntegrationTest.SCHEMA,
         "spring.flyway.schemas=" + BankApiIntegrationTest.SCHEMA,
         "spring.flyway.clean-disabled=false",

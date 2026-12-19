@@ -36,7 +36,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * application.properties'teki ayarlarla (batarya: LOGIN → PARAGRAPH; SMS kapalı) ve V9 sonrası görevlerle. Ayrı {@value #SCHEMA} şemasında; geliştirme verisine dokunmaz.
  */
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:postgresql://localhost:5432/${DB_NAME}?currentSchema=" + BatteryDefaultsIntegrationTest.SCHEMA,
+        "spring.datasource.url=${neuralid.test.jdbc-url}?currentSchema=" + BatteryDefaultsIntegrationTest.SCHEMA,
         "spring.flyway.default-schema=" + BatteryDefaultsIntegrationTest.SCHEMA,
         "spring.flyway.schemas=" + BatteryDefaultsIntegrationTest.SCHEMA,
         "spring.flyway.clean-disabled=false"

@@ -36,7 +36,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * katılımcı aynı oturumda karışamaz; admin listesi sentetik oturumları işaretler ve süzer. Ayrı şema.
  */
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:postgresql://localhost:5432/${DB_NAME}?currentSchema=" + SyntheticParticipantIntegrationTest.SCHEMA,
+        "spring.datasource.url=${neuralid.test.jdbc-url}?currentSchema=" + SyntheticParticipantIntegrationTest.SCHEMA,
         "spring.flyway.default-schema=" + SyntheticParticipantIntegrationTest.SCHEMA,
         "spring.flyway.schemas=" + SyntheticParticipantIntegrationTest.SCHEMA,
         "spring.flyway.clean-disabled=false",
