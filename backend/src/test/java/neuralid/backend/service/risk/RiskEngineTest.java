@@ -277,7 +277,9 @@ class RiskEngineTest {
         assertEquals(350, custom.rules().pastePassword().points());      // verilmeyen varsayılan kalır
 
         assertThrows(Exception.class, () -> bind(Map.of("neuralbank.risk.block-at", "400")));
-        assertThrows(Exception.class, () -> bind(Map.of("neuralbank.risk.weights.TRANSFER", "0")));
+        assertThrows(Exception.class, () -> bind(Map.of("neuralbank.risk.weights.TRANSFER", "-0.1")));
+        // 0 burada geçerli (bataryada olmayan segment); bataryadakinin pozitifliğini BatteryPlan denetler
+        assertEquals(0.0, bind(Map.of("neuralbank.risk.weights.TRANSFER", "0")).weightOf(TaskType.TRANSFER));
         assertThrows(Exception.class, () -> bind(Map.of("neuralbank.risk.rules.bot-typing.points", "-1")));
     }
 

@@ -1,6 +1,6 @@
 # Davranışsal test bataryası API'si
 
-Durum (2026-12-19, `feature/cognitive-battery`): NeuralBank'in banka senaryosu kaldırıldı, doğrulama mantığı aynen kaldı. Oturum = LOGIN + sırayla yapılandırılan testler (`neuralbank.battery.tests`, şimdilik boş). `/transfer` ve `/bank/instructions` kaldırıldı; SMS doğrulaması kodda duruyor ama kapalı (`neuralbank.step-up.enabled=false`). Uç nokta yolları (`/bank-sessions/…`) ve tablo adları (`bank_session`) eski veri ve istemci kırılmasın diye şimdilik aynı. Plan ve gerekçeler: [PLAN.md](PLAN.md).
+Durum (2026-12-19, `feature/cognitive-battery`): NeuralBank'in banka senaryosu kaldırıldı, doğrulama mantığı aynen kaldı. Oturum = LOGIN + sırayla yapılandırılan testler (`neuralbank.battery.tests`, varsayılan `PARAGRAPH`). `/transfer` ve `/bank/instructions` kaldırıldı; SMS doğrulaması kodda duruyor ama kapalı (`neuralbank.step-up.enabled=false`). Uç nokta yolları (`/bank-sessions/…`) ve tablo adları (`bank_session`) eski veri ve istemci kırılmasın diye şimdilik aynı. Plan ve gerekçeler: [PLAN.md](PLAN.md).
 
 ## Genel kurallar
 
@@ -67,7 +67,7 @@ Durum (2026-12-19, `feature/cognitive-battery`): NeuralBank'in banka senaryosu k
  "tests":[],"stepUpEnabled":false}
 ```
 
-- `tests`: LOGIN'den sonra sırayla açılacak testler (`neuralbank.battery.tests`); boşsa oturum yalnızca LOGIN'dir.
+- `tests`: LOGIN'den sonra sırayla açılacak testler (`neuralbank.battery.tests`, varsayılan `["PARAGRAPH"]`); boşsa oturum yalnızca LOGIN'dir.
 - Arayüz `tests` dizisi olmayan cevabı (eski backend) reddeder ve hata gösterir; boş batarya saymaz.
 - `stepUpEnabled`: SMS doğrulaması açık mı (`neuralbank.step-up.enabled`). Arayüz DEMO'da STEP_UP/BLOCK sonrası yalnızca açıksa SMS ekranına gider.
 
@@ -111,7 +111,7 @@ Sıradaki testin segmentini açar.
 
 ### `POST /bank-sessions/{bankSessionId}/segments/{sessionId}/complete`
 
-Segmenti kapatır. Özellik çıkarma, doğrulama ve risk hesabı **bu istek içinde, sırayla** yapılır; arka planda iş kalmaz. Sıradaki son segmentse (boş bataryada LOGIN) oturum da `COMPLETED` olur; arayüz ardından "Bitir"de `/finish` çağırır.
+Segmenti kapatır. Özellik çıkarma, doğrulama ve risk hesabı **bu istek içinde, sırayla** yapılır; arka planda iş kalmaz. Sıradaki son segmentse (varsayılan bataryada PARAGRAPH, boş bataryada LOGIN) oturum da `COMPLETED` olur; arayüz ardından "Bitir"de `/finish` çağırır.
 
 `profileStatus`: `ENROLLING` (profil henüz yok ya da bu segment profile girdi) | `SCORED` | `UNSCORED` (doğrulama yapılamadı; `enrolledCount` 0). Profile yalnızca hesap sahibinin COLLECTION oturumları girer; saldırgan ve demo oturumları `enrolledCount`'u artırmaz.
 
@@ -311,14 +311,14 @@ Etkin ayarlar, salt okunur; `risk_assessment.config` ile aynı biçim:
 ```json
 // 200
 {"verificationThreshold":3.0,
- "risk":{"stepUpAt":500,"blockAt":800,"monotonic":true,"weights":{"LOGIN":1.0},
+ "risk":{"stepUpAt":500,"blockAt":800,"monotonic":true,"weights":{"LOGIN":0.4,"PARAGRAPH":0.6},
          "rules":{"pastePassword":{"points":350},"pasteInTest":{"points":150},
                   "botTyping":{"points":400,"minFlights":8,"maxMeanMs":25.0,"maxCv":0.08},
                   "passwordHesitation":{"points":150,"minMs":5000}},
          "reasons":{"topFeatures":3,"minContribution":2.0}}}
 ```
 
-`weights`: LOGIN ve bataryadaki her test için bir ağırlık; toplamları 1 (uygulama açılışta denetler). Eski kararların `config`'inde eski biçim (`{"login":…,"dashboard":…,"transfer":…}`, `pasteIban`) kalır.
+`weights`: LOGIN ve bataryadaki her test için bir pozitif ağırlık, toplamları 1 (uygulama açılışta denetler); bataryada olmayan segmentin değeri ancak 0 olabilir. Eski kararların `config`'inde eski biçim (`{"login":…,"dashboard":…,"transfer":…}`, `pasteIban`) kalır.
 
 ## Herkese açık
 

@@ -488,12 +488,13 @@ test('kayıt: şifre en az 10 karakter, harf ve rakam içermeli; kurallar formda
   expect(request.body).toMatchObject({ username: 'QXZ-91', password: NEW_PASSWORD, actorCode: 'QXZ-91' });
 });
 
-test('paragraf yazma testi: sunucunun metni gösterilir, tuşlar ham kaydedilir', async () => {
+test('paragraf yazma testi: listede adıyla görünür, metin sunucudan gelir, tuşlar ham kaydedilir; Bitir sonra açılır', async () => {
   const text = 'Kuş uçtu.';
   const server = installFakeServer({ password: PASSWORD, tests: ['PARAGRAPH'], contents: { PARAGRAPH: text } });
   await open();
   await logIn();
   expect(listStates()).toEqual(['Paragraf yazma · Sırada']);
+  expect(button('Bitir')).toBeUndefined();          // paragraf bitmeden oturum bitirilemez
 
   await click('Teste başla');
   await waitFor(() => $('test-frame-title'));
@@ -509,4 +510,7 @@ test('paragraf yazma testi: sunucunun metni gösterilir, tuşlar ham kaydedilir'
   expect(events.filter((e) => e.eventType === 'FOCUS').map((e) => e.value)).toEqual(['paragraph']);
   expect(events.filter((e) => e.eventType === 'KEYSTROKE').map((e) => e.value).join('')).toBe(text);
   expect(server.paths()).toContain('/api/v1/bank-sessions/b1/segments/PARAGRAPH-2/complete');
+  expect(button('Teste başla')).toBeUndefined();
+  await finish();
+  expect(server.paths()).toContain('/api/v1/bank-sessions/b1/finish');
 });

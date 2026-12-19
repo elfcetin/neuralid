@@ -20,8 +20,9 @@ public record RiskProperties(
         // true: toplam risk oturum içinde düşmez (önceki en yüksek değer korunur)
         @DefaultValue("true") boolean monotonic,
         // Segmentlerin davranış riskindeki ağırlığı (neuralbank.risk.weights.<SEGMENT>); skorlanmamış
-        // segmentin payı diğerlerine dağılır. LOGIN ve bataryadaki her test için tanımlı olmalı ve toplamları
-        // 1 olmalı (BatteryPlan açılışta denetler). Tanımsızsa yalnızca LOGIN = 1.
+        // segmentin payı diğerlerine dağılır. LOGIN ve bataryadaki her test için tanımlı ve pozitif olmalı,
+        // toplamları 1 (BatteryPlan açılışta denetler); bataryada olmayan segmentin değeri ancak 0 olabilir.
+        // Tanımsızsa yalnızca LOGIN = 1.
         Map<TaskType, Double> weights,
         @DefaultValue Rules rules,
         @DefaultValue Reasons reasons) {
@@ -59,8 +60,9 @@ public record RiskProperties(
         }
         weights = weights == null || weights.isEmpty()
                 ? Map.of(TaskType.LOGIN, 1.0) : Collections.unmodifiableMap(new EnumMap<>(weights));
-        if (!weights.values().stream().allMatch(w -> w != null && w > 0)) {
-            throw new IllegalArgumentException("neuralbank.risk.weights must be positive");
+        // 0: bataryada olmayan segment (BatteryPlan bataryadakilerin pozitif olmasını ister)
+        if (!weights.values().stream().allMatch(w -> w != null && w >= 0)) {
+            throw new IllegalArgumentException("neuralbank.risk.weights must not be negative");
         }
         if (rules.pastePassword.points < 0 || rules.pasteInTest.points < 0 || rules.botTyping.points < 0
                 || rules.passwordHesitation.points < 0) {

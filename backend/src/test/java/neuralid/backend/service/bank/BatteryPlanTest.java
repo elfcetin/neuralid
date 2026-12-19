@@ -44,6 +44,20 @@ class BatteryPlanTest {
                 () -> plan(List.of(), Map.of(TaskType.LOGIN, 0.5, TaskType.TRANSFER, 0.5)));
         assertThrows(IllegalArgumentException.class,
                 () -> plan(List.of(TaskType.TRANSFER), Map.of(TaskType.LOGIN, 0.5, TaskType.TRANSFER, 0.6)));
+        // Bataryadaki segmentin ağırlığı 0 olamaz (toplam 1 tutsa da)
+        assertThrows(IllegalArgumentException.class,
+                () -> plan(List.of(TaskType.TRANSFER), Map.of(TaskType.LOGIN, 1.0, TaskType.TRANSFER, 0.0)));
+    }
+
+    // Varsayılan ayarlardan gelen bir test anahtarı silinemez; bataryada değilse 0'lanır
+    @Test
+    void weightOfASegmentOutsideTheBatteryMayOnlyBeZero() {
+        BatteryPlan p = plan(List.of(TaskType.TRANSFER),
+                Map.of(TaskType.LOGIN, 0.5, TaskType.TRANSFER, 0.5, TaskType.PARAGRAPH, 0.0));
+        assertEquals(List.of(TaskType.LOGIN, TaskType.TRANSFER), p.segments());
+        assertThrows(IllegalArgumentException.class,
+                () -> plan(List.of(TaskType.TRANSFER),
+                        Map.of(TaskType.LOGIN, 0.4, TaskType.TRANSFER, 0.5, TaskType.PARAGRAPH, 0.1)));
     }
 
     @Test

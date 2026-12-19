@@ -8,11 +8,11 @@ Durum: **1. adım (yapı dönüşümü) commit edildi (2e45884). 2. adım (görs
 
 ### Oturumun yapısı
 
-- **Oturum = LOGIN + sırayla N test.** Sıra `neuralbank.battery.tests` (virgülle TaskType adları; şimdilik boş, yani oturum yalnızca LOGIN). Her test bir `TaskType` ve kendi `FeatureExtractor`'ı; segment = `task_session` modeli değişmedi.
+- **Oturum = LOGIN + sırayla N test.** Sıra `neuralbank.battery.tests` (virgülle TaskType adları; varsayılan `PARAGRAPH`: oturum = LOGIN → paragraf yazma. Boş bırakılırsa oturum yalnızca LOGIN). Her test bir `TaskType` ve kendi `FeatureExtractor`'ı; segment = `task_session` modeli değişmedi.
 - **Yeni test eklemek:** `TaskType` değeri + `FeatureExtractor` @Component + frontend bileşeni (`frontend/src/bank/tests.js`, adı `flow.js`'teki `SEGMENT_LABELS`) + `neuralbank.risk.weights.<TEST>` + task satırı ve CHECK değeri için yeni bir Flyway migration.
-- **Risk ağırlıkları** config'den (`neuralbank.risk.weights.<SEGMENT>`): LOGIN ve listedeki her test için tanımlı olmalı, toplamları 1 (±1e-6). `BatteryPlan` açılışta denetler; tutmazsa uygulama başlamaz. Varsayılan `LOGIN=1.0`. Test eklenince LOGIN'in payı yeniden dağıtılmalı.
+- **Risk ağırlıkları** config'den (`neuralbank.risk.weights.<SEGMENT>`): LOGIN ve listedeki her test için tanımlı olmalı, bataryadakiler pozitif, toplamları 1 (±1e-6). `BatteryPlan` açılışta denetler; tutmazsa uygulama başlamaz. Varsayılan `LOGIN=0.4`, `PARAGRAPH=0.6`. Test eklenince LOGIN'in payı yeniden dağıtılmalı. Bataryada olmayan bir segmentin ağırlığı ancak 0 olabilir: varsayılan ayarlardan gelen anahtar silinemediği için başka bataryalı bir yapılandırma (ör. `BankApiIntegrationTest`) onu 0'lar.
 - **Segment sırası** artık enum sırası değil, açılış sırası (`task_session.started_at`): risk motorundaki "önceki segmentler" ve admin sorguları buna göre. Eski 47 oturumda son karar iki sıralamada da aynı çıktı.
-- **Oturumun bitişi:** sıradaki son segment kapanınca oturum `COMPLETED` (boş bataryada LOGIN'den sonra). `complete` cevabında `nextSegment` ve `sessionCompleted`. Arayüzdeki "Bitir" ayrıca `POST …/finish` çağırır (tekrarı sorun değil; segment kaldıysa 409 `SESSION_NOT_FINISHED`). Yarım bırakılmış (ABANDONED) segmenti olan oturum tamamlanmış sayılmaz.
+- **Oturumun bitişi:** sıradaki son segment kapanınca oturum `COMPLETED` (varsayılan bataryada PARAGRAPH'tan, boş bataryada LOGIN'den sonra). `complete` cevabında `nextSegment` ve `sessionCompleted`. Arayüzdeki "Bitir" ayrıca `POST …/finish` çağırır (tekrarı sorun değil; segment kaldıysa 409 `SESSION_NOT_FINISHED`). Yarım bırakılmış (ABANDONED) segmenti olan oturum tamamlanmış sayılmaz.
 - **Profil** oturumun COMPLETED olmasına bağlı değil: hesap sahibinin COLLECTION modundaki PROCESSED segmentlerinden kurulur (`BehaviorVectorRepository.findForParticipant`).
 - **Demo sonucu:** son segmentin kararı. ALLOW "Kimlik doğrulandı", STEP_UP "Şüpheli", BLOCK "Reddedildi". Transfer olmadığı için BLOCK da yalnızca sonuçtur, akış kesilmez. COLLECTION'da sonuç gösterilmez.
 - **SMS step-up** silinmedi, `neuralbank.step-up.enabled=false` ile kapalı: uç noktalar 409 `STEP_UP_DISABLED`, giriş cevabında `stepUpEnabled=false`, arayüz SMS ekranına gitmez. Açılırsa DEMO'da sırada test varken STEP_UP/BLOCK'ta SMS istenir. SMS geçilince yalnızca STEP_UP `ALLOW`'a döner, BLOCK kalır (eskiden transferden önceki BLOCK da `ALLOW` oluyordu; o kural transfere bağlıydı).
@@ -38,7 +38,7 @@ LOGIN segmenti (kullanıcı adı + şifre, yalnızca kategori ve zamanlama, BCry
 ### Testler
 
 - `BankApiIntegrationTest` genel mekanizmayı `neuralbank.battery.tests=DASHBOARD,TRANSFER` ile sınar: gerçek test olmadığı için extractor'ı hazır eski iki tip test yerine geçer (yalnızca test şemasında yeniden aktif). SMS orada açılarak sınanır.
-- `BatteryDefaultsIntegrationTest` varsayılan ayarlarla: boş batarya, SMS kapalı, V7 sonrası görevler.
+- `BatteryDefaultsIntegrationTest` varsayılan ayarlarla: batarya LOGIN → PARAGRAPH, SMS kapalı, V9 sonrası görevler. Paragraf akışı (giriş → paragraf → Bitir → `COMPLETED`), paragrafta yapıştırma (`PASTE_IN_TEST`) ve 5 profil oturumundan sonra toplam riskin iki segmentin ağırlıklı ortalaması olduğu (0,4 / 0,6) burada sınanır. `BankApiIntegrationTest`, `PARAGRAPH` ağırlığını 0'layarak eski `DASHBOARD,TRANSFER` bataryasıyla çalışır.
 - Not: `BackendApplicationTests` `.env`'deki geliştirme veritabanına bağlanır; V7 orada da uygulandı (2026-12-19).
 
 ### Sıradaki adımlar
@@ -50,14 +50,14 @@ LOGIN segmenti (kullanıcı adı + şifre, yalnızca kategori ve zamanlama, BCry
 | 3 | Tanıtım sitesi (`/`), uygulama `/test`'e, herkese açık `GET /public/stats` | ✅ f997fb7 |
 | 4 | Sentetik veri üreteci (aşağıda "Sentetik veri") | ✅ uygulandı |
 | 5+ | Testlerin eklenmesi (her biri: enum + extractor + bileşen + ağırlık + migration + üreteçte segment fonksiyonu) | |
-| 5a | Tasarlanmış paragraf yazma testi (`PARAGRAPH`, aşağıda "Paragraf yazma testi") | ✅ uygulandı; bataryada henüz kapalı |
+| 5a | Tasarlanmış paragraf yazma testi (`PARAGRAPH`, aşağıda "Paragraf yazma testi") | ✅ uygulandı; varsayılan olarak açık (LOGIN 0,4 / PARAGRAPH 0,6) |
 
 ### Paragraf yazma testi (`PARAGRAPH`)
 
 - **Metin** `ParagraphFeatureExtractor.TEXT` (318 karakter, 45 kelime): gündelik, nötr bir paragraf. Türkçede sık geçen 11 harf çifti (`la, ar, en, er, le, ak, ka, al, da, ım, yo`) her oturumda **en az 4 kez** yazılacak şekilde seçildi; ayrıca ç, ğ, ı, ö, ş, ü, büyük harfler, virgül ve nokta var. Tek örnekli çiftin süresi oturumdan oturuma çok oynar, birkaç örneğin ortalaması profili kararlı tutar. Testler (`ParagraphFeatureExtractorTest`) çiftlerin sıklığını ve metnin V9'daki kopyasıyla aynı olduğunu denetler.
 - **İstemci** metni segment açılış cevabındaki `content`'ten alır (V9 task satırı); kopyalanamaz, yapıştırma engellenir (PASTE yine kaydedilir → `PASTE_IN_TEST`), Enter satır açmaz, yazım denetimi ve otomatik düzeltme kapalı. Hata engellemez; paragrafın %95'i yazılınca "Devam" açılır. Alan (`paragraph`) hassas değil: tuşun kendisi kaydedilir (metin sabit).
 - **Özellikler** (`para_` önekli, `BankField.PARAGRAPH`): dwell/flight ortalama-sapma, toplam yazma süresi, duraksama ve düzeltme sayısı; metinde ≥ 4 kez geçen her harf ve boşluk için `para_dwell_<c>`; 11 çift için `para_flight_<a>_<b>`; kelime sınırı `para_flight_LETTER_SPACE` / `SPACE_LETTER`. Toplam 48 özellik. LOGIN gibi yalnızca alan özellikleri skorlanır (fare, yapıştırma, sekme sayısı vektörde durur). `BOT_TYPING` paragraf alanına da uygulanır.
-- **Açmak:** `neuralbank.battery.tests=PARAGRAPH` ve ağırlıklar (ör. `LOGIN=0.5`, `PARAGRAPH=0.5`). Varsayılan bilerek boş bırakıldı: entegrasyon testleri (`BatteryDefaultsIntegrationTest` vb.) boş bataryayı varsayıyor; batarya kurulunca birlikte güncellenmeli.
+- **Varsayılan olarak açık:** `neuralbank.battery.tests=PARAGRAPH`, ağırlıklar `LOGIN=0.4`, `PARAGRAPH=0.6`. Test listesinde "Paragraf yazma" adıyla görünür; "Bitir" ancak paragraf tamamlanınca çıkar. Kapatmak için listeyi boşaltıp `LOGIN=1.0` yapın (`PARAGRAPH` anahtarı silinir ya da 0 olur). Paragraf profili de 5 genuine COLLECTION oturumundan kurulur: mevcut kullanıcıların PARAGRAPH profili sıfırdan oluşur; profil kurulana kadar paragraf segmenti ENROLLING'dir ve toplam riske yalnızca LOGIN girer.
 - **Sentetik veri:** `generate.py`'de `paragraph_events` (ham tuşlar, Türkçe Q klavye konumları, Shift/CapsLock/küçük harf alışkanlığı, yanlış tuş + Backspace). Üreteç metni sunucunun `content`'inden alır.
 - **Açık:** `analysis/neuralbank_eval.py` segment listesine `PARAGRAPH` henüz eklenmedi (sabit liste; eksik segment için uyarı veriyor, testleri buna göre).
 

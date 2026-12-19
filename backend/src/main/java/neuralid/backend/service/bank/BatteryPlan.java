@@ -14,8 +14,10 @@ import java.util.Map;
  * değeri + FeatureExtractor + frontend bileşeni + {@code neuralbank.risk.weights.<TEST>} (+ task satırı için
  * bir migration).
  *
- * <p>Açılışta denetlenir: testler tekrarsız ve LOGIN değil; ağırlıklar tam olarak bu segmentler için tanımlı
- * ve toplamları 1.
+ * <p>Açılışta denetlenir: testler tekrarsız ve LOGIN değil; ağırlıklar bu segmentlerin her biri için tanımlı
+ * ve pozitif, toplamları 1. Bataryada olmayan bir segmente ağırlık verilmişse 0 olmalı: varsayılan
+ * ayarlardaki bir testi kapatan yapılandırma (ör. başka bataryalı bir entegrasyon testi) onun anahtarını
+ * silemez, ama 0'layabilir.
  */
 @Component
 public class BatteryPlan {
@@ -38,9 +40,19 @@ public class BatteryPlan {
     }
 
     static void validateWeights(List<TaskType> order, Map<TaskType, Double> weights) {
-        if (!weights.keySet().equals(new HashSet<>(order))) {
-            throw new IllegalArgumentException("neuralbank.risk.weights must be defined exactly for " + order
+        if (!weights.keySet().containsAll(new HashSet<>(order))) {
+            throw new IllegalArgumentException("neuralbank.risk.weights must be defined for " + order
                     + ", got " + weights.keySet());
+        }
+        for (Map.Entry<TaskType, Double> e : weights.entrySet()) {
+            boolean inBattery = order.contains(e.getKey());
+            if (inBattery && e.getValue() <= 0) {
+                throw new IllegalArgumentException("neuralbank.risk.weights." + e.getKey() + " must be positive");
+            }
+            if (!inBattery && e.getValue() != 0) {
+                throw new IllegalArgumentException("neuralbank.risk.weights." + e.getKey()
+                        + " must be 0: not in the battery " + order);
+            }
         }
         double sum = order.stream().mapToDouble(weights::get).sum();
         if (Math.abs(sum - 1.0) > WEIGHT_SUM_TOLERANCE) {

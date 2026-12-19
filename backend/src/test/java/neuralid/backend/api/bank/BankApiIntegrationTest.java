@@ -57,6 +57,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "neuralbank.risk.weights.LOGIN=0.35",
         "neuralbank.risk.weights.DASHBOARD=0.15",
         "neuralbank.risk.weights.TRANSFER=0.5",
+        // application.properties PARAGRAPH=0.6 verir; bu test eski bataryayı kullanır
+        "neuralbank.risk.weights.PARAGRAPH=0",
         "neuralbank.step-up.enabled=true"
 })
 @AutoConfigureMockMvc
