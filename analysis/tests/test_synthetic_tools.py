@@ -3,6 +3,7 @@
 Modüller dosya yolundan yüklenir: analysis/synthetic.py (sahte vektör verisi) ile ad çakışmasın.
 """
 import importlib.util
+import dataclasses
 import random
 import statistics
 import sys
@@ -149,12 +150,14 @@ def test_unknown_test_segment_has_no_generator():
 
 
 # Paragrafın sunucudaki kopyası (V9 migration'ı, task.content)
-MIGRATION = Path(__file__).resolve().parents[2] / "backend/src/main/resources/db/migration/V9__paragraph_test.sql"
-PARAGRAPH = MIGRATION.read_text(encoding="utf-8").split("'PARAGRAPH', 1,")[1].split("'")[1]
+REPO = Path(__file__).resolve().parents[2]
+# Etkin paragraf metni (V10 eski metnin task'ını pasifleştirip yenisini ekler)
+PARAGRAPH_MIGRATION = REPO / "backend/src/main/resources/db/migration/V10__paragraph_text.sql"
+PARAGRAPH = PARAGRAPH_MIGRATION.read_text(encoding="utf-8").split("'PARAGRAPH', 1,")[1].split("'")[1]
 
 
-def paragraph_session(seed, persona_seed=1):
-    persona = gen.Persona.sample(random.Random(persona_seed))
+def paragraph_session(seed, persona_seed=1, habits=None):
+    persona = dataclasses.replace(gen.Persona.sample(random.Random(persona_seed)), paragraph=habits)
     creds = gen.Credentials("SYN01", "x", ())
     return gen.paragraph_events(gen.Typist(persona, random.Random(seed)), creds, 1_700_000_000_000, PARAGRAPH), persona
 
@@ -171,16 +174,86 @@ def retyped(events):
 
 
 def test_paragraph_events_type_the_paragraph_with_raw_keys():
-    assert PARAGRAPH.startswith("Sabah") and len(PARAGRAPH) > 300
+    assert PARAGRAPH.startswith("sisli bir kış akşamı") and len(PARAGRAPH) > 300
     for persona_seed in range(30):
-        events, persona = paragraph_session(seed=persona_seed, persona_seed=persona_seed)
+        habits = gen.ParagraphHabits.sample(random.Random(persona_seed))
+        events, persona = paragraph_session(seed=persona_seed, persona_seed=persona_seed, habits=habits)
         assert [e["value"] for e in events if e["eventType"] == "FOCUS"] == ["paragraph"]
-        # Küçük harf alışkanlığı olan kişi büyük harfleri küçük yazar
+        # Küçük harf alışkanlığı olan kişi büyük harfleri küçük yazar (metinde büyük harf yok)
         expected = PARAGRAPH if persona.caps_style != "lower" else "".join(gen.tr_lower(c) for c in PARAGRAPH)
-        assert retyped(events) == expected
+        typed = retyped(events)
+        # Düzeltilmeyen yanlışlar kalabilir: aynı uzunluk, farklar yalnızca komşu tuşta ve az
+        assert len(typed) == len(expected)
+        wrong = [(w, t) for w, t in zip(expected, typed) if w != t]
+        assert all(t in gen.neighbor_keys(w) for w, t in wrong)
+        assert len(wrong) <= 0.05 * len(expected)
         assert [e["sequenceNo"] for e in events] == list(range(len(events)))
         assert all(e["timestamp"] <= f["timestamp"] for e, f in zip(events, events[1:]))
         gen.check_human(events)
+
+
+def test_keyboard_positions_follow_turkish_q():
+    """Üretecin tuş konumları backend TurkishQKeyboard / digraphs.py ile aynı: ı ve i ayrı tuş, virgül orta satırda."""
+    assert gen.KEY_POS["ı"] == (7.5, 1.0) and gen.KEY_POS["i"] == (10.75, 2.0)
+    assert gen.KEY_POS[","] == (11.75, 2.0) and gen.KEY_POS["."] == (10.25, 3.0)
+    assert gen.KEY_POS["ş"] == (9.75, 2.0) and gen.KEY_POS["ç"] == (9.25, 3.0) and gen.KEY_POS["ö"] == (8.25, 3.0)
+    assert gen.KEY_POS["ğ"] == (10.5, 1.0) and gen.KEY_POS["ü"] == (11.5, 1.0)
+    java = (REPO / "backend/src/main/java/neuralid/backend/service/extraction/TurkishQKeyboard.java").read_text(encoding="utf-8")
+    for row in ("qwertyuıopğü", "asdfghjklşi,", "<zxcvbnmöç."):
+        assert f'"{row}"' in java
+    assert "ı" not in gen.neighbor_keys("i") and "o" in gen.neighbor_keys("ı")
+
+
+def paragraph_timing(habits, seeds=range(8)):
+    """Aynı kişinin (persona 1) paragraf oturumlarında uzak/yakın geçiş, Türkçe/diğer geçiş ortalaması (ms)."""
+    far, near, turkish, other = [], [], [], []
+    for seed in seeds:
+        events, _ = paragraph_session(seed=seed, habits=habits)
+        keys = [e for e in events if e["eventType"] in ("KEYSTROKE", "DELETION")]
+        for a, b in zip(keys, keys[1:]):
+            if a["eventType"] != "KEYSTROKE" or b["eventType"] != "KEYSTROKE":
+                continue
+            x, y = a["value"], b["value"]
+            if not (x.isalpha() and y.isalpha() and x in gen.tq.KEYS and y in gen.tq.KEYS) or x == y:
+                continue
+            gap = b["timestamp"] - a["timestamp"]
+            d = gen.tq.distance(x, y)
+            (far if d >= gen.tq.FAR_MIN else near if d <= gen.tq.NEAR_MAX else []).append(gap)
+            (turkish if y in gen.tq.TURKISH else other).append(gap)
+    mean = lambda v: sum(v) / len(v)  # noqa: E731
+    return mean(far), mean(near), mean(turkish), mean(other)
+
+
+def test_paragraph_habits_shape_distance_turkish_and_errors():
+    base = gen.ParagraphHabits.neutral()
+    slow_far = dataclasses.replace(base, distance_ms=20, alternation_ms=0)
+    flat = dataclasses.replace(base, distance_ms=0, alternation_ms=0, same_finger_ms=0, turkish_ms=0)
+    f_far, f_near, *_ = paragraph_timing(slow_far)
+    n_far, n_near, n_tr, n_other = paragraph_timing(flat)
+    assert f_far - f_near > n_far - n_near + 50           # kişiye özgü uzaklık etkisi
+    _, _, t_tr, t_other = paragraph_timing(dataclasses.replace(flat, turkish_ms=80))
+    assert t_tr - t_other > n_tr - n_other + 40           # Türkçe harf yavaşlığı
+
+    # Hata alışkanlığı: hiç yanlış yok / hep düzeltir / hiç düzeltmez
+    def errors(habits):
+        events, _ = paragraph_session(seed=5, habits=habits)
+        typed = retyped(events)
+        deletions = sum(e["eventType"] == "DELETION" for e in events)
+        return deletions, sum(a != b for a, b in zip(typed, PARAGRAPH))
+    assert errors(dataclasses.replace(base, error_prob=0.0)) == (0, 0)
+    fixed = errors(dataclasses.replace(base, error_prob=0.08, correct_share=1.0))
+    left = errors(dataclasses.replace(base, error_prob=0.08, correct_share=0.0))
+    assert fixed[0] > 5 and fixed[1] == 0
+    assert left[0] == 0 and left[1] > 5
+
+
+def test_paragraph_habits_do_not_change_login_events():
+    """Paragraf alışkanlıkları ayrı rastgele diziden: kişinin diğer alanları ve LOGIN olayları aynı kalır."""
+    rng_a, rng_b = random.Random(7), random.Random(7)
+    a = gen.Persona.sample(rng_a)
+    b = dataclasses.replace(gen.Persona.sample(rng_b), paragraph=gen.ParagraphHabits.sample(random.Random("7:paragraph:0")))
+    assert dataclasses.replace(b, paragraph=None) == a
+    assert rng_a.random() == rng_b.random()
 
 
 def test_paragraph_events_are_reproducible_and_need_the_text():

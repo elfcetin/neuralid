@@ -213,3 +213,8 @@
   padding-left: 18px;
   font-size: 0.875rem;
 }
+
+/* Segment özeti (paragraf): satırlar admin-facts ızgarasına girer */
+.admin-fact {
+  display: contents;
+}

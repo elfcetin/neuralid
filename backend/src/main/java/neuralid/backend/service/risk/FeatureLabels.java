@@ -7,7 +7,9 @@ import neuralid.backend.service.extraction.CodeEntryFeatureExtractor;
 import neuralid.backend.service.extraction.FeatureVector;
 import neuralid.backend.service.extraction.KeyCategories;
 import neuralid.backend.service.extraction.MouseFeatureExtractor;
+import neuralid.backend.service.extraction.ParagraphFeatureExtractor;
 import neuralid.backend.service.extraction.SegmentFeatures;
+import neuralid.backend.service.extraction.TurkishQKeyboard.DigraphClass;
 import neuralid.backend.service.extraction.TypingFeatureExtractor;
 
 import java.util.Locale;
@@ -32,7 +34,22 @@ final class FeatureLabels {
             Map.entry(AbstractFeatureExtractor.MOUSE_STRAIGHTNESS_MEAN, "fare hareketinin düzlüğü"),
             Map.entry(MouseFeatureExtractor.TARGET_MOVE_TIME_MEAN_MS, "menüye hareket süresi"),
             Map.entry(SegmentFeatures.PASTE_COUNT, "yapıştırma sayısı"),
-            Map.entry(SegmentFeatures.TAB_SWITCH_COUNT, "sekme değiştirme sayısı"));
+            Map.entry(SegmentFeatures.TAB_SWITCH_COUNT, "sekme değiştirme sayısı"),
+            Map.entry(ParagraphFeatureExtractor.TURKISH_DWELL_MEAN_MS, "Türkçe harflere (ç ğ ı ö ş ü) basılı tutma süresi"),
+            Map.entry(ParagraphFeatureExtractor.FAR_NEAR_RATIO, "uzak / yakın tuş geçişi oranı"),
+            Map.entry(ParagraphFeatureExtractor.ERRORS_PER_100, "hata oranı (100 karakterde)"),
+            Map.entry(ParagraphFeatureExtractor.PAUSES_PER_100, "yarım saniyeyi aşan duraksama (100 tuşta)"),
+            Map.entry(ParagraphFeatureExtractor.PAUSE_TOTAL_MS, "yarım saniyeyi aşan duraksamaların toplam süresi"));
+
+    // Türkçe Q klavye harf çifti kategorileri (ParagraphFeatureExtractor.digraphMean/Median)
+    private static final Map<DigraphClass, String> DIGRAPH_CLASSES = Map.of(
+            DigraphClass.NEAR, "yakın tuşlar arası",
+            DigraphClass.MID, "orta uzaklıktaki tuşlar arası",
+            DigraphClass.FAR, "uzak tuşlar arası",
+            DigraphClass.SAME_HAND, "aynı elle",
+            DigraphClass.HAND_SWITCH, "el değiştirerek",
+            DigraphClass.SAME_FINGER, "aynı parmakla",
+            DigraphClass.TURKISH, "Türkçe harfli");
 
     // Özellik adlarındaki karakter karşılıkları (TypingFeatureExtractor.token) ve tuş kategorileri
     private static final Map<String, String> KEYS = Map.of(
@@ -84,6 +101,14 @@ final class FeatureLabels {
         String label = LABELS.get(base);
         if (label != null) {
             return label;
+        }
+        for (DigraphClass c : DigraphClass.values()) {
+            if (base.equals(ParagraphFeatureExtractor.digraphMean(c))) {
+                return DIGRAPH_CLASSES.get(c) + " geçiş süresi";
+            }
+            if (base.equals(ParagraphFeatureExtractor.digraphMedian(c))) {
+                return DIGRAPH_CLASSES.get(c) + " geçiş süresi (medyan)";
+            }
         }
         if (base.startsWith(TypingFeatureExtractor.DWELL_PREFIX)) {
             String key = base.substring(TypingFeatureExtractor.DWELL_PREFIX.length());

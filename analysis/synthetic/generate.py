@@ -47,11 +47,13 @@ import secrets
 import string
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "paragraph"))
+import digraphs as tq  # noqa: E402  Türkçe Q klavye modeli (backend TurkishQKeyboard ile aynı)
 import envfile  # noqa: E402
 
 DEFAULT_API = "http://localhost:8080"
@@ -77,14 +79,10 @@ LETTER, DIGIT, MODIFIER, NAVIGATION, ENTER, DELETION = "LETTER", "DIGIT", "MODIF
 # --------------------------------------------------------------------------- klavye geometrisi
 
 def _key_positions() -> dict[str, tuple[float, float]]:
-    """Q klavyede tuş merkezleri (tuş genişliği = 1). Uzak geçiş ek gecikmesi için."""
-    rows = [("1234567890", 0.0, 0.0), ("qwertyuiop", 0.5, 1.0), ("asdfghjkl", 0.75, 2.0), ("zxcvbnm", 1.25, 3.0)]
-    positions = {ch: (offset + i, y) for keys, offset, y in rows for i, ch in enumerate(keys)}
-    # Türkçe Q klavyenin ek tuşları (paragraf testi); ı, i'nin yerinde. Mevcut tuşların yeri değişmez ki
-    # LOGIN olayları aynı tohumla aynı kalsın.
-    positions.update({"ı": positions["i"], "ğ": (10.5, 1.0), "ü": (11.5, 1.0), "ş": (9.75, 2.0),
-                      "ö": (8.25, 3.0), "ç": (9.25, 3.0), ".": (10.25, 3.0), ",": (11.25, 3.0)})
-    return positions
+    """Türkçe Q klavyede tuş merkezleri (tuş genişliği = 1): analysis/paragraph/digraphs.py'deki model,
+    backend'in TurkishQKeyboard'u ile aynı. ı ve i ayrı tuşlar (ı üst satırda, i ş'nin sağında), virgül
+    orta satırın sonunda, nokta alt satırda."""
+    return {ch: (key.x, key.y) for ch, key in tq.KEYS.items()}
 
 
 KEY_POS = _key_positions()
@@ -126,6 +124,7 @@ class Persona:
     enter_prob: float         # Enter ile gönderme olasılığı (yoksa düğmeye tıklar)
     mouse_ms_per_px: float    # fare hızı (ters): hareket süresi ≈ mesafe × bu
     think_ms: float           # alana geçince ilk tuşa kadar ortalama bekleme
+    paragraph: "ParagraphHabits | None" = None   # paragraf testine özgü alışkanlıklar (yoksa nötr)
 
     @staticmethod
     def sample(rng: random.Random) -> "Persona":
@@ -146,6 +145,41 @@ class Persona:
             mouse_ms_per_px=rng.uniform(1.6, 3.6),
             think_ms=rng.uniform(250, 900),
         )
+
+
+@dataclass(frozen=True)
+class ParagraphHabits:
+    """Paragraf yazarken kişiye özgü alışkanlıklar (Türkçe Q klavye; aralıklar docs/PLAN.md "Sentetik veri").
+
+    Ayrı bir rastgele diziden çekilir (main: tohum + kullanıcı sırası): böylece aynı tohumla LOGIN olayları
+    bu alanların eklenmesinden etkilenmez.
+    """
+    distance_ms: float        # tuş başına uzaklık etkisi: geçiş += distance_ms × mesafe (tuş genişliği)
+    alternation_ms: float     # el değiştirirken kazanç (geçişten düşülür)
+    same_finger_ms: float     # aynı parmakla iki farklı tuşta ek gecikme
+    turkish_ms: float         # Türkçe harfe (ç ğ ı ö ş ü) geçerken ek gecikme
+    turkish_hold: float       # Türkçe harfte basılı tutma çarpanı (1 + bu)
+    error_prob: float         # karakter başına yanlış (komşu) tuşa basma olasılığı
+    correct_share: float      # yanlışların fark edilip Backspace ile düzeltilen payı
+    notice_ms: float          # yanlışı fark edip silmeye başlama süresi (ortalama)
+
+    @staticmethod
+    def sample(rng: random.Random) -> "ParagraphHabits":
+        return ParagraphHabits(
+            distance_ms=rng.uniform(4, 14),
+            alternation_ms=rng.uniform(10, 40),
+            same_finger_ms=rng.uniform(20, 60),
+            turkish_ms=rng.uniform(10, 60),
+            turkish_hold=rng.uniform(0.0, 0.15),
+            error_prob=rng.uniform(0.01, 0.06),
+            correct_share=rng.uniform(0.6, 0.98),
+            notice_ms=rng.uniform(200, 450),
+        )
+
+    @staticmethod
+    def neutral() -> "ParagraphHabits":
+        return ParagraphHabits(distance_ms=8, alternation_ms=25, same_finger_ms=40, turkish_ms=30,
+                               turkish_hold=0.05, error_prob=0.03, correct_share=0.8, notice_ms=300)
 
 
 def lognormal(rng: random.Random, mean: float, std: float) -> float:
@@ -327,7 +361,40 @@ def login_events(typist: Typist, creds: Credentials, start_ms: float, content: s
 # Paragraf testinde "Başla" ve "Devam" düğmelerinin yaklaşık konumu (test kartına göre, px)
 PARAGRAPH_XY = {"start": (120, 330), "continue": (120, 640)}
 PARAGRAPH_FIELD = "paragraph"
-WRONG_KEYS = "asdfghjklertyuıopnm"
+def neighbor_keys(ch: str) -> list[str]:
+    """Bir harfin klavyedeki komşu harfleri (mesafe ≤ 1,5): yanlış basılan tuş genelde komşudur."""
+    key = tq.KEYS.get(tr_lower(ch))
+    if key is None:
+        return []
+    return [c for c, k in tq.KEYS.items()
+            if c != key.char and c.isalpha() and math.hypot(k.x - key.x, k.y - key.y) <= tq.NEAR_MAX]
+
+
+def paragraph_flight(typist: Typist, habits: ParagraphHabits, prev: str, ch: str) -> float:
+    """Paragrafta KEY_UP → sonraki basış: kişinin temel ritmi + uzaklık, el, parmak ve Türkçe harf etkisi."""
+    p, rng = typist.persona, typist.rng
+    base = lognormal(rng, p.flight_mean * typist.drift * typist.unfamiliar, p.flight_std * typist.unfamiliar)
+    a, b = tr_lower(prev), tr_lower(ch)
+    if a in tq.KEYS and b in tq.KEYS and a.isalpha() and b.isalpha():
+        ka, kb = tq.KEYS[a], tq.KEYS[b]
+        base += habits.distance_ms * tq.distance(a, b) * rng.uniform(0.7, 1.3)
+        if ka.hand != kb.hand:
+            base -= habits.alternation_ms * rng.uniform(0.6, 1.4)
+        elif ka.finger == kb.finger and a != b:
+            base += habits.same_finger_ms * rng.uniform(0.6, 1.4)
+        if b in tq.TURKISH:
+            base += habits.turkish_ms * rng.uniform(0.6, 1.4)
+    if rng.random() < p.pause_prob:
+        base += rng.uniform(400, 1600)  # kısa düşünme; 2 sn'lik PAUSE eşiğinin altında
+    return min(max(base, 25.0), MAX_FLIGHT_MS - 100)
+
+
+def paragraph_press(typist: Typist, habits: ParagraphHabits, log: EventLog, value: str) -> None:
+    """Bir tuşa bas ve bırak; Türkçe harfte basılı tutma kişinin çarpanıyla uzar."""
+    hold = typist.hold() * (1 + habits.turkish_hold if tr_lower(value) in tq.TURKISH else 1)
+    log.emit("KEYSTROKE", value)
+    log.emit("KEY_UP", value, at=log.clock + hold)
+    log.wait(Typist.hold_last(log))
 
 
 def paragraph_events(typist: Typist, creds: Credentials, start_ms: float, content: str | None = None) -> list[dict]:
@@ -335,12 +402,14 @@ def paragraph_events(typist: Typist, creds: Credentials, start_ms: float, conten
 
     Talimat okunur, "Başla"ya tıklanır, alan kendiliğinden odaklanır (FOCUS "paragraph"), paragraf yazılır,
     "Devam"a tıklanır. Metin sabit olduğu için alan hassas değil: değerler tuşun kendisi (KeyboardEvent.key).
-    Büyük harf kişinin alışkanlığıyla (Shift / CapsLock / küçük); ara sıra yanlış tuş ve Backspace;
-    cümle sonlarında biraz daha uzun ara (2 sn'lik PAUSE eşiğinin altında).
+    Geçişler kişinin alışkanlıklarıyla (ParagraphHabits): tuş uzaklığı, el değiştirme, aynı parmak, Türkçe
+    harf. Ara sıra komşu tuşa basılır; çoğu fark edilip Backspace ile düzeltilir, bazısı kalır. Büyük harf
+    (metinde varsa) kişinin alışkanlığıyla (Shift / CapsLock / küçük). Cümle sonlarında biraz daha uzun ara.
     """
     if not content:
         raise SystemExit("PARAGRAPH segmentinin içeriği (paragraf) sunucudan gelmedi")
     p, rng = typist.persona, typist.rng
+    habits = p.paragraph or ParagraphHabits.neutral()
     log = EventLog(clock=start_ms)
     log.wait(lognormal(rng, 4000, 1500))                                 # talimatı okuma
     move_mouse(log, typist, (rng.uniform(80, 400), rng.uniform(80, 200)), PARAGRAPH_XY["start"])
@@ -352,7 +421,7 @@ def paragraph_events(typist: Typist, creds: Credentials, start_ms: float, conten
     prev: str | None = None
     for ch in content:
         if prev is not None:
-            gap = typist.flight(prev, ch)
+            gap = paragraph_flight(typist, habits, prev, ch)
             if prev in ".,":
                 gap = min(gap + rng.uniform(150, 600), MAX_FLIGHT_MS - 100)
             log.wait(gap)
@@ -361,9 +430,13 @@ def paragraph_events(typist: Typist, creds: Credentials, start_ms: float, conten
             typist.press(log, "CapsLock")
             caps_on = upper
             log.wait(typist.flight(None, None))
-        if rng.random() < p.correction_prob:
-            typist.press(log, rng.choice(WRONG_KEYS))                    # yanlış tuş
-            log.wait(lognormal(rng, 260, 90))                            # fark etme
+        neighbors = neighbor_keys(ch)
+        if neighbors and rng.random() < habits.error_prob:
+            paragraph_press(typist, habits, log, rng.choice(neighbors))  # komşu tuşa basıldı
+            if rng.random() >= habits.correct_share:
+                prev = ch                                                # fark edilmedi: yanlış kalır
+                continue
+            log.wait(lognormal(rng, habits.notice_ms, habits.notice_ms * 0.3))
             log.emit("DELETION", None)
             log.emit("KEY_UP", "Backspace", at=log.clock + typist.hold())
             log.wait(typist.hold_last(log))
@@ -371,11 +444,11 @@ def paragraph_events(typist: Typist, creds: Credentials, start_ms: float, conten
         if upper and p.caps_style == "shift":
             log.emit("KEYSTROKE", "Shift")
             log.wait(lognormal(rng, 90, 30))
-            typist.press(log, ch)
+            paragraph_press(typist, habits, log, ch)
             log.emit("KEY_UP", "Shift", at=log.clock + rng.uniform(20, 80))
             log.wait(log.events[-1]["timestamp"] - log.clock)
         else:
-            typist.press(log, ch if p.caps_style != "lower" else tr_lower(ch))
+            paragraph_press(typist, habits, log, ch if p.caps_style != "lower" else tr_lower(ch))
         prev = ch
     if caps_on:
         log.wait(typist.flight(None, None))
@@ -611,7 +684,9 @@ def main(argv: list[str] | None = None) -> int:
         p.error("--attacks negatif olamaz")
 
     rng = random.Random(args.seed)
-    personas = [Persona.sample(rng) for _ in range(args.users)]
+    # Paragraf alışkanlıkları ayrı diziden: LOGIN olaylarının rastgele dizisi değişmesin
+    personas = [replace(Persona.sample(rng), paragraph=ParagraphHabits.sample(random.Random(f"{args.seed}:paragraph:{i}")))
+                for i in range(args.users)]
     codes = [participant_code(i, args.users) for i in range(args.users)]
     structures = [make_password(rng) for _ in range(args.users)]
     creds = [Credentials(code, pw, far) for code, (pw, far) in zip(codes, structures)]

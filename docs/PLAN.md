@@ -38,7 +38,7 @@ LOGIN segmenti (kullanıcı adı + şifre, yalnızca kategori ve zamanlama, BCry
 ### Testler
 
 - `BankApiIntegrationTest` genel mekanizmayı `neuralbank.battery.tests=DASHBOARD,TRANSFER` ile sınar: gerçek test olmadığı için extractor'ı hazır eski iki tip test yerine geçer (yalnızca test şemasında yeniden aktif). SMS orada açılarak sınanır.
-- `BatteryDefaultsIntegrationTest` varsayılan ayarlarla: batarya LOGIN → PARAGRAPH, SMS kapalı, V9 sonrası görevler. Paragraf akışı (giriş → paragraf → Bitir → `COMPLETED`), paragrafta yapıştırma (`PASTE_IN_TEST`) ve 5 profil oturumundan sonra toplam riskin iki segmentin ağırlıklı ortalaması olduğu (0,4 / 0,6) burada sınanır. `BankApiIntegrationTest`, `PARAGRAPH` ağırlığını 0'layarak eski `DASHBOARD,TRANSFER` bataryasıyla çalışır.
+- `BatteryDefaultsIntegrationTest` varsayılan ayarlarla: batarya LOGIN → PARAGRAPH, SMS kapalı, V10 sonrası görevler (etkin metin "balıkçı"). Paragraf akışı (giriş → paragraf → Bitir → `COMPLETED`) ve admin özeti, paragrafta yapıştırma (`PASTE_IN_TEST`), eski metnin profilinin yenisiyle değiştirilmesi ve 5 profil oturumundan sonra toplam riskin iki segmentin ağırlıklı ortalaması olduğu (0,4 / 0,6) burada sınanır. `BankApiIntegrationTest`, `PARAGRAPH` ağırlığını 0'layarak eski `DASHBOARD,TRANSFER` bataryasıyla çalışır.
 - Bütün testler yerel Docker'daki ayrı `neuralid_test` veritabanında çalışır; geliştirme ve ortak veritabanına bağlanmaz (aşağıda "Ortak veritabanı"). Entegrasyon testleri bu veritabanında kendi şemalarını açıp siler.
 
 ### Sıradaki adımlar
@@ -54,12 +54,27 @@ LOGIN segmenti (kullanıcı adı + şifre, yalnızca kategori ve zamanlama, BCry
 
 ### Paragraf yazma testi (`PARAGRAPH`)
 
-- **Metin** `ParagraphFeatureExtractor.TEXT` (318 karakter, 45 kelime): gündelik, nötr bir paragraf. Türkçede sık geçen 11 harf çifti (`la, ar, en, er, le, ak, ka, al, da, ım, yo`) her oturumda **en az 4 kez** yazılacak şekilde seçildi; ayrıca ç, ğ, ı, ö, ş, ü, büyük harfler, virgül ve nokta var. Tek örnekli çiftin süresi oturumdan oturuma çok oynar, birkaç örneğin ortalaması profili kararlı tutar. Testler (`ParagraphFeatureExtractorTest`) çiftlerin sıklığını ve metnin V9'daki kopyasıyla aynı olduğunu denetler.
-- **İstemci** metni segment açılış cevabındaki `content`'ten alır (V9 task satırı); kopyalanamaz, yapıştırma engellenir (PASTE yine kaydedilir → `PASTE_IN_TEST`), Enter satır açmaz, yazım denetimi ve otomatik düzeltme kapalı. Hata engellemez; paragrafın %95'i yazılınca "Devam" açılır. Alan (`paragraph`) hassas değil: tuşun kendisi kaydedilir (metin sabit).
-- **Özellikler** (`para_` önekli, `BankField.PARAGRAPH`): dwell/flight ortalama-sapma, toplam yazma süresi, duraksama ve düzeltme sayısı; metinde ≥ 4 kez geçen her harf ve boşluk için `para_dwell_<c>`; 11 çift için `para_flight_<a>_<b>`; kelime sınırı `para_flight_LETTER_SPACE` / `SPACE_LETTER`. Toplam 48 özellik. LOGIN gibi yalnızca alan özellikleri skorlanır (fare, yapıştırma, sekme sayısı vektörde durur). `BOT_TYPING` paragraf alanına da uygulanır.
-- **Varsayılan olarak açık:** `neuralbank.battery.tests=PARAGRAPH`, ağırlıklar `LOGIN=0.4`, `PARAGRAPH=0.6`. Test listesinde "Paragraf yazma" adıyla görünür; "Bitir" ancak paragraf tamamlanınca çıkar. Kapatmak için listeyi boşaltıp `LOGIN=1.0` yapın (`PARAGRAPH` anahtarı silinir ya da 0 olur). Paragraf profili de 5 genuine COLLECTION oturumundan kurulur: mevcut kullanıcıların PARAGRAPH profili sıfırdan oluşur; profil kurulana kadar paragraf segmenti ENROLLING'dir ve toplam riske yalnızca LOGIN girer.
-- **Sentetik veri:** `generate.py`'de `paragraph_events` (ham tuşlar, Türkçe Q klavye konumları, Shift/CapsLock/küçük harf alışkanlığı, yanlış tuş + Backspace). Üreteç metni sunucunun `content`'inden alır.
-- **Açık:** `analysis/neuralbank_eval.py` segment listesine `PARAGRAPH` henüz eklenmedi (sabit liste; eksik segment için uyarı veriyor, testleri buna göre).
+- **Metin (V10, "balıkçı")** `ParagraphFeatureExtractor.TEXT`, 335 karakter, tamamı küçük harf, şapkalı harf yok: "sisli bir kış akşamı eski kalede ilk ışık yanar. …gece ilerledikçe sahil derin bir sessizliğe bürünür." `analysis/paragraph/candidates.py` adaylarından Türkçe Q klavye kategorilerine göre seçildi (`analysis/paragraph/digraphs.py`); son metnin tablosu:
+
+  | Kategori | Çift | | Kategori | Çift |
+  |---|---|---|---|---|
+  | yakın (≤ 1,5 tuş) | 34 | | aynı el | 113 |
+  | orta | 92 | | el değiştirme | 117 |
+  | uzak (≥ 5 tuş) | 102 | | aynı parmak | 19 |
+  | Türkçe harfli | 57 | | tekrar (ll, ss) | 2 |
+
+  230 kelime içi çift; uzak payı %45 (gündelik metinlerde %32–37), ortalama uzaklık 4,51 tuş. ç 2, ğ 3, ı 17, ş 10, ü 3 kez; **ö yok** (Türkçe kategorisi ö'süz de ≥ 15). Python testi (`analysis/tests/test_paragraph_digraphs.py`) her kategorinin ≥ 15, uzak payının ≥ %40 olduğunu ve metnin backend ile migration'da aynı olduğunu denetler.
+- **Metin değişikliği (V10):** PR #42'nin metninin task satırı silinmez, `active = false` olur; yeni metin yeni bir task satırıdır (eski oturumlar hangi metni yazdıklarını korur). Özellik adları değiştiği için eski metinle kurulmuş PARAGRAPH profili kullanılamaz: etkin task'taki ilk oturumda "eski profil" diye bırakılır, kişi yeniden ENROLLING olur, 5 yeni oturumda eskisi silinip yeni profil yazılır (`VerificationService`). Eski task'ın oturumları yeniden işlenirse profile dokunmaz.
+- **İstemci** metni segment açılış cevabındaki `content`'ten alır; kopyalanamaz, yapıştırma engellenir (PASTE yine kaydedilir → `PASTE_IN_TEST`), Enter satır açmaz, yazım denetimi kapalı. Hata engellemez; **metnin sonuna gelince** "Devam" açılır. Doğruluk %80'in altındaysa nazik bir uyarı ve **bir kez** "Baştan yaz" hakkı (zorunlu değil). Baştan yazarken `FOCUS paragraph-reset` kaydedilir: hata oranı yazılan metni orada baştan izler, süre özellikleri iki denemeyi de kapsar. "Bu test Türkçe Q klavye gerektirir" notu onay ekranında ve talimatta.
+- **Özellikler** (`para_` önekli, 64 adet). PR #42'ninkiler korundu: 12 ortak yazma özelliği (dwell/flight, süre, duraksama, düzeltme), metinde ≥ 4 kez geçen 20 karakter için `para_dwell_<c>`, 11 çift için `para_flight_<a>_<b>`, kelime sınırı `LETTER_SPACE` / `SPACE_LETTER`. PR'ın çift listesinden yalnızca `la, ar, le, ka, al` yeni metinde ≥ 4 kez geçiyor; `en, er, ak, da, ım, yo` yerine `ir, bi, es, de, şa, li` alındı. Türkçe Q klavyeye göre (`TurkishQKeyboard`, digraphs.py ile aynı model) eklenenler:
+  - `para_digraph{Near,Mid,Far,SameHand,HandSwitch,SameFinger,Turkish}{Mean,Median}Ms`: kelime içi iki harfin basışları arası (down-to-down; tuş bırakılmadan basılan sonraki harf de sayılır), Backspace ve boşluk çifti böler;
+  - `para_farNearRatio` (uzak / yakın ortalama), `para_turkishDwellMeanMs` (Türkçe harflerde basılı tutma);
+  - `para_errorsPer100`: metnin sonunda kalan yanlış karakter, 100 karakterde (`task.content` ile karşılaştırılır);
+  - `para_pausesPer100`, `para_pauseTotalMs`: 500 ms'yi aşan aralıkların 100 basışta sıklığı ve toplamı (aralık başına en çok 10 sn).
+  Taban kuralları: `…Ms` 20 ms; `errorsPer100`, `pausesPer100` sayım tabanı 1 (`FeatureVector.COUNT_FEATURES`); oran 1e-3. LOGIN gibi yalnızca alan özellikleri skorlanır. `BOT_TYPING` paragraf alanına da uygulanır.
+- **Admin:** segment adı "Paragraf yazma"; oturum detayında özet: yakın / orta / uzak ortalama geçiş, uzak/yakın oranı, hata oranı (`segments[].summary`).
+- **Varsayılan olarak açık:** `neuralbank.battery.tests=PARAGRAPH`, ağırlıklar `LOGIN=0.4`, `PARAGRAPH=0.6`. Kapatmak için listeyi boşaltıp `LOGIN=1.0` yapın.
+- **Açık:** `analysis/neuralbank_eval.py` segment listesine `PARAGRAPH` henüz eklenmedi.
 
 ### Sentetik veri
 
@@ -95,6 +110,26 @@ Danışman onayıyla, gerçek katılımcı toplanana kadar sistem **simüle kull
 | Büyük harf | Shift / CapsLock / küçük yazar | 5 : 2 : 3 |
 | Şifreye geçiş, gönderme | Tab %20–90, Enter %30–90 | yoksa fareyle |
 | Fare hızı | 1,6–3,6 ms/px | |
+
+**Paragraf alışkanlıkları** (`ParagraphHabits`, kullanıcı başına; ayrı rastgele diziden çekilir, LOGIN olayları değişmez). Tuş konumları `analysis/paragraph/digraphs.py`'den (backend `TurkishQKeyboard` ile aynı): ı ve i ayrı tuşlar, virgül orta satırın sonunda.
+
+| Parametre | Aralık | Not |
+|---|---|---|
+| Uzaklık etkisi | 4–14 ms / tuş | geçiş += bu × mesafe; kişiye özgü eğim (Fitts benzeri) |
+| El değiştirme kazancı | 10–40 ms | iki el dönüşümlü daha hızlı |
+| Aynı parmak cezası | 20–60 ms | aynı parmakla iki farklı tuş en yavaş |
+| Türkçe harf yavaşlığı | 10–60 ms geçiş, basılı tutma +%0–15 | ç ğ ı ö ş ü |
+| Yanlış tuş | karakter başına %1–6 | komşu tuş (≤ 1,5) |
+| Düzeltme payı | yanlışların %60–98'i | gerisi metinde kalır; fark etme 200–450 ms |
+
+**Literatürle karşılaştırma** (aralıklar elle seçildi; literatür yalnızca makul bölgeyi gösterir)
+
+- Dhakal ve ark. (CHI 2018, 168 bin kişi, 136 milyon tuş): tuşlar arası aralık ortalaması ≈ 239 ms; düzeltilmeyen hata ≈ %1,2; karakter başına tuş ≈ 1,17. Üreteç: basış arası ≈ 190–410 ms (basılı tutma + geçiş); düzeltilmeyen hata %0,02–2,4; karakter başına tuş ≈ 1,01–1,12 (yalnızca yanlış tuş + Backspace; başka düzenleme yok).
+- Salthouse (1986, Psychological Bulletin): iki el dönüşümlü çiftler aynı el çiftlerinden hızlı, aynı parmakla yazılan çiftler en yavaş; tuşlar arası süre metnin anlamından çok harf çiftinin motor özelliklerine bağlı.
+- Uzaklık etkisi (Fitts yasası): hedef uzaklaştıkça hareket süresi artar; on parmak yazanlarda etki küçük, iki parmakla bakarak yazanlarda büyüktür (Feit ve ark., CHI 2016). Kişiye özgü eğim bu farkı temsil eder.
+- Türkçe harfler (ç ğ ı ö ş ü) klavyenin sağ kenarında; Türkçe Q'ya alışık olmayan ya da İngilizce düzenden gelen kişide yavaşlama beklenir. Büyüklüğü için Türkçe'ye özgü bir ölçüm bulunmadı; aralık varsayımdır.
+
+> **Uyarı:** sentetik sonuçlar üretecin varsayımlarını yansıtır, gerçek insan sonucu değildir. Uzak/yakın farkı, Türkçe harf yavaşlığı ve hata oranı üretece biz koyduğumuz için ölçülür; bunların gerçek kişileri ayırıp ayırmadığını yalnızca gerçek veri gösterir.
 
 **Temizlik**: `analysis/synthetic/clear.py` yalnızca sentetik katılımcılara bağlı satırları (oturum, segment, olay, vektör, doğrulama, risk, SMS, profil, hesap, katılımcı) siler. Önce tablo başına sayıyı gösterir, `evet` bekler. Silme tek işlemdir; sayılar onaylananla aynı değilse ya da gerçek veri sayıları değişecekse geri alınır. Karışık oturum varsa hiçbir şey silmez.
 

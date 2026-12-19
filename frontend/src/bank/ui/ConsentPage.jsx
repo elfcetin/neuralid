@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { isValidParticipantCode, normalizeParticipantCode } from '../../services/participantId';
-import { AlertIcon, CheckIcon, ListIcon, ShieldIcon } from '../../ui/icons';
+import { AlertIcon, CheckIcon, KeyboardIcon, ListIcon, ShieldIcon } from '../../ui/icons';
+import { TURKISH_Q_NOTE } from '../tests/paragraph';
 import TextField from './TextField';
 
 // Onay ve klavyedeki kişinin kendi kodu (actor). Hesap sahibi giriş ekranında ayrıca yazılır;
@@ -42,6 +43,13 @@ function ConsentPage({ onAccept }) {
             Tuş vuruşlarının zamanlaması ve fare hareketleri kaydedilir. Kullanıcı adı ve şifre
             alanlarında hangi tuşa bastığınız kaydedilmez; yalnızca tuşun türü (harf, rakam…) ve zamanı
             kaydedilir.
+          </span>
+        </li>
+        <li>
+          <span className="consent-icon" aria-hidden="true"><KeyboardIcon size={18} /></span>
+          <span>
+            <strong>{TURKISH_Q_NOTE}</strong> Paragraf yazma testinde tuşların klavyedeki yeri ölçülür; başka bir
+            düzen (ör. F klavye ya da İngilizce Q) sonuçları bozar.
           </span>
         </li>
         <li>

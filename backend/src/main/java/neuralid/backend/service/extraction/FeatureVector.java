@@ -18,7 +18,10 @@ public final class FeatureVector {
             MouseFeatureExtractor.OVERSHOOT_COUNT,
             CodeEntryFeatureExtractor.CORRECTION_COUNT,
             SegmentFeatures.PASTE_COUNT,
-            SegmentFeatures.TAB_SWITCH_COUNT
+            SegmentFeatures.TAB_SWITCH_COUNT,
+            // 100 karakter/basışta sayım: taban 1 = 100'de bir olay
+            ParagraphFeatureExtractor.ERRORS_PER_100,
+            ParagraphFeatureExtractor.PAUSES_PER_100
     );
 
     // Alan önekli adlar da sayılır: "pwd_pauseCount" → pauseCount

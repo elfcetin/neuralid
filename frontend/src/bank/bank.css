@@ -632,3 +632,16 @@
   margin: 0;
   font-variant-numeric: tabular-nums;
 }
+
+/* Doğruluk düşükse bir kez "Baştan yaz" önerisi; geçiş efekti yok (ölçüm sırasında) */
+.paragraph-retry {
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  margin: var(--nid-space-4) 0 0;
+}
+
+.paragraph-keyboard-note {
+  align-items: center;
+  margin: var(--nid-space-3) 0 0;
+}

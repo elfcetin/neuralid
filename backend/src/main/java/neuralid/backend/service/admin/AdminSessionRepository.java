@@ -55,10 +55,12 @@ public class AdminSessionRepository {
             SELECT ts.session_id, t.task_type, ts.status, ts.started_at, ts.submitted_at,
                    (SELECT count(*) FROM interaction_event e WHERE e.session_id = ts.session_id) AS event_count,
                    r.profile_status, r.behavior_score, r.segment_risk, r.rule_points, r.risk_score, r.action,
-                   r.rules_fired, r.reasons::text AS reasons, r.config::text AS config
+                   r.rules_fired, r.reasons::text AS reasons, r.config::text AS config,
+                   v.feature_names, v.features
             FROM task_session ts
             JOIN task t ON t.task_id = ts.task_id
             LEFT JOIN risk_assessment r ON r.session_id = ts.session_id
+            LEFT JOIN behavior_vector v ON v.session_id = ts.session_id
             WHERE ts.bank_session_id = ?
             ORDER BY ts.started_at, ts.session_id
             """;
@@ -110,9 +112,12 @@ public class AdminSessionRepository {
             String reasons = rs.getString("reasons");
             String config = rs.getString("config");
             String action = rs.getString("action");
+            TaskType type = TaskType.valueOf(rs.getString("task_type"));
+            java.sql.Array names = rs.getArray("feature_names");
+            java.sql.Array values = rs.getArray("features");
             return new AdminSegment(
                     rs.getObject("session_id", UUID.class),
-                    TaskType.valueOf(rs.getString("task_type")),
+                    type,
                     SessionStatus.valueOf(rs.getString("status")),
                     rs.getObject("started_at", OffsetDateTime.class),
                     rs.getObject("submitted_at", OffsetDateTime.class),
@@ -125,7 +130,9 @@ public class AdminSessionRepository {
                     action == null ? null : RiskAction.valueOf(action),
                     strings(rs.getArray("rules_fired")),
                     reasons == null ? List.of() : List.of(json.readValue(reasons, RiskReason[].class)),
-                    config == null ? null : json.readTree(config));
+                    config == null ? null : json.readTree(config),
+                    AdminMetric.summary(type, names == null ? null : (String[]) names.getArray(),
+                            values == null ? null : (Double[]) values.getArray()));
         }, bankSessionId);
     }
 

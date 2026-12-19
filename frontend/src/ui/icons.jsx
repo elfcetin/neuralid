@@ -20,3 +20,6 @@ export const ListIcon = (props) => (
   <Icon {...props}><path d="M9 6h11M9 12h11M9 18h11" /><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" /></Icon>
 );
 export const DotIcon = (props) => <Icon {...props}><circle cx="12" cy="12" r="3.5" /></Icon>;
+export const KeyboardIcon = (props) => (
+  <Icon {...props}><rect x="2.5" y="6" width="19" height="12" rx="2" /><path d="M6 10h.01M9 10h.01M12 10h.01M15 10h.01M18 10h.01M8 14h8" /></Icon>
+);

@@ -84,7 +84,7 @@ class BatteryDefaultsIntegrationTest {
         assertEquals(2, jdbc.queryForObject(
                 "SELECT count(*) FROM task WHERE NOT active AND task_type IN ('DASHBOARD', 'TRANSFER')", Integer.class));
         assertEquals(1, jdbc.queryForObject(
-                "SELECT count(*) FROM flyway_schema_history WHERE version = '9' AND success", Integer.class));
+                "SELECT count(*) FROM flyway_schema_history WHERE version = '10' AND success", Integer.class));
     }
 
     // Varsayılan batarya: LOGIN → PARAGRAPH. Paragraf metni segment açılışında gelir (tek kaynak task.content).
@@ -104,7 +104,7 @@ class BatteryDefaultsIntegrationTest {
         JsonNode paragraph = openParagraph(bank);
         assertEquals(jdbc.queryForObject("SELECT content FROM task WHERE task_type = 'PARAGRAPH' AND active",
                 String.class), paragraph.path("content").asString());
-        assertTrue(paragraph.path("content").asString().startsWith("Sabah erkenden"));
+        assertTrue(paragraph.path("content").asString().startsWith("sisli bir kış akşamı"));
 
         complete(bank, paragraph.path("sessionId").asString())
                 .andExpect(status().isOk())
@@ -152,7 +152,13 @@ class BatteryDefaultsIntegrationTest {
                 .andExpect(jsonPath("$.segments[0].segment").value("LOGIN"))
                 .andExpect(jsonPath("$.segments[0].status").value("PROCESSED"))
                 .andExpect(jsonPath("$.segments[1].segment").value("PARAGRAPH"))
-                .andExpect(jsonPath("$.segments[1].status").value("PROCESSED"));
+                .andExpect(jsonPath("$.segments[1].status").value("PROCESSED"))
+                // Paragraf özeti: yakın / orta / uzak geçiş, uzak/yakın oranı, hata oranı; girişte özet yok
+                .andExpect(jsonPath("$.segments[0].summary.length()").value(0))
+                .andExpect(jsonPath("$.segments[1].summary.length()").value(5))
+                .andExpect(jsonPath("$.segments[1].summary[2].label").value("Uzak tuş geçişi (ort.)"))
+                .andExpect(jsonPath("$.segments[1].summary[2].unit").value("ms"))
+                .andExpect(jsonPath("$.segments[1].summary[4].label").value("Hata oranı"));
     }
 
     // Paragraf alanına yapıştırma denemesi: istemci engeller ama PASTE kaydedilir → PASTE_IN_TEST. Ham tuşlar
@@ -167,7 +173,7 @@ class BatteryDefaultsIntegrationTest {
         StringBuilder events = new StringBuilder("""
                 {"eventType":"FOCUS","timestamp":1000,"value":"paragraph","sequenceNo":0},
                 {"eventType":"PASTE","timestamp":1100,"value":"paragraph:318","sequenceNo":1}""");
-        String typed = "Sabah erk";
+        String typed = "sisli bir";
         int seq = 2;
         long t = 1500;
         for (int i = 0; i < typed.length(); i++) {
@@ -195,9 +201,14 @@ class BatteryDefaultsIntegrationTest {
         assertEquals(0.0, feature(paragraph, "para_correctionCount"));
         assertTrue(feature(paragraph, "para_dwellMeanMs") > 0);
         assertTrue(feature(paragraph, "para_flight_LETTER_SPACE") > 0);
+        // Türkçe Q kategorileri ve hata oranı: "sisli bir" metnin başıyla aynı
+        assertTrue(feature(paragraph, "para_digraphFarMeanMs") > 0);
+        assertEquals(0.0, feature(paragraph, "para_errorsPer100"));
     }
 
-    // Profil 5 COLLECTION oturumundan (giriş + paragraf), her biri Bitir ile COMPLETED. 6. oturumda (DEMO)
+    // Profil 5 COLLECTION oturumundan (giriş + paragraf), her biri Bitir ile COMPLETED. Kişinin eski metinle
+    // kurulmuş (özellik adları farklı) bir PARAGRAPH profili vardır: kullanılmaz, yeni metnin 5 oturumundan
+    // yeniden kurulur ve eskisinin yerine yazılır. 6. oturumda (DEMO)
     // paragraf belirgin yavaş yazılır: toplam risk iki segmentin ağırlıklı ortalamasıdır (LOGIN 0,4, PARAGRAPH 0,6).
     // Girişte olay yok, profili de olaysız: giriş segment riski 0; yalnızca paragraf sayılsaydı toplam
     // paragrafın riskine eşit olurdu.
@@ -207,7 +218,20 @@ class BatteryDefaultsIntegrationTest {
         for (int i = 0; i < 5; i++) {
             JsonNode body = runSession(owner, "COLLECTION", paragraphEvents(1.0, i * 4));
             assertEquals(i + 1, body.path("enrolledCount").asInt());
+            assertEquals("ENROLLING", body.path("profileStatus").asString()); // 5. oturum profile girer
+            if (i == 0) {
+                jdbc.update("""
+                        INSERT INTO participant_profile (participant_id, task_type, feature_names, means, mads, session_ids)
+                        VALUES (?, 'PARAGRAPH', ARRAY['para_flight_ı_m'], ARRAY[100.0], ARRAY[10.0], ARRAY[]::uuid[])""",
+                        ownerId());
+            }
         }
+        // Eski profilin yerine yeni metnin özellikleriyle kurulan profil
+        List<String> profileNames = jdbc.queryForList(
+                "SELECT unnest(feature_names) FROM participant_profile WHERE participant_id = ? AND task_type = 'PARAGRAPH'",
+                String.class, ownerId());
+        assertTrue(profileNames.contains("para_digraphFarMeanMs"));
+        assertTrue(!profileNames.contains("para_flight_ı_m"));
 
         JsonNode login = login(owner, "DEMO");
         String bank = login.path("bankSessionId").asString();
@@ -299,6 +323,13 @@ class BatteryDefaultsIntegrationTest {
                 {"username":"%s","password":"%s","actorCode":"%s","consentGiven":true,"mode":"%s"}"""
                 .formatted(code, PASSWORD, code, mode))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+    }
+
+    // En son açılan paragraf segmentinin katılımcısı (hesap sahibi)
+    private UUID ownerId() {
+        return jdbc.queryForObject("""
+                SELECT ts.participant_id FROM task_session ts JOIN task t USING (task_id)
+                WHERE t.task_type = 'PARAGRAPH' ORDER BY ts.started_at DESC LIMIT 1""", UUID.class);
     }
 
     // Giriş (olaysız) → paragraf (verilen olaylar) → Bitir; paragraf kapanışının cevabı

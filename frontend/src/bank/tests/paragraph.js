@@ -3,9 +3,15 @@
 // Alan id'si: backend BankField.PARAGRAPH ("paragraph"); özellikleri para_ önekli
 export const PARAGRAPH_FIELD = 'paragraph';
 
-// "Devam" için yazılan metnin hedefin en az bu oranı kadar uzun olması gerekir. Hata yapmak ya da
-// düzeltmemek sorun değil; amaç paragrafın sonuna kadar yazılması.
-export const COMPLETE_RATIO = 0.95;
+// "Tekrar yaz" işareti: FOCUS olayının değeri. Backend (ParagraphFeatureExtractor.RESET_MARKER) hata oranını
+// yazılan metni baştan izleyerek hesaplar; süre özellikleri iki denemeyi de kapsar.
+export const RESET_MARKER = 'paragraph-reset';
+
+// Onay ekranında ve paragraf talimatında gösterilen not (tuş konumları ve kategoriler Türkçe Q'ya göre)
+export const TURKISH_Q_NOTE = 'Bu test Türkçe Q klavye gerektirir.';
+
+// Paragraf sonunda doğruluk bunun altındaysa nazik bir uyarı ve bir kez "Baştan yaz" hakkı
+export const LOW_ACCURACY = 0.8;
 
 // Karakterleri kod noktası olarak böler (ğ, ş, emoji vb. tek karakter sayılır)
 const chars = (text) => [...(text ?? '')];
@@ -13,9 +19,11 @@ const chars = (text) => [...(text ?? '')];
 /**
  * Hedef metnin her karakterinin durumu: yazılıp doğru (correct), yazılıp yanlış (wrong), sıradaki
  * (current) ya da henüz yazılmamış (pending). Hedeften uzun yazılan kısım extra'da sayılır.
+ * complete: metnin sonuna gelindi (yazılan, hedef kadar uzun; hatalar engellemez).
+ * accuracy: hedefin doğru yazılan karakterlerinin oranı (0–1).
  *
  * @returns {{ marks: {ch: string, state: string}[], typed: number, total: number, errors: number,
- *             extra: number, complete: boolean }}
+ *             extra: number, complete: boolean, accuracy: number }}
  */
 export function compareTyped(target, typed) {
   const want = chars(target);
@@ -29,12 +37,19 @@ export function compareTyped(target, typed) {
     }
     return { ch, state: i === got.length ? 'current' : 'pending' };
   });
+  const typedCount = Math.min(got.length, want.length);
   return {
     marks,
-    typed: Math.min(got.length, want.length),
+    typed: typedCount,
     total: want.length,
     errors,
     extra: Math.max(0, got.length - want.length),
-    complete: want.length > 0 && got.length >= Math.ceil(want.length * COMPLETE_RATIO),
+    complete: want.length > 0 && got.length >= want.length,
+    accuracy: want.length === 0 ? 0 : (typedCount - errors) / want.length,
   };
+}
+
+// Metnin sonunda, doğruluk düşükse ve tekrar hakkı kullanılmadıysa "Baştan yaz" önerilir
+export function offersRetry(result, retried) {
+  return result.complete && result.accuracy < LOW_ACCURACY && !retried;
 }

@@ -99,6 +99,18 @@ public class VerificationService {
                 .findById(new ParticipantProfile.Key(participantId, taskType))
                 .orElse(null);
 
+        // Eskimiş profil: görevin güncel sürümündeki (aktif task) oturumun özellik adları profilinkinden farklı
+        // (ör. paragraf metni değişti, V10). Profil kullanılmaz; yeni sürümün oturumlarıyla yeniden kayıt
+        // başlar; K oturumda eskisi silinip yeni profil yazılır (profil değişmez bir kayıttır, oturumlardan
+        // türetilir; eski sürümün oturumları yerinde kalır). Eski sürümün (pasif task) oturumları yeniden
+        // işlenirse profile dokunmaz, aşağıda atlanır.
+        ParticipantProfile stale = null;
+        if (profile != null && !Arrays.equals(profile.getFeatureNames(), names) && session.getTask().isActive()) {
+            log.info("Stale {} profile for participant {}: feature names changed, re-enrolling", taskType, participantId);
+            stale = profile;
+            profile = null;
+        }
+
         if (profile == null) {
             List<BehaviorVector> enrolled = behaviorVectorRepository
                     .findForParticipant(participantId, taskType, SessionStatus.PROCESSED).stream()
@@ -114,6 +126,11 @@ public class VerificationService {
             }
 
             List<BehaviorVector> first = enrolled.subList(0, enrollSessions);
+            if (stale != null) {
+                profileRepository.delete(stale);
+                profileRepository.flush();
+                log.info("Replacing stale {} profile for participant {}", taskType, participantId);
+            }
             profile = profileRepository.save(buildProfile(participantId, taskType, names, first));
             log.info("Created {} profile for participant {} from {} sessions", taskType, participantId, enrollSessions);
 

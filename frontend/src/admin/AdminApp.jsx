@@ -317,6 +317,13 @@ function SessionDetail({ token, bankSessionId, listLoaded, onUnauthorized, onClo
   );
 }
 
+// Segment özeti değeri: ms tam sayı, "%" (100 karakterde) ve oranlar Türkçe ondalıkla
+function formatMetric({ value, unit }) {
+  if (unit === 'ms') return `${Math.round(value).toLocaleString('tr-TR')} ms`;
+  const text = value.toLocaleString('tr-TR', { maximumFractionDigits: unit === '%' ? 1 : 2 });
+  return unit === '%' ? `%${text}` : text;
+}
+
 function DetailBody({ detail }) {
   const { session: s, segments } = detail;
   return (
@@ -361,6 +368,18 @@ function DetailBody({ detail }) {
             </table>
           </div>
         )}
+      {segments.filter((g) => g.summary?.length > 0).map((g) => (
+        <div key={`${g.sessionId}-summary`} className="admin-summary">
+          <h3>{segmentLabel(g.segment)}: özet</h3>
+          <dl className="admin-facts">
+            {g.summary.map((m) => (
+              <div key={m.label} className="admin-fact">
+                <dt>{m.label}</dt><dd className="num">{formatMetric(m)}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      ))}
       {segments.map((g) => (
         <div key={g.sessionId} className="admin-reasons">
           <h3>{segmentLabel(g.segment)}: nedenler</h3>

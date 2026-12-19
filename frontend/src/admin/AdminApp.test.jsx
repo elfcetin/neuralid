@@ -41,10 +41,12 @@ const CONFIG = { verificationThreshold: 3, risk: { stepUpAt: 500, blockAt: 800 }
 let root;
 let requests;
 let listItems;
+let detailSegments;
 
 function installServer() {
   requests = [];
   listItems = [SESSION];
+  detailSegments = DETAIL.segments;
   vi.stubGlobal('fetch', vi.fn(async (path, { headers = {} } = {}) => {
     requests.push({ path, token: headers['X-Admin-Token'] });
     if (headers['X-Admin-Token'] !== TOKEN) {
@@ -54,7 +56,7 @@ function installServer() {
       return new Response(JSON.stringify({ items: listItems, nextBefore: null }), { status: 200 });
     }
     if (path === `/api/v1/admin/sessions/${SESSION.bankSessionId}`) {
-      return new Response(JSON.stringify({ ...DETAIL, session: listItems[0] }), { status: 200 });
+      return new Response(JSON.stringify({ ...DETAIL, segments: detailSegments, session: listItems[0] }), { status: 200 });
     }
     if (path === '/api/v1/admin/risk-config') return new Response(JSON.stringify(CONFIG), { status: 200 });
     return new Response('{}', { status: 404 });
@@ -237,3 +239,34 @@ test('oturum detayı segment segment skor, kural puanı, risk, aksiyon ve nedenl
   // Eski NeuralBank oturumunun transfer durumu okunmaya devam eder
   expect(text()).toContain('Tamamlandı · eski transfer: COMPLETED');
 });
+
+test('paragraf segmentinin detayında kategori özeti', async () => {
+  const paragraph = {
+    sessionId: 's4', segment: 'PARAGRAPH', status: 'PROCESSED', eventCount: 700, profileStatus: 'ENROLLING',
+    behaviorScore: null, segmentRisk: null, rulePoints: 0, riskScore: 120, action: 'ALLOW', rulesFired: [],
+    reasons: [], config: {},
+    summary: [
+      { label: 'Yakın tuş geçişi (ort.)', value: 142.4, unit: 'ms' },
+      { label: 'Orta uzaklık geçişi (ort.)', value: 171, unit: 'ms' },
+      { label: 'Uzak tuş geçişi (ort.)', value: 1203.6, unit: 'ms' },
+      { label: 'Uzak / yakın oranı', value: 1.456, unit: '' },
+      { label: 'Hata oranı', value: 2.35, unit: '%' },
+    ],
+  };
+  detailSegments = [DETAIL.segments[0], paragraph];
+  await openWithToken();
+  await act(async () => document.querySelector(`[data-session="${SESSION.bankSessionId}"]`).click());
+  await waitFor(() => text().includes('Paragraf yazma: özet'));
+
+  const facts = [...document.querySelectorAll('.admin-summary .admin-fact')]
+    .map((f) => `${f.querySelector('dt').textContent}: ${f.querySelector('dd').textContent}`);
+  expect(facts).toEqual([
+    'Yakın tuş geçişi (ort.): 142 ms',
+    'Orta uzaklık geçişi (ort.): 171 ms',
+    'Uzak tuş geçişi (ort.): 1.204 ms',
+    'Uzak / yakın oranı: 1,46',
+    'Hata oranı: %2,4',
+  ]);
+  expect(text()).not.toContain('Giriş: özet');      // girişte özet yok
+});
+

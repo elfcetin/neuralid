@@ -4,6 +4,7 @@ import neuralid.backend.db.TaskType;
 import neuralid.backend.service.extraction.AbstractFeatureExtractor;
 import neuralid.backend.service.extraction.FeatureVector;
 import neuralid.backend.service.extraction.MouseFeatureExtractor;
+import neuralid.backend.service.extraction.ParagraphFeatureExtractor;
 import neuralid.backend.service.extraction.SegmentFeatures;
 import neuralid.backend.service.extraction.CodeEntryFeatureExtractor;
 import org.junit.jupiter.api.Test;
@@ -197,6 +198,8 @@ class ScaledManhattanTest {
                 AbstractFeatureExtractor.NAVIGATION_COUNT,
                 MouseFeatureExtractor.OVERSHOOT_COUNT,
                 CodeEntryFeatureExtractor.CORRECTION_COUNT,
+                ParagraphFeatureExtractor.ERRORS_PER_100,
+                ParagraphFeatureExtractor.PAUSES_PER_100,
                 SegmentFeatures.PASTE_COUNT,
                 SegmentFeatures.TAB_SWITCH_COUNT), FeatureVector.COUNT_FEATURES);
     }

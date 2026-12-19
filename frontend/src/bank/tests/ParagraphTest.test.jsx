@@ -92,3 +92,42 @@ test('metin gelmezse akış kilitlenmez', async () => {
   expect(container.querySelector('[role="alert"]').textContent).toContain('sunucudan gelmedi');
   expect(button('Devam').disabled).toBe(false);
 });
+
+test('talimatta Türkçe Q klavye notu var', async () => {
+  await render({ content: 'Kuş uçtu.', onComplete: vi.fn() });
+  expect(container.textContent).toContain('Bu test Türkçe Q klavye gerektirir.');
+});
+
+test('"Devam" yalnızca metnin sonunda açılır; doğruluk yeterliyse uyarı yok', async () => {
+  await render({ content: 'abcdefghij', onComplete: vi.fn() });
+  await act(async () => button('Başla').click());
+  await type('abcdefghi');                       // %90 uzunluk: henüz kapalı
+  expect(button('Devam').disabled).toBe(true);
+  await type('x');                               // sona gelindi, doğruluk %90
+  expect(button('Devam').disabled).toBe(false);
+  expect(button('Baştan yaz')).toBeUndefined();
+  expect(container.querySelector('.paragraph-retry')).toBeNull();
+});
+
+test('doğruluk %80 altındaysa nazik uyarı ve bir kez "Baştan yaz"; işaret kaydedilir', async () => {
+  const onComplete = vi.fn();
+  await render({ content: 'abcdefghij', onComplete });
+  await act(async () => button('Başla').click());
+  await type('abcdefgxyz');                      // %70
+  expect(container.querySelector('.paragraph-retry').textContent).toContain('%70');
+  expect(button('Devam').disabled).toBe(false);  // zorunlu değil
+
+  events.length = 0;
+  await act(async () => button('Baştan yaz').click());
+  expect(input().value).toBe('');
+  expect(document.activeElement).toBe(input());
+  const focus = events.filter((e) => e.eventType === 'FOCUS').map((e) => e.value);
+  expect(focus).toEqual(['paragraph-reset', 'paragraph']);
+  expect(button('Devam').disabled).toBe(true);
+
+  await type('abxxxxxxxx');                      // yine düşük: ikinci kez önerilmez
+  expect(button('Baştan yaz')).toBeUndefined();
+  await act(async () => button('Devam').click());
+  expect(onComplete).toHaveBeenCalledTimes(1);
+});
+

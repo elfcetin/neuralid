@@ -289,7 +289,14 @@ Oturum (listedeki satırla aynı alanlar) ve segmentleri, açılış sırasıyla
      "action":"STEP_UP","rulesFired":["PASTE_PASSWORD"],
      "reasons":[{"kind":"FEATURE","segments":["LOGIN"],"feature":"pwd_flightMeanMs","label":"Şifre yazma ritmi",
                  "contribution":4.7,"value":212,"profileMean":118,"text":"…"}],
-     "config":{"verificationThreshold":3.0,"risk":{"stepUpAt":500,"blockAt":800,"…":"…"}}}
+     "config":{"verificationThreshold":3.0,"risk":{"stepUpAt":500,"blockAt":800,"…":"…"}},
+     "summary":[]},
+    {"sessionId":"b20…","segment":"PARAGRAPH","…":"…",
+     "summary":[{"label":"Yakın tuş geçişi (ort.)","value":142.4,"unit":"ms"},
+                {"label":"Orta uzaklık geçişi (ort.)","value":171.0,"unit":"ms"},
+                {"label":"Uzak tuş geçişi (ort.)","value":203.6,"unit":"ms"},
+                {"label":"Uzak / yakın oranı","value":1.43,"unit":""},
+                {"label":"Hata oranı","value":0.6,"unit":"%"}]}
   ]
 }
 ```
@@ -297,6 +304,7 @@ Oturum (listedeki satırla aynı alanlar) ve segmentleri, açılış sırasıyla
 - `behaviorScore`: segmentin Scaled Manhattan davranış skoru (ENROLLING'de `null`). `segmentRisk`: onun 0–1000 karşılığı. `rulePoints`: segmentin toplama eklediği kural puanı. `riskScore`: bu segmentten sonraki birikimli toplam risk. `action`: eşiklerin kararı. `reasons`: `risk_assessment.reasons` (biçim `GET …/risk` ile aynı). `config`: kararda kullanılan ayarlar.
 - Kararı olmayan segment (açık, yarım kalmış ya da işlenememiş) yine listelenir; risk alanları `null`, `reasons` boş, `rulesFired` boş.
 - `eventCount`: segmentin `interaction_event` satır sayısı.
+- `summary`: segmentin vektöründen birkaç okunur değer (`AdminMetric`). Yalnızca PARAGRAPH'ta dolu: yakın / orta / uzak tuş geçişinin ortalaması (ms), uzak/yakın oranı, hata oranı (100 karakterde, `unit: "%"`). Diğer segmentlerde ve vektörü olmayan segmentte boş liste.
 
 | Durum | code | Ne zaman |
 |---|---|---|
