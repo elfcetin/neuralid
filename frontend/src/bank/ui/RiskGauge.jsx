@@ -20,6 +20,7 @@ function RiskGauge({ risk }) {
         <div className="risk-bar-fill" style={{ width: `${score === null ? 0 : score / 10}%` }} />
       </div>
       <p className="risk-action">
+        <span className="risk-dot" aria-hidden="true" />
         {ACTION_LABELS[risk?.action] ?? 'Henüz ölçüm yok'}
         {risk?.stepUpPassed && <span className="risk-verified"> · SMS doğrulandı</span>}
       </p>

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { isValidParticipantCode, normalizeParticipantCode } from '../../services/participantId';
+import { AlertIcon, CheckIcon, ListIcon, ShieldIcon } from '../../ui/icons';
 import TextField from './TextField';
 
 // Onay ve klavyedeki kişinin kendi kodu (actor). Hesap sahibi giriş ekranında ayrıca yazılır;
@@ -19,44 +20,66 @@ function ConsentPage({ onAccept }) {
   }
 
   return (
-    <form className="bank-panel consent" onSubmit={handleSubmit} noValidate>
-      <h2>Katılım Onayı</h2>
-      <p>
-        Bu çalışmada bir kullanıcı adı ve şifreyle giriş yapacak, ardından kısa testleri sırayla
-        tamamlayacaksınız. Amaç, kişilerin yazma ve fare kullanma alışkanlıklarından tanınıp
-        tanınamayacağını incelemek.
-      </p>
+    <form className="panel panel-wide consent" onSubmit={handleSubmit} noValidate aria-labelledby="consent-title">
+      <header className="panel-head">
+        <p className="eyebrow">Adım 1 · Onam</p>
+        <h2 id="consent-title">Katılım onayı</h2>
+        <p className="panel-lead">
+          Bu çalışmada bir kullanıcı adı ve şifreyle giriş yapacak, ardından kısa testleri sırayla
+          tamamlayacaksınız. Amaç, kişilerin yazma ve fare kullanma alışkanlıklarından tanınıp
+          tanınamayacağını incelemek.
+        </p>
+      </header>
+
       <ul className="consent-list">
-        <li>Adınız, e-postanız veya IP adresiniz kaydedilmez; katılımcı kodunuz kimliğinizin yerine geçer.</li>
         <li>
-          Tuş vuruşlarının zamanlaması ve fare hareketleri kaydedilir. Kullanıcı adı ve şifre
-          alanlarında hangi tuşa bastığınız kaydedilmez; yalnızca tuşun türü (harf, rakam…) ve zamanı
-          kaydedilir.
+          <span className="consent-icon" aria-hidden="true"><ShieldIcon size={18} /></span>
+          <span>Adınız, e-postanız veya IP adresiniz kaydedilmez; katılımcı kodunuz kimliğinizin yerine geçer.</span>
         </li>
-        <li>Veriler yalnızca akademik amaçla kullanılır. İstediğiniz zaman çalışmadan ayrılabilirsiniz.</li>
+        <li>
+          <span className="consent-icon" aria-hidden="true"><ListIcon size={18} /></span>
+          <span>
+            Tuş vuruşlarının zamanlaması ve fare hareketleri kaydedilir. Kullanıcı adı ve şifre
+            alanlarında hangi tuşa bastığınız kaydedilmez; yalnızca tuşun türü (harf, rakam…) ve zamanı
+            kaydedilir.
+          </span>
+        </li>
+        <li>
+          <span className="consent-icon" aria-hidden="true"><CheckIcon size={18} /></span>
+          <span>Veriler yalnızca akademik amaçla kullanılır. İstediğiniz zaman çalışmadan ayrılabilirsiniz.</span>
+        </li>
       </ul>
-      <p className="consent-warning" role="note">
-        <strong>Gerçek bir şifrenizi kullanmayın.</strong> Bu çalışmada belirlediğiniz şifre, saldırgan
-        senaryosu için başka katılımcılara verilebilir.
-      </p>
 
-      <TextField
-        id="actor-code"
-        label="Kendi katılımcı kodunuz"
-        value={code}
-        onChange={(e) => setCode(e.target.value)}
-        placeholder="ör. P07"
-        maxLength={40}
-        autoCapitalize="characters"
-        hint="Araştırmacının size verdiği kod. Başka birinin hesabına giriş yapacak olsanız bile burada kendi kodunuzu yazın."
-        error={showCodeError ? 'Kod 2–20 karakter olmalı; yalnızca harf (A–Z), rakam ve tire içerebilir.' : null}
-      />
+      <div className="callout callout-warning consent-warning" role="note">
+        <span className="callout-icon" aria-hidden="true"><AlertIcon size={18} /></span>
+        <p>
+          <strong>Gerçek bir şifrenizi kullanmayın.</strong> Bu çalışmada belirlediğiniz şifre, saldırgan
+          senaryosu için başka katılımcılara verilebilir.
+        </p>
+      </div>
 
-      <label className="checkbox-row" htmlFor="consent-checkbox">
-        <input id="consent-checkbox" type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} />
-        <span>Bilgilendirmeyi okudum ve katılmayı kabul ediyorum.</span>
-      </label>
-      <button type="submit" className="btn-primary" disabled={!checked || !codeValid}>Devam</button>
+      <div className="consent-form">
+        <TextField
+          id="actor-code"
+          label="Kendi katılımcı kodunuz"
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          placeholder="ör. P07"
+          maxLength={40}
+          autoCapitalize="characters"
+          hint="Araştırmacının size verdiği kod. Başka birinin hesabına giriş yapacak olsanız bile burada kendi kodunuzu yazın."
+          error={showCodeError ? 'Kod 2–20 karakter olmalı; yalnızca harf (A–Z), rakam ve tire içerebilir.' : null}
+        />
+
+        <label className="checkbox-row" htmlFor="consent-checkbox">
+          <input id="consent-checkbox" type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} />
+          <span>Bilgilendirmeyi okudum ve katılmayı kabul ediyorum.</span>
+        </label>
+      </div>
+
+      <div className="panel-actions">
+        <button type="submit" className="btn btn-primary btn-lg" disabled={!checked || !codeValid}>Devam</button>
+      </div>
     </form>
   );
 }

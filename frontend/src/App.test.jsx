@@ -33,7 +33,7 @@ function mockTests(names) {
     function SampleTest({ busy, onComplete }) {
       const ref = useEventCapture(Logger.getInstance());
       return (
-        <div ref={ref} className="bank-panel">
+        <div ref={ref} className="panel">
           <label htmlFor="answer">Cevap</label>
           <input id="answer" data-nid-field="answer" defaultValue="" />
           <button type="button" id="test-done" onClick={onComplete} disabled={busy}>Tamam</button>
@@ -119,7 +119,27 @@ async function finish() {
   await waitFor(() => $('done-title'));
 }
 
-const listStates = () => [...document.querySelectorAll('.test-list li')].map((li) => li.textContent);
+const listStates = () => [...document.querySelectorAll('.test-list li')]
+  .map((li) => `${li.querySelector('.test-step-name').textContent} · ${li.dataset.state}`);
+
+test('tema düğmesi temayı değiştirir ve seçimi saklar; sunucuya istek gitmez', async () => {
+  const server = installFakeServer({ password: PASSWORD });
+  window.localStorage.removeItem('neuralid-theme');
+  await open();
+  const toggle = () => document.querySelector('.theme-toggle');
+  expect(document.documentElement.dataset.theme).toBe('light'); // jsdom: sistem ayarı yok
+  expect(toggle().getAttribute('aria-label')).toBe('Koyu temaya geç');
+
+  await act(async () => toggle().click());
+  expect(document.documentElement.dataset.theme).toBe('dark');
+  expect(window.localStorage.getItem('neuralid-theme')).toBe('dark');
+  expect(toggle().getAttribute('aria-label')).toBe('Açık temaya geç');
+
+  await act(async () => toggle().click());
+  expect(document.documentElement.dataset.theme).toBe('light');
+  expect(server.requests).toEqual([]);
+  window.localStorage.removeItem('neuralid-theme');
+});
 
 test('boş batarya: karşılama → onam → giriş → boş test listesi → bitiş', async () => {
   const server = installFakeServer({ password: PASSWORD });
@@ -432,13 +452,21 @@ test('sekme kapanınca açık oturum keepalive ile bitirilir', async () => {
   ]);
 });
 
-test('kayıt: şifre en az 10 karakter, harf ve rakam içermeli; kural formda yazıyor', async () => {
+test('kayıt: şifre en az 10 karakter, harf ve rakam içermeli; kurallar formda anlık işaretlenir', async () => {
   const server = installFakeServer({ password: PASSWORD });
   await open();
   await giveConsent('QXZ-91');
   await click('Hesap oluşturun');
   await waitFor(() => $('password-repeat'));
-  expect($('password-hint').textContent).toBe('En az 10 karakter, harf ve rakam içersin. Gerçek bir şifrenizi kullanmayın.');
+  expect($('password-hint').textContent).toBe('Gerçek bir şifrenizi kullanmayın.');
+  // Kurallar yazdıkça işaretlenir ve alana bağlıdır
+  const met = () => [...document.querySelectorAll('.password-rules li.is-met')]
+    .map((li) => li.textContent.replace(/ \(.*\)$/, ''));
+  expect($('password').getAttribute('aria-describedby')).toBe('password-hint password-details');
+  expect(met()).toEqual([]);
+  await fill('password', 'abc1');
+  expect(met()).toEqual(['En az bir harf', 'En az bir rakam']);
+  await act(async () => setValue($('password'), ''));
 
   await fill('username', 'QXZ-91');
   for (const [weak, message] of [['abc12345', 'Şifre en az 10 karakter olmalı.'],

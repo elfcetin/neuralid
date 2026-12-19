@@ -215,10 +215,14 @@ function App() {
   let content;
   if (state.error) {
     content = (
-      <section className="bank-panel" role="alert">
-        <h2>Bir sorun oluştu</h2>
-        <p className="form-error">{state.error}</p>
-        <button type="button" className="btn-primary" onClick={handleReset}>Başa dön</button>
+      <section className="panel" role="alert" aria-labelledby="error-title">
+        <header className="panel-head">
+          <h2 id="error-title">Bir sorun oluştu</h2>
+        </header>
+        <p className="callout callout-danger">{state.error}</p>
+        <div className="panel-actions">
+          <button type="button" className="btn btn-primary btn-lg" onClick={handleReset}>Başa dön</button>
+        </div>
       </section>
     );
   } else {
@@ -295,7 +299,7 @@ function App() {
   const signedIn = [Screen.TESTS, Screen.TEST, Screen.STEP_UP].includes(state.screen);
 
   return (
-    <div className="bank-app">
+    <div className="app">
       <AppHeader
         mode={MODE}
         actorCode={state.actorCode}
@@ -304,7 +308,7 @@ function App() {
         onChangeParticipant={handleReset}
         onLogout={handleReset}
       />
-      <main className="bank-main">{content}</main>
+      <main className="app-main">{content}</main>
     </div>
   );
 }

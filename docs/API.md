@@ -46,7 +46,7 @@ Durum (2026-12-19, `feature/cognitive-battery`): NeuralBank'in banka senaryosu k
 
 | Durum | code | Ne zaman |
 |---|---|---|
-| 400 | `VALIDATION` | şifre 10–64 karakter değil, en az bir harf (Türkçe harfler dahil) ve bir rakam içermiyor ya da UTF-8 olarak 72 bayttan uzun (BCrypt sınırı; Türkçe harfler 2 bayt); ya da kod deseni (`^[A-Z0-9-]{2,20}$`) tutmuyor. Arayüz aynı kuralı gönderimden önce uygular ve şifre alanında "En az 10 karakter, harf ve rakam içersin" yazar. Kural yalnızca kayıtta; daha önce kısa şifreyle açılmış hesaplar giriş yapabilir |
+| 400 | `VALIDATION` | şifre 10–64 karakter değil, en az bir harf (Türkçe harfler dahil) ve bir rakam içermiyor ya da UTF-8 olarak 72 bayttan uzun (BCrypt sınırı; Türkçe harfler 2 bayt); ya da kod deseni (`^[A-Z0-9-]{2,20}$`) tutmuyor. Arayüz aynı kuralı gönderimden önce uygular; kayıt formunda şifrenin altındaki "En az 10 karakter / En az bir harf / En az bir rakam" listesi yazdıkça işaretlenir (giriş ekranında yok: giriş bir ölçüm segmenti). Kural yalnızca kayıtta; daha önce kısa şifreyle açılmış hesaplar giriş yapabilir |
 | 400 | `CONSENT_REQUIRED` | `consentGiven` true değil |
 | 403 | `ACTOR_MISMATCH` | `actorCode` ≠ `username` |
 | 409 | `USERNAME_TAKEN` | hesap zaten var |

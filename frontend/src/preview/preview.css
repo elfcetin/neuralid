@@ -1,0 +1,47 @@
+/* Önizleme sayfası (/onizleme, yalnızca geliştirme sunucusu). Üretim derlemesine girmez. */
+.preview-nav {
+  max-width: var(--nid-width-page);
+  margin: var(--nid-space-4) auto 0;
+  padding: 0 var(--nid-space-5);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nid-space-2);
+  font-size: var(--nid-text-sm);
+}
+
+.preview-nav-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nid-space-2);
+  margin-right: var(--nid-space-2);
+  color: var(--nid-text-muted);
+}
+
+.preview-nav-title .brand {
+  font-size: var(--nid-text-sm);
+}
+
+.preview-nav-title .brand-mark {
+  width: 20px;
+  height: 20px;
+}
+
+.preview-nav a {
+  padding: 4px 10px;
+  color: var(--nid-text-muted);
+  text-decoration: none;
+  border: 1px solid var(--nid-border);
+  border-radius: var(--nid-radius-pill);
+}
+
+.preview-nav a:hover {
+  color: var(--nid-primary);
+  border-color: var(--nid-border-strong);
+}
+
+.preview-nav a[aria-current="page"] {
+  color: var(--nid-on-primary);
+  background: var(--nid-primary);
+  border-color: var(--nid-primary);
+}

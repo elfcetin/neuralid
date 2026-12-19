@@ -6,4 +6,6 @@
 // data-nid-field="<alan id>" taşır (TextField ekler): FOCUS ve PASTE olayları buna göre yazılır;
 // hassas alanlar ayrıca data-nid-sensitive (ham tuş yerine kategori). Segment bileşen açılmadan
 // önce açılır, onComplete'ten sonra kapanır.
+// Görünüm için bileşen bank/ui/TestFrame.jsx'i kullanır (başlık, talimat, ilerleme, "Başla" / "Devam"):
+// <TestFrame … busy={busy} onContinue={onComplete}>…</TestFrame>.
 export const TEST_COMPONENTS = Object.freeze({});

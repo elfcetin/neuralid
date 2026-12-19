@@ -2,7 +2,8 @@ import { useState } from 'react';
 import * as bankApi from '../../services/bankApi';
 import { isValidParticipantCode, normalizeParticipantCode } from '../../services/participantId';
 import { errorMessage } from '../errors';
-import { MAX_PASSWORD, PASSWORD_HINT, passwordError } from '../password';
+import { MAX_PASSWORD, PASSWORD_HINT, passwordChecks, passwordError } from '../password';
+import { CheckIcon, DotIcon } from '../../ui/icons';
 import TextField from './TextField';
 
 // İlk giriş: kullanıcı adı (= kendi katılımcı kodu) ve demo şifresi (iki kez).
@@ -46,12 +47,15 @@ function RegisterPage({ actorCode, consentGiven, onRegistered, onShowLogin }) {
   }
 
   return (
-    <form className="bank-panel" onSubmit={handleSubmit} noValidate>
-      <h2>Hesap oluştur</h2>
-      <p className="panel-lead">
-        İlk kez katılıyorsanız bir demo hesabı oluşturun. Kullanıcı adınız, kendi
-        katılımcı kodunuzdur.
-      </p>
+    <form className="panel" onSubmit={handleSubmit} noValidate aria-labelledby="register-title">
+      <header className="panel-head">
+        <p className="eyebrow">Adım 2 · Kayıt</p>
+        <h2 id="register-title">Hesap oluştur</h2>
+        <p className="panel-lead">
+          İlk kez katılıyorsanız bir demo hesabı oluşturun. Kullanıcı adınız, kendi
+          katılımcı kodunuzdur.
+        </p>
+      </header>
       <TextField
         id="username"
         label="Kullanıcı adı"
@@ -70,6 +74,7 @@ function RegisterPage({ actorCode, consentGiven, onRegistered, onShowLogin }) {
         onChange={(e) => setPassword(e.target.value)}
         maxLength={MAX_PASSWORD}
         hint={PASSWORD_HINT}
+        details={<PasswordRules password={password} />}
         error={errors.password}
       />
       <TextField
@@ -83,7 +88,7 @@ function RegisterPage({ actorCode, consentGiven, onRegistered, onShowLogin }) {
         error={errors.repeat}
       />
       {formError && <p className="form-error" role="alert">{formError}</p>}
-      <button type="submit" className="btn-primary btn-block" disabled={busy}>
+      <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={busy}>
         {busy ? 'Oluşturuluyor…' : 'Hesabı oluştur'}
       </button>
       <p className="panel-switch">
@@ -91,6 +96,23 @@ function RegisterPage({ actorCode, consentGiven, onRegistered, onShowLogin }) {
         <button type="button" className="btn-link" onClick={onShowLogin}>Giriş yapın</button>
       </p>
     </form>
+  );
+}
+
+// Şifre kuralları, yazdıkça işaretlenir. Kayıt ekranı bir segment değil: anlık geri bildirim ölçümü etkilemez.
+function PasswordRules({ password }) {
+  return (
+    <ul className="password-rules" aria-label="Şifre kuralları">
+      {passwordChecks(password).map((check) => (
+        <li key={check.key} className={check.ok ? 'is-met' : undefined}>
+          <span className="password-rule-icon" aria-hidden="true">
+            {check.ok ? <CheckIcon size={14} strokeWidth={2.4} /> : <DotIcon size={14} />}
+          </span>
+          {check.label}
+          <span className="visually-hidden">{check.ok ? ' (sağlandı)' : ' (henüz değil)'}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 

@@ -4,7 +4,7 @@
 
 Yön değişti: NeuralBank'in banka **senaryosu ve ekranları** kalktı, arka plandaki doğrulama mantığı **aynen** kaldı. Uygulama bir davranışsal test bataryasına dönüşüyor. NeuralBank hâli `v2-neuralbank` etiketinde; veritabanı yedeği `~/neuralid_neuralbank_yedek.sql` (pg_dump, 2026-12-19). Dal: `feature/cognitive-battery`.
 
-Durum: **1. adım (yapı dönüşümü) uygulandı, commit edilmedi.** Yeni test eklenmedi; görsel tasarım sonraki adımda.
+Durum: **1. adım (yapı dönüşümü) commit edildi (2e45884). 2. adım (görsel tasarım) uygulandı, commit bekliyor.** Yeni test eklenmedi.
 
 ### Oturumun yapısı
 
@@ -45,8 +45,8 @@ LOGIN segmenti (kullanıcı adı + şifre, yalnızca kategori ve zamanlama, BCry
 
 | # | Adım | Durum |
 |---|---|---|
-| 1 | Yapı dönüşümü (bu bölüm) | ✅ uygulandı, commit bekliyor |
-| 2 | Görsel tasarım (karşılama, onam, giriş, test listesi, bitiş) | |
+| 1 | Yapı dönüşümü (bu bölüm) | ✅ 2e45884 |
+| 2 | Görsel tasarım: tokenlar (`frontend/src/styles/tokens.css`, açık/koyu tema), karşılama, başlık, onam, giriş/kayıt, test listesi, `TestFrame`, bitiş, admin; geliştirmede `/onizleme` | ✅ uygulandı, commit bekliyor |
 | 3+ | Testlerin eklenmesi (her biri: enum + extractor + bileşen + ağırlık + migration) | |
 
 ---

@@ -5,6 +5,9 @@ import {
   ACTION_LABELS, MODE_LABELS, PROFILE_LABELS, SEGMENT_STATUS_LABELS, STATUS_LABELS, segmentLabel,
   formatDateTime, formatScore, genuineLabel, shortId,
 } from './format.js';
+import Logo from '../brand/Logo';
+import ThemeToggle from '../brand/ThemeToggle';
+import { useTheme } from '../theme';
 import './admin.css';
 
 // Analist paneli (/admin): oturum listesi, filtreler ve segment segment karar ayrıntısı.
@@ -62,6 +65,7 @@ const REASON_TAGS = Object.freeze({
 const isUnauthorized = (err) => err instanceof ApiError && err.status === 401;
 
 function AdminApp() {
+  const { theme, toggleTheme } = useTheme();
   const [token, setToken] = useState(readToken);
   const [tokenError, setTokenError] = useState(null);
 
@@ -82,8 +86,15 @@ function AdminApp() {
     <div className="admin-app">
       <header className="admin-header">
         <div className="admin-header-inner">
-          <h1>NeuralBank · Analist paneli</h1>
-          {token && <button type="button" className="btn-link" onClick={() => logIn('')}>Çıkış</button>}
+          <h1 className="admin-title">
+            <Logo />
+            <span className="admin-title-divider" aria-hidden="true" />
+            <span className="admin-title-text">Analist paneli</span>
+          </h1>
+          <div className="admin-header-tools">
+            <ThemeToggle theme={theme} onToggle={toggleTheme} />
+            {token && <button type="button" className="btn btn-ghost btn-small" onClick={() => logIn('')}>Çıkış</button>}
+          </div>
         </div>
       </header>
       <main className="admin-main">
@@ -103,7 +114,7 @@ function TokenForm({ error, onSubmit }) {
       <input id="admin-token" type="password" className="text-input" autoComplete="off" value={value}
         onChange={(e) => setValue(e.target.value)} />
       {error && <p className="admin-error" role="alert">{error}</p>}
-      <button type="submit" className="btn-primary">Giriş</button>
+      <button type="submit" className="btn btn-primary">Giriş</button>
     </form>
   );
 }

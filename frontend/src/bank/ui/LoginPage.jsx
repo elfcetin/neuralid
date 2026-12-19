@@ -50,9 +50,13 @@ function LoginPage({ actorCode, consentGiven, mode, notice, onLoggedIn, onShowRe
   }
 
   return (
-    <form ref={areaRef} className="bank-panel" onSubmit={handleSubmit} noValidate>
-      <h2>Giriş</h2>
-      {notice && <p className="notice" role="status">{notice}</p>}
+    <form ref={areaRef} className="panel" onSubmit={handleSubmit} noValidate aria-labelledby="login-title">
+      <header className="panel-head">
+        <p className="eyebrow">Adım 2 · Giriş</p>
+        <h2 id="login-title">Giriş</h2>
+        <p className="panel-lead">Hesabın kullanıcı adı ve şifresiyle giriş yapın.</p>
+      </header>
+      {notice && <p className="callout callout-info notice" role="status">{notice}</p>}
       <TextField
         id="username"
         label="Kullanıcı adı"
@@ -71,7 +75,7 @@ function LoginPage({ actorCode, consentGiven, mode, notice, onLoggedIn, onShowRe
         maxLength={64}
       />
       {error && <p className="form-error" role="alert">{error}</p>}
-      <button type="submit" className="btn-primary btn-block" disabled={busy}>
+      <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={busy}>
         {busy ? 'Giriş yapılıyor…' : 'Giriş yap'}
       </button>
       <p className="panel-switch">

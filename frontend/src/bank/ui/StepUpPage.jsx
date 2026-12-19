@@ -52,11 +52,14 @@ function StepUpPage({ bankSessionId, challenge: initialChallenge, onVerified, on
   }
 
   return (
-    <form className="bank-panel" onSubmit={handleSubmit} noValidate>
-      <h2>Güvenlik doğrulaması</h2>
-      <p className="panel-lead">
-        Devam etmek için kayıtlı telefonunuza gönderilen 6 haneli kodu girin.
-      </p>
+    <form className="panel" onSubmit={handleSubmit} noValidate aria-labelledby="step-up-title">
+      <header className="panel-head">
+        <p className="eyebrow">Ek doğrulama</p>
+        <h2 id="step-up-title">Güvenlik doğrulaması</h2>
+        <p className="panel-lead">
+          Devam etmek için kayıtlı telefonunuza gönderilen 6 haneli kodu girin.
+        </p>
+      </header>
 
       <div className="sms-preview" aria-label="Simüle SMS">
         <p className="sms-meta">Simüle SMS · gerçek mesaj gönderilmez</p>
@@ -76,7 +79,7 @@ function StepUpPage({ bankSessionId, challenge: initialChallenge, onVerified, on
         onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
       />
       {error && <p className="form-error" role="alert">{error}</p>}
-      <button type="submit" className="btn-primary btn-block" disabled={busy || expired}>
+      <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={busy || expired}>
         {busy ? 'Doğrulanıyor…' : 'Doğrula'}
       </button>
       <p className="panel-switch">

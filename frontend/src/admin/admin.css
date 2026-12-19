@@ -1,12 +1,12 @@
-/* Analist paneli: index.css'teki renk değişkenleri ve form öğeleri üzerine, yoğun tablo düzeni */
+/* Analist paneli: yoğun tablo düzeni. Form öğeleri index.css'te; renkler yalnızca styles/tokens.css'ten. */
 
 .admin-app {
   min-height: 100vh;
 }
 
 .admin-header {
-  background: var(--color-surface);
-  border-bottom: 1px solid var(--color-divider);
+  background: var(--nid-surface-raised);
+  border-bottom: 1px solid var(--nid-border);
 }
 
 .admin-header-inner,
@@ -22,18 +22,37 @@
   justify-content: space-between;
 }
 
-.admin-header h1 {
+.admin-title {
+  display: flex;
+  align-items: center;
+  gap: var(--nid-space-3);
   margin: 0;
-  font-size: 1.15rem;
-  color: var(--color-accent);
+  font-size: var(--nid-text-md);
+}
+
+.admin-title-divider {
+  width: 1px;
+  height: 20px;
+  background: var(--nid-border-strong);
+}
+
+.admin-title-text {
+  font-weight: 600;
+  color: var(--nid-text-muted);
+}
+
+.admin-header-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--nid-space-3);
 }
 
 .admin-card {
-  background: var(--color-surface);
-  border: 1px solid var(--color-divider);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-card);
-  padding: 16px;
+  background: var(--nid-surface);
+  border: 1px solid var(--nid-border);
+  border-radius: var(--nid-radius-lg);
+  box-shadow: var(--nid-shadow-md);
+  padding: var(--nid-space-4) var(--nid-space-5);
   margin-bottom: 16px;
 }
 
@@ -46,13 +65,13 @@
 
 .admin-config,
 .admin-note {
-  color: var(--color-text-muted);
-  font-size: 0.875rem;
+  color: var(--nid-text-muted);
+  font-size: var(--nid-text-sm);
   margin: 0 0 12px;
 }
 
 .admin-error {
-  color: var(--color-error);
+  color: var(--nid-danger);
   margin: 0 0 12px;
 }
 
@@ -67,7 +86,7 @@
   display: flex;
   flex-direction: column;
   font-size: 0.8rem;
-  color: var(--color-text-muted);
+  color: var(--nid-text-muted);
   gap: 4px;
 }
 
@@ -75,10 +94,10 @@
   font: inherit;
   font-size: 0.9rem;
   padding: 6px 8px;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  background: var(--color-surface);
-  color: var(--color-text);
+  border: 1px solid var(--nid-border-strong);
+  border-radius: var(--nid-radius-sm);
+  background: var(--nid-surface);
+  color: var(--nid-text);
 }
 
 .admin-table-wrap {
@@ -95,13 +114,13 @@
 .admin-table td {
   text-align: left;
   padding: 6px 10px;
-  border-bottom: 1px solid var(--color-divider);
+  border-bottom: 1px solid var(--nid-border);
   white-space: nowrap;
 }
 
 .admin-table thead th {
   font-weight: 600;
-  color: var(--color-text-muted);
+  color: var(--nid-text-muted);
 }
 
 .admin-table .num {
@@ -115,7 +134,7 @@
 
 .admin-table tbody tr:hover,
 .admin-table tbody tr.is-selected {
-  background: var(--color-accent-soft);
+  background: var(--nid-primary-soft);
 }
 
 .admin-more {
@@ -125,20 +144,23 @@
 .tag {
   display: inline-block;
   padding: 1px 8px;
-  border-radius: 999px;
-  font-size: 0.75rem;
+  border-radius: var(--nid-radius-pill);
+  font-size: var(--nid-text-xs);
   font-weight: 600;
-  background: var(--color-divider);
+  color: var(--nid-text);
+  background: var(--nid-surface-sunken);
+  border: 1px solid var(--nid-border);
 }
 
-.tag-genuine { background: #dcfce7; color: #166534; }
-.tag-attacker { background: #fee2e2; color: #991b1b; }
-.action-ALLOW { background: #dcfce7; color: #166534; }
-.action-STEP_UP { background: #fef3c7; color: #92400e; }
-.action-BLOCK { background: #fee2e2; color: #991b1b; }
-.reason-RULE { background: #fef3c7; color: #92400e; }
-.reason-PEAK { background: #fee2e2; color: #991b1b; }
-.reason-FEATURE { background: var(--color-accent-soft); color: var(--color-accent); }
+/* Durum etiketleri: iki temada da okunur durum renkleri */
+.tag-genuine,
+.action-ALLOW { color: var(--nid-success); background: var(--nid-success-soft); border-color: var(--nid-success-border); }
+.action-STEP_UP,
+.reason-RULE { color: var(--nid-warning); background: var(--nid-warning-soft); border-color: var(--nid-warning-border); }
+.tag-attacker,
+.action-BLOCK,
+.reason-PEAK { color: var(--nid-danger); background: var(--nid-danger-soft); border-color: var(--nid-danger-border); }
+.reason-FEATURE { color: var(--nid-primary); background: var(--nid-primary-soft); border-color: transparent; }
 
 .admin-detail-head {
   display: flex;
@@ -171,7 +193,7 @@
 }
 
 .admin-facts dt {
-  color: var(--color-text-muted);
+  color: var(--nid-text-muted);
 }
 
 .admin-facts dd {
