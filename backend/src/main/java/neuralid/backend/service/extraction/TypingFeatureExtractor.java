@@ -64,7 +64,22 @@ public class TypingFeatureExtractor extends AbstractFeatureExtractor {
      */
     static void putTextFeatures(List<List<NewInteractionEvent>> visits, String text, String prefix,
                                 FeatureVector.Builder builder) {
-        TextLayout layout = TextLayout.of(text);
+        putLayoutFeatures(visits, TextLayout.of(text), prefix, builder);
+    }
+
+    /**
+     * Aynı özellikler, yalnızca seçilen karakterler ve çiftler için (ör. paragrafta yeterince tekrar
+     * edenler). Karakterler tek kod noktası ve küçük harf olmalı; çiftler {@code {a, b}}.
+     */
+    static void putTextFeatures(List<List<NewInteractionEvent>> visits, SequencedSet<String> characters,
+                                List<String[]> pairs, String prefix, FeatureVector.Builder builder) {
+        SequencedSet<String> pairKeys = new LinkedHashSet<>();
+        pairs.forEach(ab -> pairKeys.add(pairKey(ab[0], ab[1])));
+        putLayoutFeatures(visits, new TextLayout(new LinkedHashSet<>(characters), pairKeys), prefix, builder);
+    }
+
+    private static void putLayoutFeatures(List<List<NewInteractionEvent>> visits, TextLayout layout, String prefix,
+                                          FeatureVector.Builder builder) {
         Map<String, List<Long>> dwells = new HashMap<>();
         Map<String, List<Long>> flights = new HashMap<>();
         for (List<NewInteractionEvent> events : visits) {

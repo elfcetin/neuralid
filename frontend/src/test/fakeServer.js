@@ -8,16 +8,19 @@ import { vi } from 'vitest';
 // verify(body, deneme no): /step-up/verify cevabı [status, json]
 // legacyLogin: giriş cevabı eski (NeuralBank) backend'inki gibi tests/stepUpEnabled taşımaz
 // finish: /finish cevabı [status, json] (yoksa sıradaki segmentler kapandıysa 200, değilse 409)
+// contents: segment adı → segment açılış cevabındaki content (ör. PARAGRAPH'ın paragrafı)
 export function installFakeServer({
   password, tests = [], stepUpEnabled = false, assessment = { action: 'ALLOW', risk: null }, riskStatus = null, verify,
-  legacyLogin = false, finish,
+  legacyLogin = false, finish, contents = {},
 }) {
   const requests = []; // { method, path, body, keepalive }
   let segments = 0;
   let challenges = 0;
   let verifications = 0;
   let completed = 0;
-  const segment = (name) => ({ sessionId: `${name}-${++segments}`, segment: name, startedAt: '2026-12-16T10:00:00Z' });
+  const segment = (name) => ({
+    sessionId: `${name}-${++segments}`, segment: name, startedAt: '2026-12-16T10:00:00Z', content: contents[name] ?? null,
+  });
   const order = ['LOGIN', ...tests];
 
   function respond(path, body) {

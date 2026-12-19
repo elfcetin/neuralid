@@ -12,6 +12,7 @@ import RegisterPage from '../bank/ui/RegisterPage';
 import StepUpPage from '../bank/ui/StepUpPage';
 import TestFrame from '../bank/ui/TestFrame';
 import TestListPage from '../bank/ui/TestListPage';
+import ParagraphTest from '../bank/tests/ParagraphTest';
 import WelcomePage from '../bank/ui/WelcomePage';
 import '../bank/bank.css';
 import './preview.css';
@@ -71,6 +72,14 @@ const SCREENS = [
         <p className="panel-lead">Örnek içerik: test bileşeni buraya gelir.</p>
         <textarea className="text-input" rows={4} aria-label="Örnek alan" />
       </TestFrame>
+    ),
+  },
+  {
+    key: 'paragraf', label: 'Test: paragraf yazma',
+    // Metnin asıl kaynağı backend (ParagraphFeatureExtractor.TEXT); önizlemede kısaltılmış örnek
+    render: () => (
+      <ParagraphTest index={1} total={3} onComplete={noop}
+        content="Sabah erkenden kalkıp pencereyi açtım. Hava serin, sokaklar henüz sessizdi." />
     ),
   },
   { key: 'bitis', label: 'Bitiş (veri toplama)', render: () => <DonePage onRestart={noop} /> },

@@ -60,6 +60,7 @@ export const ACTION_LABELS = Object.freeze({
 // NeuralBank oturumları analist panelinde okunabilsin diye duruyor.
 export const SEGMENT_LABELS = Object.freeze({
   LOGIN: 'Giriş',
+  PARAGRAPH: 'Paragraf yazma',
   DASHBOARD: 'Ana sayfa (eski)',
   TRANSFER: 'Transfer (eski)',
 });

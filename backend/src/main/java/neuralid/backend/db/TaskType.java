@@ -8,5 +8,7 @@ public enum TaskType {
     // V5: klavye (sabit metin), fare (hedefler + slider), onay ekranındaki kod girişi
     TYPING, MOUSE, CODE_ENTRY,
     // V6: NeuralBank segmentleri. Her sayfa bir segment; profil segment başına tutulur.
-    LOGIN, DASHBOARD, TRANSFER
+    LOGIN, DASHBOARD, TRANSFER,
+    // V9: davranışsal test bataryası testleri
+    PARAGRAPH
 }

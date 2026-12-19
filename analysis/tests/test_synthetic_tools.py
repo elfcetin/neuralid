@@ -145,7 +145,49 @@ def test_preflight_accepts_only_a_server_that_knows_synthetic_participants():
 
 
 def test_unknown_test_segment_has_no_generator():
-    assert set(gen.SEGMENT_GENERATORS) == {"LOGIN"}
+    assert set(gen.SEGMENT_GENERATORS) == {"LOGIN", "PARAGRAPH"}
+
+
+# Paragrafın sunucudaki kopyası (V9 migration'ı, task.content)
+MIGRATION = Path(__file__).resolve().parents[2] / "backend/src/main/resources/db/migration/V9__paragraph_test.sql"
+PARAGRAPH = MIGRATION.read_text(encoding="utf-8").split("'PARAGRAPH', 1,")[1].split("'")[1]
+
+
+def paragraph_session(seed, persona_seed=1):
+    persona = gen.Persona.sample(random.Random(persona_seed))
+    creds = gen.Credentials("SYN01", "x", ())
+    return gen.paragraph_events(gen.Typist(persona, random.Random(seed)), creds, 1_700_000_000_000, PARAGRAPH), persona
+
+
+def retyped(events):
+    """Alandaki ham tuşlardan yazılan metin (Backspace son karakteri siler)."""
+    text = []
+    for e in events:
+        if e["eventType"] == "DELETION":
+            text.pop()
+        elif e["eventType"] == "KEYSTROKE" and len(e["value"]) == 1:
+            text.append(e["value"])
+    return "".join(text)
+
+
+def test_paragraph_events_type_the_paragraph_with_raw_keys():
+    assert PARAGRAPH.startswith("Sabah") and len(PARAGRAPH) > 300
+    for persona_seed in range(30):
+        events, persona = paragraph_session(seed=persona_seed, persona_seed=persona_seed)
+        assert [e["value"] for e in events if e["eventType"] == "FOCUS"] == ["paragraph"]
+        # Küçük harf alışkanlığı olan kişi büyük harfleri küçük yazar
+        expected = PARAGRAPH if persona.caps_style != "lower" else "".join(gen.tr_lower(c) for c in PARAGRAPH)
+        assert retyped(events) == expected
+        assert [e["sequenceNo"] for e in events] == list(range(len(events)))
+        assert all(e["timestamp"] <= f["timestamp"] for e, f in zip(events, events[1:]))
+        gen.check_human(events)
+
+
+def test_paragraph_events_are_reproducible_and_need_the_text():
+    assert paragraph_session(seed=3)[0] == paragraph_session(seed=3)[0]
+    with pytest.raises(SystemExit, match="içeriği"):
+        gen.paragraph_events(gen.Typist(gen.Persona.sample(random.Random(1)), random.Random(1)),
+                             gen.Credentials("SYN01", "x", ()), 0, None)
 
 
 # --------------------------------------------------------------------------- clear.py

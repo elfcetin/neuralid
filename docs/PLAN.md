@@ -50,6 +50,16 @@ LOGIN segmenti (kullanıcı adı + şifre, yalnızca kategori ve zamanlama, BCry
 | 3 | Tanıtım sitesi (`/`), uygulama `/test`'e, herkese açık `GET /public/stats` | ✅ f997fb7 |
 | 4 | Sentetik veri üreteci (aşağıda "Sentetik veri") | ✅ uygulandı |
 | 5+ | Testlerin eklenmesi (her biri: enum + extractor + bileşen + ağırlık + migration + üreteçte segment fonksiyonu) | |
+| 5a | Tasarlanmış paragraf yazma testi (`PARAGRAPH`, aşağıda "Paragraf yazma testi") | ✅ uygulandı; bataryada henüz kapalı |
+
+### Paragraf yazma testi (`PARAGRAPH`)
+
+- **Metin** `ParagraphFeatureExtractor.TEXT` (318 karakter, 45 kelime): gündelik, nötr bir paragraf. Türkçede sık geçen 11 harf çifti (`la, ar, en, er, le, ak, ka, al, da, ım, yo`) her oturumda **en az 4 kez** yazılacak şekilde seçildi; ayrıca ç, ğ, ı, ö, ş, ü, büyük harfler, virgül ve nokta var. Tek örnekli çiftin süresi oturumdan oturuma çok oynar, birkaç örneğin ortalaması profili kararlı tutar. Testler (`ParagraphFeatureExtractorTest`) çiftlerin sıklığını ve metnin V9'daki kopyasıyla aynı olduğunu denetler.
+- **İstemci** metni segment açılış cevabındaki `content`'ten alır (V9 task satırı); kopyalanamaz, yapıştırma engellenir (PASTE yine kaydedilir → `PASTE_IN_TEST`), Enter satır açmaz, yazım denetimi ve otomatik düzeltme kapalı. Hata engellemez; paragrafın %95'i yazılınca "Devam" açılır. Alan (`paragraph`) hassas değil: tuşun kendisi kaydedilir (metin sabit).
+- **Özellikler** (`para_` önekli, `BankField.PARAGRAPH`): dwell/flight ortalama-sapma, toplam yazma süresi, duraksama ve düzeltme sayısı; metinde ≥ 4 kez geçen her harf ve boşluk için `para_dwell_<c>`; 11 çift için `para_flight_<a>_<b>`; kelime sınırı `para_flight_LETTER_SPACE` / `SPACE_LETTER`. Toplam 48 özellik. LOGIN gibi yalnızca alan özellikleri skorlanır (fare, yapıştırma, sekme sayısı vektörde durur). `BOT_TYPING` paragraf alanına da uygulanır.
+- **Açmak:** `neuralbank.battery.tests=PARAGRAPH` ve ağırlıklar (ör. `LOGIN=0.5`, `PARAGRAPH=0.5`). Varsayılan bilerek boş bırakıldı: entegrasyon testleri (`BatteryDefaultsIntegrationTest` vb.) boş bataryayı varsayıyor; batarya kurulunca birlikte güncellenmeli.
+- **Sentetik veri:** `generate.py`'de `paragraph_events` (ham tuşlar, Türkçe Q klavye konumları, Shift/CapsLock/küçük harf alışkanlığı, yanlış tuş + Backspace). Üreteç metni sunucunun `content`'inden alır.
+- **Açık:** `analysis/neuralbank_eval.py` segment listesine `PARAGRAPH` henüz eklenmedi (sabit liste; eksik segment için uyarı veriyor, testleri buna göre).
 
 ### Sentetik veri
 

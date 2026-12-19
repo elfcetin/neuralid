@@ -1,7 +1,7 @@
 package neuralid.backend.service.extraction;
 
 /**
- * NeuralBank form alanları: FOCUS.value'daki alan id'si (frontend TextField id'leri, docs/API.md) ve
+ * Form alanları (giriş, eski NeuralBank formları ve testlerin yazma alanları): FOCUS.value'daki alan id'si (frontend TextField id'leri, docs/API.md) ve
  * alan özelliklerinin adına eklenen önek.
  */
 public enum BankField {
@@ -11,7 +11,9 @@ public enum BankField {
     RECIPIENT("recipient", "rcpt_"),
     IBAN("iban", "iban_"),
     AMOUNT("amount", "amt_"),
-    DESCRIPTION("description", "desc_");
+    DESCRIPTION("description", "desc_"),
+    // Paragraf yazma testinin metin alanı
+    PARAGRAPH("paragraph", "para_");
 
     private final String id;
     private final String prefix;

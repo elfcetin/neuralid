@@ -51,6 +51,7 @@ final class FeatureLabels {
             case LOGIN -> "Giriş";
             case DASHBOARD -> "Ana sayfa";
             case TRANSFER -> "Transfer";
+            case PARAGRAPH -> "Paragraf yazma";
             default -> segment.name();
         };
     }
@@ -63,6 +64,7 @@ final class FeatureLabels {
             case IBAN -> "IBAN";
             case AMOUNT -> "Tutar";
             case DESCRIPTION -> "Açıklama";
+            case PARAGRAPH -> "Paragraf";
         };
     }
 
