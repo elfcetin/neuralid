@@ -25,13 +25,26 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class RiskEngineTest {
 
     // Koddaki varsayılanlar (hiç ayar verilmemiş)
-    static final RiskProperties DEFAULTS = bind(Map.of());
-    private static final RiskConfig CONFIG = new RiskConfig(3.0, DEFAULTS);
-    private static final SegmentSignals NO_SIGNALS = new SegmentSignals(Set.of(), Map.of(), null);
+    static final RiskProperties DEFAULTS = bindOnly(Map.of());
+    // Motor segment tipinden bağımsız: ağırlıklı ortalama, LOGIN + iki test (eski NeuralBank ağırlıkları
+    // 0.35 / 0.15 / 0.5) üzerinde denenir. DASHBOARD ve TRANSFER burada yalnızca iki test yerine geçer.
+    private static final Map<String, Object> THREE_SEGMENTS = Map.of(
+            "neuralbank.risk.weights.LOGIN", "0.35",
+            "neuralbank.risk.weights.DASHBOARD", "0.15",
+            "neuralbank.risk.weights.TRANSFER", "0.5");
+    private static final RiskConfig CONFIG = new RiskConfig(3.0, bind(Map.of()));
+    private static final SegmentSignals NO_SIGNALS = new SegmentSignals(Set.of(), Map.of(), null, 0);
 
-    private static RiskProperties bind(Map<String, Object> values) {
+    private static RiskProperties bindOnly(Map<String, Object> values) {
         return new Binder(new MapConfigurationPropertySource(values))
                 .bindOrCreate("neuralbank.risk", RiskProperties.class);
+    }
+
+    // Üç segmentin ağırlıklarıyla birlikte
+    private static RiskProperties bind(Map<String, Object> values) {
+        Map<String, Object> merged = new java.util.HashMap<>(THREE_SEGMENTS);
+        merged.putAll(values);
+        return bindOnly(merged);
     }
 
     // Skoru tam olarak verilen tek özellikli segment
@@ -153,17 +166,17 @@ class RiskEngineTest {
     @Test
     void ownRulePointsAreAddedAndOnlyOwnRulesAreListedAsFired() {
         RiskAssessment login = RiskEngine.assess(TaskType.LOGIN, ProfileStatus.ENROLLING, List.of(),
-                new SegmentSignals(Set.of(BankField.PASSWORD), Map.of(), 6000L), List.of(), CONFIG);
+                new SegmentSignals(Set.of(BankField.PASSWORD), Map.of(), 6000L, 1), List.of(), CONFIG);
         assertEquals(500, login.riskScore());
         assertEquals(RiskAction.STEP_UP, login.action());
         assertNull(login.behaviorScore());
 
         RiskAssessment transfer = RiskEngine.assess(TaskType.TRANSFER, ProfileStatus.ENROLLING, List.of(),
-                new SegmentSignals(Set.of(BankField.IBAN), Map.of(), null), List.of(login), CONFIG);
+                new SegmentSignals(Set.of(), Map.of(), null, 1), List.of(login), CONFIG);
         assertEquals(150, transfer.rulePoints());
         assertEquals(650, transfer.riskScore());
-        assertEquals(List.of(RiskRule.PASTE_IBAN), transfer.rulesFired());
-        assertEquals(List.of(RiskRule.PASTE_IBAN, RiskRule.PASTE_PASSWORD, RiskRule.PASSWORD_HESITATION),
+        assertEquals(List.of(RiskRule.PASTE_IN_TEST), transfer.rulesFired());
+        assertEquals(List.of(RiskRule.PASTE_IN_TEST, RiskRule.PASTE_PASSWORD, RiskRule.PASSWORD_HESITATION),
                 transfer.reasons().stream().map(RiskReason::rule).toList());
     }
 
@@ -172,7 +185,7 @@ class RiskEngineTest {
         var typing = Map.of(segment == TaskType.LOGIN ? BankField.PASSWORD : BankField.IBAN,
                 new SegmentSignals.Typing(10, 10, 0.5));
         return RiskEngine.assess(segment, ProfileStatus.ENROLLING, List.of(),
-                new SegmentSignals(Set.of(), typing, null), previous, new RiskConfig(3.0, risk));
+                new SegmentSignals(Set.of(), typing, null, 0), previous, new RiskConfig(3.0, risk));
     }
 
     // LOGIN'deki ve TRANSFER'deki puan → TRANSFER'in eklediği puan, toplam
@@ -230,19 +243,17 @@ class RiskEngineTest {
                 RiskEngine.topFeatures(TaskType.LOGIN, scored(10), DEFAULTS.reasons()).getFirst().text());
     }
 
+    // Transfer kalktı: BLOCK her segmentte BLOCK'tur; geçilmiş SMS yalnızca STEP_UP'ı kaldırır
     @ParameterizedTest
     @CsvSource({
-            "TRANSFER,  COLLECTION, false, BLOCK,   ALLOW",
-            "TRANSFER,  COLLECTION, false, STEP_UP, ALLOW",
-            "TRANSFER,  DEMO,       false, ALLOW,   ALLOW",
-            "TRANSFER,  DEMO,       false, STEP_UP, STEP_UP",
-            "TRANSFER,  DEMO,       false, BLOCK,   BLOCK",
-            "TRANSFER,  DEMO,       true,  STEP_UP, ALLOW",
-            "TRANSFER,  DEMO,       true,  BLOCK,   BLOCK",
-            // Transferden önce BLOCK da SMS demek: geçildiyse yeniden istenmez
+            "LOGIN,     COLLECTION, false, BLOCK,   ALLOW",
+            "LOGIN,     COLLECTION, false, STEP_UP, ALLOW",
+            "LOGIN,     DEMO,       false, ALLOW,   ALLOW",
+            "LOGIN,     DEMO,       false, STEP_UP, STEP_UP",
             "LOGIN,     DEMO,       false, BLOCK,   BLOCK",
-            "DASHBOARD, DEMO,       true,  BLOCK,   ALLOW",
-            "DASHBOARD, DEMO,       true,  STEP_UP, ALLOW",
+            "LOGIN,     DEMO,       true,  STEP_UP, ALLOW",
+            "LOGIN,     DEMO,       true,  BLOCK,   BLOCK",
+            "TRANSFER,  DEMO,       true,  BLOCK,   BLOCK",
     })
     void actionsAreAppliedOnlyInDemoMode(TaskType segment, BankMode mode, boolean stepUpPassed, RiskAction recorded,
                                          RiskAction applied) {
@@ -257,15 +268,22 @@ class RiskEngineTest {
     void settingsAreConfigurableAndValidated() {
         RiskProperties custom = bind(Map.of(
                 "neuralbank.risk.step-up-at", "300",
-                "neuralbank.risk.weights.login", "0.5",
-                "neuralbank.risk.rules.paste-iban.points", "10"));
+                "neuralbank.risk.weights.LOGIN", "0.5",
+                "neuralbank.risk.rules.paste-in-test.points", "10"));
         assertEquals(RiskAction.STEP_UP, RiskEngine.action(300, custom));
-        assertEquals(0.5, custom.weights().login());
-        assertEquals(10, custom.rules().pasteIban().points());
+        assertEquals(0.5, custom.weightOf(TaskType.LOGIN));
+        assertEquals(0.15, custom.weightOf(TaskType.DASHBOARD));
+        assertEquals(10, custom.rules().pasteInTest().points());
         assertEquals(350, custom.rules().pastePassword().points());      // verilmeyen varsayılan kalır
 
         assertThrows(Exception.class, () -> bind(Map.of("neuralbank.risk.block-at", "400")));
-        assertThrows(Exception.class, () -> bind(Map.of("neuralbank.risk.weights.transfer", "0")));
+        assertThrows(Exception.class, () -> bind(Map.of("neuralbank.risk.weights.TRANSFER", "0")));
         assertThrows(Exception.class, () -> bind(Map.of("neuralbank.risk.rules.bot-typing.points", "-1")));
+    }
+
+    @Test
+    void defaultWeightIsLoginOnly() {
+        assertEquals(Map.of(TaskType.LOGIN, 1.0), DEFAULTS.weights());
+        assertThrows(IllegalArgumentException.class, () -> DEFAULTS.weightOf(TaskType.TRANSFER));
     }
 }

@@ -17,15 +17,19 @@ import java.util.Set;
  * @param pastedFields         yapıştırma yapılan alanlar
  * @param typing               en az bir flight'ı olan alanların yazma ritmi
  * @param passwordHesitationMs şifre alanına odaklanmadan ilk tuşa kadar geçen süre; ölçülemiyorsa null
+ * @param pasteCount           segmentteki tüm yapıştırmalar, alan bilinmese de (testlerin alanları
+ *                             {@link BankField}'ta yoktur)
  */
-public record SegmentSignals(Set<BankField> pastedFields, Map<BankField, Typing> typing, Long passwordHesitationMs) {
+public record SegmentSignals(Set<BankField> pastedFields, Map<BankField, Typing> typing, Long passwordHesitationMs,
+                             int pasteCount) {
 
     // Bir alandaki flight'ların sayısı, ortalaması ve değişim katsayısı (std / ortalama; ortalama 0 ise 0)
     public record Typing(int flights, double meanMs, double cv) {
     }
 
     public static SegmentSignals of(List<NewInteractionEvent> events) {
-        return new SegmentSignals(pastedFields(events), typing(events), passwordHesitation(events));
+        return new SegmentSignals(pastedFields(events), typing(events), passwordHesitation(events),
+                (int) SegmentFeatures.pasteCount(events));
     }
 
     // PASTE.value = "<alan>:<karakter sayısı>"

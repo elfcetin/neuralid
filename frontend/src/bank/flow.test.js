@@ -1,7 +1,7 @@
 // Çalıştırma: npm test
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { Mode, Screen, modeFromSearch, riskLevel, routeAfterSegment, routeAfterTransfer, segmentForScreen } from './flow.js';
+import { ACTION_LABELS, Mode, Screen, modeFromSearch, nextTest, riskLevel, routeAfterSegment, segmentLabel } from './flow.js';
 
 test('?demo=1 demo modu, başka her şey veri toplama', () => {
   assert.equal(modeFromSearch('?demo=1'), Mode.DEMO);
@@ -11,41 +11,41 @@ test('?demo=1 demo modu, başka her şey veri toplama', () => {
   assert.equal(modeFromSearch('?demo=true'), Mode.COLLECTION);
 });
 
-test('segment sırası: giriş → ana sayfa → transfer', () => {
-  assert.deepEqual(routeAfterSegment('LOGIN', 'ALLOW', Mode.DEMO), { screen: Screen.DASHBOARD });
-  assert.deepEqual(routeAfterSegment('DASHBOARD', 'ALLOW', Mode.DEMO), { screen: Screen.TRANSFER });
-  assert.throws(() => routeAfterSegment('TRANSFER', 'ALLOW', Mode.DEMO));
+test('sıradaki test: listede tamamlananlardan sonraki, bitince null', () => {
+  assert.equal(nextTest([], 0), null);
+  assert.equal(nextTest(['A', 'B'], 0), 'A');
+  assert.equal(nextTest(['A', 'B'], 1), 'B');
+  assert.equal(nextTest(['A', 'B'], 2), null);
 });
 
-test('demo: transferden önce STEP_UP ve BLOCK SMS doğrulamasına gider, sonra sıradaki ekrana', () => {
+test('her segmentten sonra test listesine dönülür; karar akışı kesmez', () => {
+  for (const mode of [Mode.COLLECTION, Mode.DEMO]) {
+    for (const action of ['ALLOW', 'STEP_UP', 'BLOCK', undefined]) {
+      for (const finished of [false, true]) {
+        assert.deepEqual(routeAfterSegment(action, { mode, stepUpEnabled: false, finished }), { screen: Screen.TESTS });
+      }
+    }
+  }
+});
+
+test('SMS yalnızca demo + sunucuda açık + sırada test varken araya girer', () => {
+  const on = { mode: Mode.DEMO, stepUpEnabled: true, finished: false };
   for (const action of ['STEP_UP', 'BLOCK']) {
-    assert.deepEqual(routeAfterSegment('LOGIN', action, Mode.DEMO), { screen: Screen.STEP_UP, then: Screen.DASHBOARD });
-    assert.deepEqual(routeAfterSegment('DASHBOARD', action, Mode.DEMO), { screen: Screen.STEP_UP, then: Screen.TRANSFER });
+    assert.deepEqual(routeAfterSegment(action, on), { screen: Screen.STEP_UP, then: Screen.TESTS });
+    assert.deepEqual(routeAfterSegment(action, { ...on, finished: true }), { screen: Screen.TESTS });
+    assert.deepEqual(routeAfterSegment(action, { ...on, mode: Mode.COLLECTION }), { screen: Screen.TESTS });
   }
+  assert.deepEqual(routeAfterSegment('ALLOW', on), { screen: Screen.TESTS });
 });
 
-test('veri toplama: karar ne olursa olsun akış kesilmez', () => {
-  for (const action of ['ALLOW', 'STEP_UP', 'BLOCK']) {
-    assert.deepEqual(routeAfterSegment('LOGIN', action, Mode.COLLECTION), { screen: Screen.DASHBOARD });
-    assert.deepEqual(routeAfterSegment('DASHBOARD', action, Mode.COLLECTION), { screen: Screen.TRANSFER });
-  }
-  for (const status of ['COMPLETED', 'PENDING_STEP_UP', 'BLOCKED']) {
-    assert.deepEqual(routeAfterTransfer(status, Mode.COLLECTION), { screen: Screen.DONE });
-  }
+test('demo sonuç adları', () => {
+  assert.deepEqual({ ...ACTION_LABELS }, { ALLOW: 'Kimlik doğrulandı', STEP_UP: 'Şüpheli', BLOCK: 'Reddedildi' });
 });
 
-test('demo: transfer sonucu', () => {
-  assert.deepEqual(routeAfterTransfer('COMPLETED', Mode.DEMO), { screen: Screen.DONE });
-  assert.deepEqual(routeAfterTransfer('PENDING_STEP_UP', Mode.DEMO), { screen: Screen.STEP_UP, then: Screen.DONE });
-  assert.deepEqual(routeAfterTransfer('BLOCKED', Mode.DEMO), { screen: Screen.BLOCKED });
-});
-
-test('yalnızca ana sayfa ve transfer ekranı segment açar', () => {
-  assert.equal(segmentForScreen(Screen.DASHBOARD), 'DASHBOARD');
-  assert.equal(segmentForScreen(Screen.TRANSFER), 'TRANSFER');
-  for (const screen of [Screen.CONSENT, Screen.LOGIN, Screen.REGISTER, Screen.STEP_UP, Screen.BLOCKED, Screen.DONE]) {
-    assert.equal(segmentForScreen(screen), null);
-  }
+test('segment adı; bilinmeyen test adıyla gösterilir', () => {
+  assert.equal(segmentLabel('LOGIN'), 'Giriş');
+  assert.equal(segmentLabel('TRANSFER'), 'Transfer (eski)');
+  assert.equal(segmentLabel('NEW_TEST'), 'NEW_TEST');
 });
 
 test('risk bantları sunucunun eşiklerinde değişir', () => {

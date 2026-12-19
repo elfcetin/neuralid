@@ -1,6 +1,6 @@
-# NeuralBank API
+# Davranışsal test bataryası API'si
 
-Durum: kimlik, bank oturumu, segment, `transfer`, `end` ve talimat uç noktaları uygulandı (3. adım). Risk motoru (6. adım), step-up ve `GET …/risk` (7. adım) ve `/admin` analist uç noktaları (8. adım) da uygulandı. Plan ve gerekçeler: [PLAN.md](PLAN.md).
+Durum (2026-12-19, `feature/cognitive-battery`): NeuralBank'in banka senaryosu kaldırıldı, doğrulama mantığı aynen kaldı. Oturum = LOGIN + sırayla yapılandırılan testler (`neuralbank.battery.tests`, şimdilik boş). `/transfer` ve `/bank/instructions` kaldırıldı; SMS doğrulaması kodda duruyor ama kapalı (`neuralbank.step-up.enabled=false`). Uç nokta yolları (`/bank-sessions/…`) ve tablo adları (`bank_session`) eski veri ve istemci kırılmasın diye şimdilik aynı. Plan ve gerekçeler: [PLAN.md](PLAN.md).
 
 ## Genel kurallar
 
@@ -11,24 +11,24 @@ Durum: kimlik, bank oturumu, segment, `transfer`, `end` ve talimat uç noktalar�
   {"status":409,"error":"Conflict","code":"SEGMENT_OUT_OF_ORDER","message":"..."}
   ```
 
-  NeuralBank hatalarında ve istek biçimi hatalarında (`VALIDATION`) `code` her zaman vardır; diğer hatalarda (ör. `/logs/sync` 404/409) alan hiç yazılmaz.
+  Oturum API'si hatalarında ve istek biçimi hatalarında (`VALIDATION`) `code` her zaman vardır; diğer hatalarda (ör. `/logs/sync` 404/409) alan hiç yazılmaz.
 
 - Mevcut `POST /logs/sync` isteği **değişmiyor** (alan adı `sessionID` olarak kalıyor). Yeni uç noktalarda alan adları `sessionId` biçiminde.
-- Form içerikleri sunucuya hiç gitmez: IBAN, tutar, alıcı ve açıklama tarayıcıda kalır. Sunucu yalnızca olayları ve "DONE" bilgisini alır.
-- Kullanıcı adı, şifre, alıcı, IBAN ve tutar alanlarında tuşun kendisi değil, yalnızca kategorisi kaydedilir. Tek istisna transfer açıklaması: katılımcı talimat kartındaki sabit, kurgusal metni yazar ve bu alanda ham tuş kaydedilir.
-- **Modlar:** `DEMO` modunda kararlar uygulanır ve risk bilgisi döner. `COLLECTION` modunda kararlar yalnızca kaydedilir: `action` her zaman `ALLOW`, `risk` her zaman `null`, transfer her zaman `COMPLETED`; SMS uç noktaları kullanılmaz.
+- Form içerikleri sunucuya hiç gitmez. Sunucu yalnızca olayları ve segmentin bittiği bilgisini alır.
+- Kullanıcı adı ve şifre alanlarında tuşun kendisi değil, yalnızca kategorisi kaydedilir (`data-nid-sensitive`). Testlerin alanları için kural her testle birlikte belirlenir.
+- **Modlar:** `DEMO` modunda karar ve risk bilgisi döner; oturumun son segmentindeki karar demo sonuç ekranıdır (ALLOW "Kimlik doğrulandı", STEP_UP "Şüpheli", BLOCK "Reddedildi"). `COLLECTION` modunda kararlar yalnızca kaydedilir: `action` her zaman `ALLOW`, `risk` her zaman `null`; sonuç gösterilmez, SMS uç noktaları kullanılmaz.
 
 ## Olay tipleri (eklemeler)
 
 | Tip | value | Ne zaman |
 |---|---|---|
-| `FOCUS` | alan id'si: `username`, `password`, `recipient`, `iban`, `amount`, `description` | input odak alınca. Odak alan olmayan bir elemana (ör. düğme) geçince olay yok |
+| `FOCUS` | alan id'si (`data-nid-field`): girişte `username`, `password`; testlerde testin alanları | input odak alınca. Odak alan olmayan bir elemana (ör. düğme) geçince olay yok |
 | `FOCUS` | `page` | katılımcı başka sekmeden ya da pencereden geri dönünce (`tabSwitchCount`). Fare hareketi gibi, `PAUSE` üretmez ve duraksama sayacını sıfırlamaz |
-| `PASTE` | `"<alan>:<karakter sayısı>"`, ör. `"iban:26"` | `paste` olayı (içerik kaydedilmez) |
+| `PASTE` | `"<alan>:<karakter sayısı>"`, ör. `"answer:26"` | `paste` olayı (içerik kaydedilmez) |
 
-`KEYSTROKE` ve `KEY_UP` olaylarının value alanı, `data-nid-sensitive` işaretli alanlarda kategori olur (`LETTER`, `DIGIT`, …). Bu, mevcut CODE_ENTRY kuralının aynısı. Açıklama alanı dışındaki tüm form alanları bu işareti taşır.
+`KEYSTROKE` ve `KEY_UP` olaylarının value alanı, `data-nid-sensitive` işaretli alanlarda kategori olur (`LETTER`, `DIGIT`, …). Bu, mevcut CODE_ENTRY kuralının aynısı. Kullanıcı adı ve şifre bu işareti taşır.
 
-- `KEY_UP` değerini tuşun **basıldığı** alan belirler: tutar alanında basılıp açıklamada bırakılan tuş kategori olarak gider.
+- `KEY_UP` değerini tuşun **basıldığı** alan belirler: hassas alanda basılıp başka alanda bırakılan tuş kategori olarak gider.
 - Yalnızca form alanlarındaki basışlar kaydedilir. Düğmede basılan Enter tuş olayı üretmez (oluşan tıklama `MOUSE_CLICK` olarak görünür).
 
 ## Kimlik
@@ -53,14 +53,19 @@ Durum: kimlik, bank oturumu, segment, `transfer`, `end` ve talimat uç noktalar�
 
 ### `POST /auth/login`
 
-Şifreyi doğrular, bir bank oturumu ve onun LOGIN segmentini açar.
+Şifreyi doğrular, bir oturum (`bank_session`) ve onun LOGIN segmentini açar.
 
 ```json
 // istek
 {"username":"P07","password":"demo-sifre-1","actorCode":"P12","consentGiven":true,"mode":"COLLECTION"}
 // 201
-{"bankSessionId":"c3d…","loginSegment":{"sessionId":"a10…","segment":"LOGIN","startedAt":"2026-12-16T10:02:11Z"}}
+{"bankSessionId":"c3d…","loginSegment":{"sessionId":"a10…","segment":"LOGIN","startedAt":"2026-12-16T10:02:11Z"},
+ "tests":[],"stepUpEnabled":false}
 ```
+
+- `tests`: LOGIN'den sonra sırayla açılacak testler (`neuralbank.battery.tests`); boşsa oturum yalnızca LOGIN'dir.
+- Arayüz `tests` dizisi olmayan cevabı (eski backend) reddeder ve hata gösterir; boş batarya saymaz.
+- `stepUpEnabled`: SMS doğrulaması açık mı (`neuralbank.step-up.enabled`). Arayüz DEMO'da STEP_UP/BLOCK sonrası yalnızca açıksa SMS ekranına gider.
 
 | Durum | code | Ne zaman |
 |---|---|---|
@@ -75,27 +80,31 @@ Akışın ayrıntıları:
 - Login sayfasındaki olaylar istemcide `EventBuffer`'da birikir. Başarılı girişten sonra, gönderme anına kadar olanlar `loginSegment.sessionId` ile `/logs/sync`'e gönderilir, ardından segment `complete` edilir. 401 gelirse tampon ve iki alan da temizlenir: deneme baştan yazılır, yoksa kullanıcı adı alanı boş kalıp profili bozardı. Tampon `PAUSE` üretmez.
 - Sunucu `participantId = UUIDv5(username, NEURALID_NAMESPACE)` değerini kendisi hesaplar; kullanıcı adının düz hâli saklanmaz. Java'daki karşılığı `participantId.test.js` içindeki sabit örnekle test edilir.
 
-## Bank oturumu ve segmentler
+## Oturum ve segmentler
+
+Bir segment bir `task_session` satırıdır: LOGIN ya da bataryadaki bir test (TaskType). Yeni test eklemek = `TaskType` değeri + `FeatureExtractor` + frontend bileşeni (`frontend/src/bank/tests.js`) + `neuralbank.risk.weights.<TEST>` + task satırı için bir migration.
 
 ### `POST /bank-sessions/{bankSessionId}/segments`
 
+Sıradaki testin segmentini açar.
+
 ```json
 // istek
-{"segment":"DASHBOARD"}
+{"segment":"<TEST>"}
 // 201
-{"sessionId":"d20…","segment":"DASHBOARD","startedAt":"…"}
+{"sessionId":"d20…","segment":"<TEST>","startedAt":"…"}
 ```
 
 | Durum | code | Ne zaman |
 |---|---|---|
 | 404 | `BANK_SESSION_NOT_FOUND` | |
-| 409 | `BANK_SESSION_CLOSED` | oturum ACTIVE değil |
-| 409 | `SEGMENT_OUT_OF_ORDER` | sıra LOGIN → DASHBOARD → TRANSFER ve her segment bir kez |
-| 400 | `VALIDATION` | `DASHBOARD` ya da `TRANSFER` değil (LOGIN'i `/auth/login` açar) |
+| 409 | `BANK_SESSION_CLOSED` | oturum ACTIVE değil (tamamlanmış oturum dahil) |
+| 409 | `SEGMENT_OUT_OF_ORDER` | sıra LOGIN → `neuralbank.battery.tests` ve her segment bir kez |
+| 400 | `VALIDATION` | bataryadaki testlerden biri değil (LOGIN'i `/auth/login` açar; eski `DASHBOARD`/`TRANSFER` de artık açılmaz) |
 
 ### `POST /bank-sessions/{bankSessionId}/segments/{sessionId}/complete`
 
-Segmenti kapatır. Özellik çıkarma, doğrulama ve risk hesabı **bu istek içinde, sırayla** yapılır; arka planda iş kalmaz. Üç segment için de çalışır; TRANSFER bununla kapatılırsa transfer kararı da uygulanır (`/transfer` aynı işi yapar, cevabında ayrıca `transferStatus` döner; arayüz onu kullanır).
+Segmenti kapatır. Özellik çıkarma, doğrulama ve risk hesabı **bu istek içinde, sırayla** yapılır; arka planda iş kalmaz. Sıradaki son segmentse (boş bataryada LOGIN) oturum da `COMPLETED` olur; arayüz ardından "Bitir"de `/finish` çağırır.
 
 `profileStatus`: `ENROLLING` (profil henüz yok ya da bu segment profile girdi) | `SCORED` | `UNSCORED` (doğrulama yapılamadı; `enrolledCount` 0). Profile yalnızca hesap sahibinin COLLECTION oturumları girer; saldırgan ve demo oturumları `enrolledCount`'u artırmaz.
 
@@ -103,7 +112,7 @@ Segmenti kapatır. Özellik çıkarma, doğrulama ve risk hesabı **bu istek iç
 // 200, DEMO modu
 {
   "segment":"LOGIN","profileStatus":"SCORED","enrolledCount":5,"requiredSessions":5,
-  "action":"BLOCK",
+  "action":"BLOCK","nextSegment":null,"sessionCompleted":true,
   "risk":{
     "score":800,"segmentScore":3.9,
     "reasons":[
@@ -125,43 +134,40 @@ Segmenti kapatır. Özellik çıkarma, doğrulama ve risk hesabı **bu istek iç
   {"kind":"PEAK","segments":["LOGIN"],"riskScore":916,
    "text":"En yüksek risk Giriş segmentinde: 916 korunuyor (bu segmentten sonra hesaplanan 784)"}
   ```
-- `action` transferden önce de `BLOCK` olabilir; durdurulacak transfer olmadığı için arayüz bunu SMS doğrulaması olarak uygular. SMS geçildiyse yeniden istenmez: `STEP_UP` (ve transferden önce `BLOCK`) yerine `ALLOW` döner. Transferde `BLOCK` her durumda uygulanır.
+- `nextSegment`: sırada açılacak test; sıra bittiyse `null`. `sessionCompleted`: oturum bu segmentle tamamlandı.
+- DEMO'da son segmentin `action`'ı demo sonucudur. Akış hiçbir kararda kesilmez; transfer olmadığı için BLOCK da yalnızca sonuçtur. SMS doğrulaması açıksa (`stepUpEnabled`) ve sırada test varsa arayüz STEP_UP/BLOCK'ta SMS ister; SMS geçildiyse sonraki `STEP_UP`'lar `ALLOW` döner, `BLOCK` kalır.
 - Risk hesaplanamadıysa akış kesilmez: `action` `ALLOW`, `risk` `null`.
 
 ```json
 // 200, COLLECTION modu: karar yalnızca kaydedilir; action hep ALLOW, risk hep null
-{"segment":"LOGIN","profileStatus":"ENROLLING","enrolledCount":1,"requiredSessions":5,"action":"ALLOW","risk":null}
+{"segment":"LOGIN","profileStatus":"ENROLLING","enrolledCount":1,"requiredSessions":5,"action":"ALLOW","risk":null,
+ "nextSegment":null,"sessionCompleted":true}
 ```
 
 | Durum | code | Ne zaman |
 |---|---|---|
 | 404 | `BANK_SESSION_NOT_FOUND` / `SEGMENT_NOT_FOUND` | |
 | 409 | `SEGMENT_NOT_ACTIVE` | segment zaten kapalı; istemci tekrar gönderimde bunu başarı sayabilir (mevcut submit davranışı gibi) |
-| 500 | `EXTRACTION_FAILED` | segment FAILED olur; istemci ALLOW gibi devam eder, sonraki segment açılabilir |
+| 500 | `EXTRACTION_FAILED` | segment FAILED olur (son segmentse oturum yine COMPLETED); istemci ALLOW gibi devam eder, sıradaki testi giriş cevabındaki listeden bilir |
 
-### `POST /bank-sessions/{bankSessionId}/transfer`
+### `POST /bank-sessions/{bankSessionId}/finish`
 
-TRANSFER segmentini kapatır ve transfer kararını verir.
+Arayüzdeki "Bitir". Sıradaki tüm segmentler gönderildiyse (SUBMITTED, PROCESSED ya da FAILED) oturum `COMPLETED` olur. Son segmentin `complete`'i bunu zaten yapar; bu istek akışın sonunu sunucuya açıkça bildirir. Tekrar çağrı 200 döner.
 
 ```json
-// istek
-{"sessionId":"e30…"}
 // 200
-{"transferStatus":"COMPLETED","action":"ALLOW","risk":null}
+{"status":"COMPLETED"}
 ```
 
-`transferStatus`: `COMPLETED` | `PENDING_STEP_UP` | `BLOCKED`. `PENDING_STEP_UP`'ta oturum açık kalır, `BLOCKED`'da oturum da `BLOCKED` olur. İkisi yalnızca DEMO modunda; COLLECTION modunda her zaman `COMPLETED`. `risk` yalnızca DEMO modunda dolu.
-
-| Durum | code |
-|---|---|
-| 404 | `BANK_SESSION_NOT_FOUND` / `SEGMENT_NOT_FOUND` |
-| 400 | `VALIDATION` (`sessionId` yok) |
-| 409 | `SEGMENT_OUT_OF_ORDER` (segment TRANSFER değil; açık kalır) |
-| 409 | `SEGMENT_NOT_ACTIVE` |
-| 409 | `BANK_SESSION_CLOSED` (tamamlanmış transferin tekrarı da bunu alır) |
-| 500 | `EXTRACTION_FAILED` (transfer yine `COMPLETED` olur) |
+| Durum | code | Ne zaman |
+|---|---|---|
+| 404 | `BANK_SESSION_NOT_FOUND` | |
+| 409 | `SESSION_NOT_FINISHED` | açılmamış test var ya da bir segment açık (STARTED) veya yarım bırakılmış (ABANDONED); oturum değişmez |
+| 409 | `BANK_SESSION_CLOSED` | oturum BLOCKED |
 
 ### `POST /bank-sessions/{bankSessionId}/step-up`
+
+**Şimdilik kapalı** (`neuralbank.step-up.enabled=false`): iki uç nokta da 409 `STEP_UP_DISABLED` döner. Kod silinmedi; açılınca aşağıdaki gibi çalışır.
 
 Simüle SMS kodu üretir; önceki kodlar geçersiz olur. SMS gerçek değil, o yüzden kod cevapta döner. Geçerlilik süresi `neuralbank.step-up.code-ttl` (3 dk). Yalnızca DEMO modunda; COLLECTION oturumunda 409 `DEMO_ONLY`. Aynısı `…/step-up/verify` için de geçerli.
 
@@ -176,19 +182,20 @@ Simüle SMS kodu üretir; önceki kodlar geçersiz olur. SMS gerçek değil, o y
 // istek
 {"challengeId":"f1…","code":"482913"}
 // 200
-{"verified":true,"transferStatus":"COMPLETED"}
+{"verified":true}
 ```
 
-Bekleyen transfer varsa bu istekle tamamlanır; transfer henüz gönderilmediyse `transferStatus` `null`.
+Oturum doğrulanmış sayılır (`step_up_passed`) ve açık kalır; sıradaki teste geçilir.
 
 | Durum | code | Ne zaman |
 |---|---|---|
 | 422 | `WRONG_CODE` | gövdede `attemptsLeft` |
 | 410 | `CHALLENGE_EXPIRED` | süresi dolmuş, yenisiyle değiştirilmiş ya da kullanılmış kod; deneme hakkından düşmez |
-| 429 | `TOO_MANY_ATTEMPTS` | 3. hatada (`neuralbank.step-up.max-attempts`); oturum ve bekleyen transfer `BLOCKED` olur. Hatalar oturum boyunca sayılır, yeni kod hakkı yenilemez |
+| 429 | `TOO_MANY_ATTEMPTS` | 3. hatada (`neuralbank.step-up.max-attempts`); oturum `BLOCKED` olur (demo sonucu "Reddedildi"). Hatalar oturum boyunca sayılır, yeni kod hakkı yenilemez |
 | 400 | `VALIDATION` | `challengeId` yok ya da kod 6 rakam değil |
 | 404 | `BANK_SESSION_NOT_FOUND` / `CHALLENGE_NOT_FOUND` | |
 | 409 | `BANK_SESSION_CLOSED` | oturum ACTIVE değil (`/step-up` için de) |
+| 409 | `STEP_UP_DISABLED` | `neuralbank.step-up.enabled=false` (varsayılan) |
 
 ### `POST /bank-sessions/{bankSessionId}/end`
 
@@ -196,14 +203,14 @@ Bekleyen transfer varsa bu istekle tamamlanır; transfer henüz gönderilmediyse
 
 ### `GET /bank-sessions/{bankSessionId}/risk`
 
-Demo göstergesi ve karar paneli. Arayüz her segment sonunda ve SMS doğrulamasından sonra okur. COLLECTION oturumunda 404 `BANK_SESSION_NOT_FOUND`.
+Demo göstergesi, karar paneli ve sonuç ekranının nedenleri. Arayüz her segment sonunda ve SMS doğrulamasından sonra okur. COLLECTION oturumunda 404 `BANK_SESSION_NOT_FOUND`.
 
 ```json
 // 200
 {
   "score":500,"segmentScore":null,"action":"STEP_UP",
   "reasons":[{"kind":"RULE","segments":["LOGIN"],"rule":"PASTE_PASSWORD","points":350,"text":"Giriş: Şifre yazılmadı, yapıştırıldı"}],
-  "stepUpPassed":false,"transferStatus":"PENDING_STEP_UP","stepUpAt":500,"blockAt":800,
+  "stepUpPassed":false,"stepUpAt":500,"blockAt":800,
   "segments":[
     {"segment":"LOGIN","profileStatus":"ENROLLING","behaviorScore":null,"segmentRisk":null,
      "rulePoints":350,"riskScore":350,"action":"ALLOW"}
@@ -211,18 +218,7 @@ Demo göstergesi ve karar paneli. Arayüz her segment sonunda ve SMS doğrulamas
 }
 ```
 
-`score`, `segmentScore` ve `reasons` son kapanan segmentindir; henüz karar yoksa `score` ve `action` `null`. Üstteki `action` uygulanan aksiyondur (SMS geçildiyse `ALLOW`, oturum durdurulduysa `BLOCK`); `segments[].action` eşiklerin verdiği karardır.
-
-## Talimat metni
-
-### `GET /bank/instructions`
-
-Transfer açıklama alanına yazılacak sabit metin. Tek kaynağı backend'deki `TransferFeatureExtractor.DESCRIPTION_TEXT`; `desc_*` özellikleri aynı metinden türetilir. Arayüz, transfer sayfasını açmadan önce buradan okur.
-
-```json
-// 200
-{"transfer":{"description":"Aralık ayı kira payı, teşekkürler"}}
-```
+`score`, `segmentScore` ve `reasons` son kapanan segmentindir; henüz karar yoksa `score` ve `action` `null`. Üstteki `action` uygulanan aksiyondur (SMS geçildiyse `STEP_UP` yerine `ALLOW`, oturum durdurulduysa `BLOCK`); tamamlanmış oturumda demo sonucudur. `segments[]` açılış sırasıyla; `segments[].action` eşiklerin verdiği karardır. `transferStatus` alanı kaldırıldı.
 
 ## Analist
 
@@ -236,7 +232,7 @@ Uç noktalar salt okunurdur; hiçbir satırı değiştirmez. Kimlikler (`account
 
 ### `GET /admin/sessions`
 
-Bank oturumları, en yeni önce. Tüm parametreler isteğe bağlı:
+Oturumlar (eski NeuralBank oturumları dahil), en yeni önce. Tüm parametreler isteğe bağlı:
 
 | Parametre | Değer | Anlamı |
 |---|---|---|
@@ -251,16 +247,17 @@ Bank oturumları, en yeni önce. Tüm parametreler isteğe bağlı:
 {
   "items":[
     {"bankSessionId":"c3d…","account":"9b1e…","actor":"5f0…","genuine":false,"mode":"COLLECTION",
-     "status":"COMPLETED","transferStatus":"COMPLETED","stepUpPassed":false,
-     "startedAt":"2026-12-16T10:02:11Z","endedAt":"2026-12-16T10:05:40Z",
-     "finalRisk":900,"finalAction":"BLOCK","rulesFired":["BOT_TYPING","PASTE_IBAN","PASTE_PASSWORD"]}
+     "status":"COMPLETED","transferStatus":null,"stepUpPassed":false,
+     "startedAt":"2026-12-19T10:02:11Z","endedAt":"2026-12-19T10:05:40Z",
+     "finalRisk":900,"finalAction":"BLOCK","rulesFired":["BOT_TYPING","PASTE_IN_TEST","PASTE_PASSWORD"]}
   ],
   "nextBefore":"2026-12-16T10:02:11Z"
 }
 ```
 
-- `finalRisk`, `finalAction`: segment sırasına göre (LOGIN → DASHBOARD → TRANSFER) son kararı olan segmentin birikimli riski ve eşiklerin verdiği aksiyon. COLLECTION oturumunda da eşiklerin kararıdır (uygulanmamıştır). Karar yoksa ikisi de `null`.
-- `rulesFired`: oturumun tüm segmentlerinde tetiklenen kurallar, tekrarsız ve alfabetik.
+- `finalRisk`, `finalAction`: açılış sırasına göre (`task_session.started_at`) son kararı olan segmentin birikimli riski ve eşiklerin verdiği aksiyon. COLLECTION oturumunda da eşiklerin kararıdır (uygulanmamıştır). Karar yoksa ikisi de `null`.
+- `rulesFired`: oturumun tüm segmentlerinde tetiklenen kurallar, tekrarsız ve alfabetik. Eski oturumlarda `PASTE_IBAN` görünebilir.
+- `transferStatus`: yalnızca eski NeuralBank oturumlarında dolu; yeni oturumlarda `null`.
 - `nextBefore`: sayfa dolduysa son satırın `startedAt`'i (sonraki sayfa için `before`); dolmadıysa `null`.
 
 | Durum | code | Ne zaman |
@@ -270,7 +267,7 @@ Bank oturumları, en yeni önce. Tüm parametreler isteğe bağlı:
 
 ### `GET /admin/sessions/{bankSessionId}`
 
-Oturum (listedeki satırla aynı alanlar) ve segmentleri, sırayla:
+Oturum (listedeki satırla aynı alanlar) ve segmentleri, açılış sırasıyla. Eski oturumlarda `DASHBOARD` ve `TRANSFER` segmentleri de görünür; panel bunları "(eski)" diye etiketler.
 
 ```json
 // 200
@@ -304,16 +301,18 @@ Etkin ayarlar, salt okunur; `risk_assessment.config` ile aynı biçim:
 ```json
 // 200
 {"verificationThreshold":3.0,
- "risk":{"stepUpAt":500,"blockAt":800,"monotonic":true,"weights":{"login":0.35,"dashboard":0.15,"transfer":0.5},
-         "rules":{"pastePassword":{"points":350},"pasteIban":{"points":150},
+ "risk":{"stepUpAt":500,"blockAt":800,"monotonic":true,"weights":{"LOGIN":1.0},
+         "rules":{"pastePassword":{"points":350},"pasteInTest":{"points":150},
                   "botTyping":{"points":400,"minFlights":8,"maxMeanMs":25.0,"maxCv":0.08},
                   "passwordHesitation":{"points":150,"minMs":5000}},
          "reasons":{"topFeatures":3,"minContribution":2.0}}}
 ```
 
+`weights`: LOGIN ve bataryadaki her test için bir ağırlık; toplamları 1 (uygulama açılışta denetler). Eski kararların `config`'inde eski biçim (`{"login":…,"dashboard":…,"transfer":…}`, `pasteIban`) kalır.
+
 ## Kaldırılanlar ve kalanlar
 
-Kaldırıldı: `GET /tasks`, `GET /tasks/next`, `GET /tasks/code-entry`, `GET /tasks/{id}`, `POST /sessions/start`, `POST /sessions/submit`, `POST /sessions/{id}/abandon`.
+Kaldırıldı: `GET /tasks`, `GET /tasks/next`, `GET /tasks/code-entry`, `GET /tasks/{id}`, `POST /sessions/start`, `POST /sessions/submit`, `POST /sessions/{id}/abandon`; banka senaryosuyla birlikte (2026-12-19) `POST /bank-sessions/{id}/transfer` ve `GET /bank/instructions` (ikisi de artık 404).
 
 Kalıyor:
 

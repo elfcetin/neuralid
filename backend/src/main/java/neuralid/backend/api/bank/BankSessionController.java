@@ -40,18 +40,19 @@ public class BankSessionController {
         return SegmentResponse.of(bankSessionService.startSegment(bankSessionId, request.segment()));
     }
 
-    // Özellik çıkarma, doğrulama ve risk bu istek içinde yapılır
+    // Özellik çıkarma, doğrulama ve risk bu istek içinde yapılır; son segmentse oturum tamamlanır
     @PostMapping("/segments/{sessionId}/complete")
     public CompleteSegmentResponse completeSegment(@PathVariable UUID bankSessionId, @PathVariable UUID sessionId) {
         return CompleteSegmentResponse.of(completionService.complete(bankSessionId, sessionId));
     }
 
-    @PostMapping("/transfer")
-    public TransferResponse transfer(@PathVariable UUID bankSessionId, @Valid @RequestBody TransferRequest request) {
-        return TransferResponse.of(completionService.completeTransfer(bankSessionId, request.sessionId()));
+    // "Bitir": sıradaki tüm segmentler kapandıysa oturum COMPLETED; tekrar çağrı sorun değil
+    @PostMapping("/finish")
+    public FinishSessionResponse finish(@PathVariable UUID bankSessionId) {
+        return new FinishSessionResponse(bankSessionService.finish(bankSessionId));
     }
 
-    // Simüle SMS kodu; yalnızca DEMO
+    // Simüle SMS kodu; yalnızca DEMO ve neuralbank.step-up.enabled=true
     @PostMapping("/step-up")
     @ResponseStatus(HttpStatus.CREATED)
     public StepUpResponse startStepUp(@PathVariable UUID bankSessionId) {
@@ -61,8 +62,8 @@ public class BankSessionController {
     @PostMapping("/step-up/verify")
     public VerifyStepUpResponse verifyStepUp(@PathVariable UUID bankSessionId,
                                              @Valid @RequestBody VerifyStepUpRequest request) {
-        return new VerifyStepUpResponse(true,
-                stepUpService.verify(bankSessionId, request.challengeId(), request.code()));
+        stepUpService.verify(bankSessionId, request.challengeId(), request.code());
+        return new VerifyStepUpResponse(true);
     }
 
     @GetMapping("/risk")

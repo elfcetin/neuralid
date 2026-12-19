@@ -1,18 +1,19 @@
-// NeuralBank ekran akışı: hangi segmentten sonra hangi ekrana gidileceği. React'ten bağımsız,
-// böylece DOM'suz test edilir.
+// Davranışsal test bataryasının ekran akışı. React'ten bağımsız, böylece DOM'suz test edilir.
 //
-// Sıra: onay (kendi kodu) → giriş / kayıt → ana sayfa → transfer → bitiş.
-// Kararlar (SMS, durdurma) yalnızca DEMO modunda uygulanır. COLLECTION modunda sunucu zaten her
-// zaman ALLOW döner; burada da ayrıca yok sayılır ki veri toplama akışı hiçbir koşulda kesilmesin.
+// Sıra: karşılama → onam (kendi kodu) → giriş / kayıt → test listesi ⇄ test → bitiş.
+// Oturum = LOGIN + sunucunun verdiği test listesi (giriş cevabındaki tests), sırayla.
+// SMS doğrulaması yalnızca DEMO modunda ve sunucuda açıksa (giriş cevabındaki stepUpEnabled) araya
+// girer. COLLECTION modunda sunucu zaten hep ALLOW döner; burada da ayrıca yok sayılır ki veri
+// toplama akışı hiçbir koşulda kesilmesin.
 
 export const Screen = Object.freeze({
+  WELCOME: 'welcome',
   CONSENT: 'consent',
   LOGIN: 'login',
   REGISTER: 'register',
-  DASHBOARD: 'dashboard',
-  TRANSFER: 'transfer',
+  TESTS: 'tests',
+  TEST: 'test',
   STEP_UP: 'stepUp',
-  BLOCKED: 'blocked',
   DONE: 'done',
 });
 
@@ -22,37 +23,22 @@ export function modeFromSearch(search) {
   return new URLSearchParams(search).get('demo') === '1' ? Mode.DEMO : Mode.COLLECTION;
 }
 
-const NEXT_AFTER_SEGMENT = Object.freeze({ LOGIN: Screen.DASHBOARD, DASHBOARD: Screen.TRANSFER });
+// Sıradaki test: listede tamamlananlardan sonraki; bittiyse null
+export function nextTest(tests, completedCount) {
+  return completedCount < tests.length ? tests[completedCount] : null;
+}
 
 /**
- * LOGIN ya da DASHBOARD kapandıktan sonraki ekran.
- * Transferden önce BLOCK, SMS doğrulaması olarak uygulanır: durdurulacak bir transfer henüz yok.
- * SMS bir kez geçildiyse sunucu sonraki STEP_UP'ları zaten ALLOW döner.
+ * Bir segment (LOGIN ya da test) kapandıktan sonraki ekran. Her segmentten sonra test listesine
+ * dönülür; liste sıradaki testi ya da "Bitir"i gösterir.
  *
  * @returns {{ screen: string, then?: string }} then: SMS doğrulandıktan sonra gidilecek ekran
  */
-export function routeAfterSegment(segment, action, mode) {
-  const next = NEXT_AFTER_SEGMENT[segment];
-  if (!next) throw new Error(`No screen after segment ${segment}`);
-  if (mode === Mode.DEMO && (action === 'STEP_UP' || action === 'BLOCK')) {
-    return { screen: Screen.STEP_UP, then: next };
+export function routeAfterSegment(action, { mode, stepUpEnabled, finished }) {
+  if (mode === Mode.DEMO && stepUpEnabled && !finished && (action === 'STEP_UP' || action === 'BLOCK')) {
+    return { screen: Screen.STEP_UP, then: Screen.TESTS };
   }
-  return { screen: next };
-}
-
-// Transfer gönderildikten sonraki ekran
-export function routeAfterTransfer(transferStatus, mode) {
-  if (mode !== Mode.DEMO) return { screen: Screen.DONE };
-  if (transferStatus === 'PENDING_STEP_UP') return { screen: Screen.STEP_UP, then: Screen.DONE };
-  if (transferStatus === 'BLOCKED') return { screen: Screen.BLOCKED };
-  return { screen: Screen.DONE };
-}
-
-// Ekrana girerken açılacak segment (giriş segmentini login açar)
-export function segmentForScreen(screen) {
-  if (screen === Screen.DASHBOARD) return 'DASHBOARD';
-  if (screen === Screen.TRANSFER) return 'TRANSFER';
-  return null;
+  return { screen: Screen.TESTS };
 }
 
 // Risk göstergesinin bandı; eşikler sunucudan gelir (GET …/risk). Ölçüm yoksa null.
@@ -63,14 +49,21 @@ export function riskLevel(risk) {
   return 'low';
 }
 
+// Kararın okunur adı: demo sonuç ekranı, risk göstergesi ve analist paneli
 export const ACTION_LABELS = Object.freeze({
-  ALLOW: 'Geçir',
-  STEP_UP: 'SMS doğrulaması',
-  BLOCK: 'Transferi durdur',
+  ALLOW: 'Kimlik doğrulandı',
+  STEP_UP: 'Şüpheli',
+  BLOCK: 'Reddedildi',
 });
 
+// Segment (TaskType) adları. Yeni test eklenince buraya da adı yazılır. DASHBOARD ve TRANSFER eski
+// NeuralBank oturumları analist panelinde okunabilsin diye duruyor.
 export const SEGMENT_LABELS = Object.freeze({
   LOGIN: 'Giriş',
-  DASHBOARD: 'Ana sayfa',
-  TRANSFER: 'Transfer',
+  DASHBOARD: 'Ana sayfa (eski)',
+  TRANSFER: 'Transfer (eski)',
 });
+
+export function segmentLabel(segment) {
+  return SEGMENT_LABELS[segment] ?? segment;
+}

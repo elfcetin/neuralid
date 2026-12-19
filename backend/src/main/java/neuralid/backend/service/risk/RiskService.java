@@ -82,11 +82,12 @@ public class RiskService {
                         "Demo bank session not found: " + bankSessionId));
         List<RiskAssessment> assessments = assessmentRepository.findByBankSession(bankSessionId);
         RiskProperties risk = config.risk();
-        return new RiskStatus(currentAction(bank, assessments), bank.isStepUpPassed(), bank.getTransferStatus(),
-                risk.stepUpAt(), risk.blockAt(), assessments);
+        return new RiskStatus(currentAction(bank, assessments), bank.isStepUpPassed(), risk.stepUpAt(),
+                risk.blockAt(), assessments);
     }
 
-    // Sonuçlanmış oturumda sonucun kendisi (ör. SMS denemeleri bitti → BLOCK), yoksa son karar
+    // Durdurulmuş oturumda BLOCK (ör. SMS denemeleri bitti), yoksa son kararın uygulanan hâli. Tamamlanmış
+    // oturumda bu demo sonucudur.
     private static RiskAction currentAction(BankSession bank, List<RiskAssessment> assessments) {
         if (bank.getStatus() == BankSessionStatus.BLOCKED) {
             return RiskAction.BLOCK;
@@ -94,8 +95,7 @@ public class RiskService {
         if (assessments.isEmpty()) {
             return null;
         }
-        return bank.getStatus() == BankSessionStatus.COMPLETED ? RiskAction.ALLOW
-                : RiskDecision.of(assessments.getLast(), bank.getMode(), bank.isStepUpPassed()).applied();
+        return RiskDecision.of(assessments.getLast(), bank.getMode(), bank.isStepUpPassed()).applied();
     }
 
     private TaskSession load(UUID sessionId) {
@@ -111,9 +111,7 @@ public class RiskService {
                 ? verificationService.getContributions(sessionId) : List.of();
 
         // Yalnızca önceki segmentler: yeniden skorlamada sonrakilerin satırı da vardır
-        List<RiskAssessment> previous = assessmentRepository.findByBankSession(session.getBankSessionId()).stream()
-                .filter(a -> a.segment().compareTo(segment) < 0)
-                .toList();
+        List<RiskAssessment> previous = assessmentRepository.findBefore(session.getBankSessionId(), sessionId);
         SegmentSignals signals = SegmentSignals.of(eventRepository.findBySessionIdOrdered(sessionId));
         return RiskEngine.assess(segment, profileStatus, contributions, signals, previous, config);
     }

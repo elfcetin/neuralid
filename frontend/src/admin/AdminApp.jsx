@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../services/apiClient.js';
 import * as adminApi from '../services/adminApi.js';
 import {
-  ACTION_LABELS, MODE_LABELS, PROFILE_LABELS, SEGMENT_LABELS, SEGMENT_STATUS_LABELS, STATUS_LABELS,
+  ACTION_LABELS, MODE_LABELS, PROFILE_LABELS, SEGMENT_STATUS_LABELS, STATUS_LABELS, segmentLabel,
   formatDateTime, formatScore, genuineLabel, shortId,
 } from './format.js';
 import './admin.css';
@@ -173,7 +173,7 @@ function Sessions({ token, onUnauthorized }) {
     <>
       {config && (
         <p className="admin-config">
-          Eşikler: SMS ≥ {config.risk.stepUpAt}, durdurma ≥ {config.risk.blockAt}
+          Eşikler: şüpheli ≥ {config.risk.stepUpAt}, reddedildi ≥ {config.risk.blockAt}
           {' '}· davranış skoru eşiği {config.verificationThreshold} (segment riski 500)
         </p>
       )}
@@ -305,7 +305,7 @@ function DetailBody({ detail }) {
         <dt>Actor</dt><dd><code>{s.actor}</code></dd>
         <dt>Kişi</dt><dd>{genuineLabel(s.genuine)}</dd>
         <dt>Mod</dt><dd>{MODE_LABELS[s.mode] ?? s.mode}</dd>
-        <dt>Durum</dt><dd>{STATUS_LABELS[s.status] ?? s.status}{s.transferStatus ? ` · transfer ${s.transferStatus}` : ''}{s.stepUpPassed ? ' · SMS doğrulandı' : ''}</dd>
+        <dt>Durum</dt><dd>{STATUS_LABELS[s.status] ?? s.status}{s.transferStatus ? ` · eski transfer: ${s.transferStatus}` : ''}{s.stepUpPassed ? ' · SMS doğrulandı' : ''}</dd>
         <dt>Son risk</dt><dd>{s.finalRisk ?? '—'}{s.finalAction ? ` · ${ACTION_LABELS[s.finalAction]}` : ''}</dd>
       </dl>
       {segments.length === 0
@@ -323,7 +323,7 @@ function DetailBody({ detail }) {
               <tbody>
                 {segments.map((g) => (
                   <tr key={g.sessionId}>
-                    <th scope="row">{SEGMENT_LABELS[g.segment] ?? g.segment}</th>
+                    <th scope="row">{segmentLabel(g.segment)}</th>
                     <td>{SEGMENT_STATUS_LABELS[g.status] ?? g.status}</td>
                     <td>{PROFILE_LABELS[g.profileStatus] ?? '—'}</td>
                     <td className="num">{formatScore(g.behaviorScore)}</td>
@@ -340,7 +340,7 @@ function DetailBody({ detail }) {
         )}
       {segments.map((g) => (
         <div key={g.sessionId} className="admin-reasons">
-          <h3>{SEGMENT_LABELS[g.segment] ?? g.segment}: nedenler</h3>
+          <h3>{segmentLabel(g.segment)}: nedenler</h3>
           {g.reasons.length > 0
             ? (
               <ul>

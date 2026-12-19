@@ -1,7 +1,6 @@
 package neuralid.backend.api.bank;
 
 import neuralid.backend.db.TaskType;
-import neuralid.backend.db.TransferStatus;
 import neuralid.backend.service.bank.ProfileStatus;
 import neuralid.backend.service.risk.RiskAction;
 import neuralid.backend.service.risk.RiskAssessment;
@@ -11,10 +10,9 @@ import neuralid.backend.service.risk.RiskStatus;
 import java.util.List;
 
 // Demo göstergesi ve karar paneli. score, segmentScore ve reasons son kapanan segmentin; henüz karar
-// yoksa score ve action null, listeler boş.
+// yoksa score ve action null, listeler boş. Tamamlanmış oturumda action demo sonucudur.
 public record RiskStatusResponse(Integer score, Double segmentScore, RiskAction action, List<RiskReason> reasons,
-                                 boolean stepUpPassed, TransferStatus transferStatus, int stepUpAt, int blockAt,
-                                 List<Segment> segments) {
+                                 boolean stepUpPassed, int stepUpAt, int blockAt, List<Segment> segments) {
 
     // action: eşiklerin verdiği karar
     public record Segment(TaskType segment, ProfileStatus profileStatus, Double behaviorScore, Integer segmentRisk,
@@ -33,7 +31,7 @@ public record RiskStatusResponse(Integer score, Double segmentScore, RiskAction 
                 last == null ? null : last.behaviorScore(),
                 s.action(),
                 last == null ? List.of() : last.reasons(),
-                s.stepUpPassed(), s.transferStatus(), s.stepUpAt(), s.blockAt(),
+                s.stepUpPassed(), s.stepUpAt(), s.blockAt(),
                 s.assessments().stream().map(Segment::of).toList());
     }
 }

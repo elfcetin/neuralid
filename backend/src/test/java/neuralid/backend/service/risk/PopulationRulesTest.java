@@ -22,7 +22,7 @@ import static neuralid.backend.db.EventType.KEY_UP;
 import static neuralid.backend.db.EventType.PASTE;
 import static neuralid.backend.service.risk.RiskRule.BOT_TYPING;
 import static neuralid.backend.service.risk.RiskRule.PASSWORD_HESITATION;
-import static neuralid.backend.service.risk.RiskRule.PASTE_IBAN;
+import static neuralid.backend.service.risk.RiskRule.PASTE_IN_TEST;
 import static neuralid.backend.service.risk.RiskRule.PASTE_PASSWORD;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -36,11 +36,21 @@ class PopulationRulesTest {
     }
 
     private static List<RiskReason> evaluate(List<NewInteractionEvent> events, RiskProperties.Rules rules) {
-        return PopulationRules.evaluate(TaskType.LOGIN, SegmentSignals.of(events), rules);
+        return evaluate(TaskType.LOGIN, events, rules);
+    }
+
+    private static List<RiskReason> evaluate(TaskType segment, List<NewInteractionEvent> events,
+                                             RiskProperties.Rules rules) {
+        return PopulationRules.evaluate(segment, SegmentSignals.of(events), rules);
     }
 
     private static List<RiskRule> fired(List<NewInteractionEvent> events) {
         return evaluate(events, RULES).stream().map(RiskReason::rule).toList();
+    }
+
+    // Testlerde (LOGIN dışı) alan ne olursa olsun yapıştırma
+    private static List<RiskRule> firedInTest(List<NewInteractionEvent> events) {
+        return evaluate(TaskType.TRANSFER, events, RULES).stream().map(RiskReason::rule).toList();
     }
 
     // Alana odaklanıp flight'ları verilen sürelerle yazma (her tuş 80 ms basılı)
@@ -71,7 +81,7 @@ class PopulationRulesTest {
                 Arguments.of("şifreye yapıştırma", List.of(e(PASTE, 0, "password:12")), List.of(PASTE_PASSWORD)),
                 Arguments.of("iki kez yapıştırma tek puan",
                         List.of(e(PASTE, 0, "password:12"), e(PASTE, 9, "password:12")), List.of(PASTE_PASSWORD)),
-                Arguments.of("IBAN'a yapıştırma", List.of(e(PASTE, 0, "iban:26")), List.of(PASTE_IBAN)),
+                Arguments.of("girişte IBAN'a yapıştırma artık kural değil", List.of(e(PASTE, 0, "iban:26")), List.of()),
                 Arguments.of("başka alana yapıştırma",
                         List.of(e(PASTE, 0, "username:3"), e(PASTE, 1, "amount:3"), e(PASTE, 2, null)), List.of()),
                 // Yazma hızı; değişim katsayısı büyük tutulur (0.5 civarı)
@@ -114,6 +124,20 @@ class PopulationRulesTest {
     }
 
     @Test
+    void pasteInTestFiresOnceForAnyFieldOutsideLogin() {
+        assertEquals(List.of(PASTE_IN_TEST), firedInTest(List.of(e(PASTE, 0, "answer:4"))));
+        assertEquals(List.of(PASTE_IN_TEST), firedInTest(List.of(e(PASTE, 0, null), e(PASTE, 5, "iban:26"))));
+        assertEquals(List.of(), firedInTest(List.of(e(FOCUS, 0, "answer"))));
+        // Şifre alanı testte yoktur ama olursa iki kural da tetiklenir
+        assertEquals(List.of(PASTE_PASSWORD, PASTE_IN_TEST), firedInTest(List.of(e(PASTE, 0, "password:12"))));
+
+        RiskReason reason = evaluate(TaskType.TRANSFER, List.of(e(PASTE, 0, "a:1"), e(PASTE, 1, "b:1")), RULES)
+                .getFirst();
+        assertEquals(150, reason.points());
+        assertEquals("Transfer: Testte yapıştırma yapıldı (2 kez)", reason.text());
+    }
+
+    @Test
     void reasonsCarryConfiguredPointsAndReadableText() {
         List<NewInteractionEvent> events = new ArrayList<>(typing("username", repeat(8, 10)));
         events.addAll(List.of(e(FOCUS, 10_000, "password"), e(KEYSTROKE, 19_200, "LETTER"),
@@ -121,10 +145,10 @@ class PopulationRulesTest {
 
         List<RiskReason> reasons = evaluate(events, RULES);
 
-        assertEquals(List.of(350, 150, 400, 150), reasons.stream().map(RiskReason::points).toList());
+        assertEquals(List.of(350, 400, 150), reasons.stream().map(RiskReason::points).toList());
         assertEquals("Giriş: Bot gibi hızlı ya da aşırı düzenli yazma: Kullanıcı adı (tuşlar arası ortalama 10 ms, değişkenlik %0)",
-                reasons.get(2).text());
-        assertEquals("Giriş: Şifreye başlamadan 9,2 sn beklendi", reasons.get(3).text());
+                reasons.get(1).text());
+        assertEquals("Giriş: Şifreye başlamadan 9,2 sn beklendi", reasons.get(2).text());
         assertTrue(reasons.stream().allMatch(r -> r.kind() == RiskReason.Kind.RULE && r.segments().equals(List.of(TaskType.LOGIN))));
     }
 
@@ -132,7 +156,7 @@ class PopulationRulesTest {
     @ParameterizedTest
     @CsvSource({"8, 25, 5000, 1", "9, 25, 5000, 0", "8, 10, 5000, 0", "8, 25, 99, 2", "8, 25, 100, 1"})
     void limitsAreConfigurable(int minFlights, double maxMeanMs, long minMs, int expected) {
-        var rules = new RiskProperties.Rules(new RiskProperties.PastePassword(1), new RiskProperties.PasteIban(2),
+        var rules = new RiskProperties.Rules(new RiskProperties.PastePassword(1), new RiskProperties.PasteInTest(2),
                 new RiskProperties.BotTyping(3, minFlights, maxMeanMs, 0.0), new RiskProperties.PasswordHesitation(4, minMs));
         // 8 flight, ortalama 10 ms; ilk tuş odaktan 100 ms sonra
         assertEquals(expected, evaluate(typing("password", repeat(8, 5, 15)), rules).size(),

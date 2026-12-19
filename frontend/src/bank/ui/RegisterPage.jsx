@@ -49,7 +49,7 @@ function RegisterPage({ actorCode, consentGiven, onRegistered, onShowLogin }) {
     <form className="bank-panel" onSubmit={handleSubmit} noValidate>
       <h2>Hesap oluştur</h2>
       <p className="panel-lead">
-        NeuralBank'i ilk kez kullanıyorsanız bir demo hesabı oluşturun. Kullanıcı adınız, kendi
+        İlk kez katılıyorsanız bir demo hesabı oluşturun. Kullanıcı adınız, kendi
         katılımcı kodunuzdur.
       </p>
       <TextField

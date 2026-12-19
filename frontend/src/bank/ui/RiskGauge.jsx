@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { ACTION_LABELS, SEGMENT_LABELS, riskLevel } from '../flow';
+import { ACTION_LABELS, riskLevel, segmentLabel } from '../flow';
 
 // Yalnızca demo modunda: GET /bank-sessions/{id}/risk cevabı. Üstte son risk skoru (0–1000) ve
-// uygulanan karar, açılınca karar paneli. Ölçüm yokken karar da gösterilmez: "Geçir" yanıltıcı olurdu.
+// uygulanan karar, açılınca karar paneli. Ölçüm yokken karar da gösterilmez: "Kimlik doğrulandı"
+// yanıltıcı olurdu.
 function RiskGauge({ risk }) {
   const [open, setOpen] = useState(false);
   const score = typeof risk?.score === 'number' ? risk.score : null;
@@ -45,7 +46,7 @@ function DecisionPanel({ risk }) {
         <tbody>
           {risk.segments.map((s) => (
             <tr key={s.segment}>
-              <th scope="row">{SEGMENT_LABELS[s.segment]}</th>
+              <th scope="row">{segmentLabel(s.segment)}</th>
               <td>{s.segmentRisk ?? (s.profileStatus === 'ENROLLING' ? 'profil yok' : '—')}</td>
               <td>{s.rulePoints > 0 ? `+${s.rulePoints}` : '0'}</td>
               <td><strong>{s.riskScore}</strong></td>
@@ -59,7 +60,7 @@ function DecisionPanel({ risk }) {
         ? <ul>{risk.reasons.map((r) => <li key={`${r.kind}-${r.segments?.join() ?? ''}-${r.feature ?? r.rule ?? ''}`}>{r.text}</li>)}</ul>
         : <p className="risk-panel-note">Belirgin bir sapma ya da kural yok.</p>}
       <p className="risk-panel-note">
-        Eşikler: {risk.stepUpAt} ve üstü SMS doğrulaması, {risk.blockAt} ve üstü transferi durdurma.
+        Eşikler: {risk.stepUpAt} ve üstü şüpheli, {risk.blockAt} ve üstü reddedildi.
       </p>
     </div>
   );

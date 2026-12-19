@@ -1,18 +1,12 @@
 import { Mode } from '../flow';
 import RiskGauge from './RiskGauge';
 
-// Üst bar: kurgusal marka, katılımcı, çıkış ve (demo modunda) sağ üstte risk göstergesi
-function BankHeader({ mode, actorCode, signedIn, risk, onChangeParticipant, onLogout }) {
+// Üst bar: başlık, katılımcı, çıkış ve (demo modunda) risk göstergesi. Görsel tasarım sonraki adımda.
+function AppHeader({ mode, actorCode, signedIn, risk, onChangeParticipant, onLogout }) {
   return (
     <header className="bank-header">
       <div className="bank-header-inner">
-        <div className="brand">
-          <span className="brand-mark" aria-hidden="true">N</span>
-          <span>
-            <span className="brand-name">NeuralBank</span>
-            <span className="brand-tagline">Kurgusal banka · araştırma prototipi</span>
-          </span>
-        </div>
+        <h1 className="app-title">NeuralID</h1>
         <div className="bank-header-side">
           {mode === Mode.DEMO && <span className="demo-pill">DEMO</span>}
           {actorCode && !signedIn && (
@@ -32,4 +26,4 @@ function BankHeader({ mode, actorCode, signedIn, risk, onChangeParticipant, onLo
   );
 }
 
-export default BankHeader;
+export default AppHeader;

@@ -4,7 +4,8 @@ import { ApiError } from '../../services/apiClient';
 import { errorMessage } from '../errors';
 import TextField from './TextField';
 
-// Simüle SMS doğrulaması (yalnızca demo modu). İlk kodu App, bu ekrana geçmeden ister: ekranın
+// Simüle SMS doğrulaması (yalnızca demo modu ve sunucuda neuralbank.step-up.enabled=true iken; şimdilik
+// kapalı, ekran kullanılmıyor ama silinmedi). İlk kodu App, bu ekrana geçmeden ister: ekranın
 // kendisi açılışta istek atmaz (StrictMode'da effect iki kez çalışıp iki kod üretirdi).
 function StepUpPage({ bankSessionId, challenge: initialChallenge, onVerified, onBlocked }) {
   const [challenge, setChallenge] = useState(initialChallenge);
@@ -54,13 +55,13 @@ function StepUpPage({ bankSessionId, challenge: initialChallenge, onVerified, on
     <form className="bank-panel" onSubmit={handleSubmit} noValidate>
       <h2>Güvenlik doğrulaması</h2>
       <p className="panel-lead">
-        İşleminize devam etmek için kayıtlı telefonunuza gönderilen 6 haneli kodu girin.
+        Devam etmek için kayıtlı telefonunuza gönderilen 6 haneli kodu girin.
       </p>
 
       <div className="sms-preview" aria-label="Simüle SMS">
         <p className="sms-meta">Simüle SMS · gerçek mesaj gönderilmez</p>
         <p className="sms-body">
-          NeuralBank: İşlem doğrulama kodunuz <strong className="mono">{challenge.simulatedCode}</strong>.
+          NeuralID: Doğrulama kodunuz <strong className="mono">{challenge.simulatedCode}</strong>.
           Bu kodu kimseyle paylaşmayın.
         </p>
       </div>

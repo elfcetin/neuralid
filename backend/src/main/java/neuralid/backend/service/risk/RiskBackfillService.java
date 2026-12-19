@@ -11,7 +11,8 @@ import java.util.UUID;
 /**
  * Toplanmış (COLLECTION) oturumların riskini güncel ayarlarla yeniden hesaplar. Özellik vektörlerine ve
  * profillere dokunmaz; ikinci çalıştırma hiçbir satırı değiştirmez. DEMO oturumlarının kararları
- * uygulanmış olduğundan olduğu gibi kalır.
+ * uygulanmış olduğundan olduğu gibi kalır. Yalnızca ağırlığı tanımlı (bataryada olan) segmentler yeniden
+ * hesaplanır: eski NeuralBank DASHBOARD/TRANSFER segmentlerinin kararları olduğu gibi kalır.
  */
 @Service
 public class RiskBackfillService {
@@ -31,7 +32,8 @@ public class RiskBackfillService {
 
     // Her segment kendi transaction'ında: biri başarısız olursa diğerleri yine yazılır
     public Result run() {
-        List<UUID> segments = taskSessionRepository.findCollectedSegmentIds();
+        List<UUID> segments = taskSessionRepository.findCollectedSegmentIds(
+                riskService.config().risk().weights().keySet());
         int changed = 0;
         int failed = 0;
         for (UUID sessionId : segments) {

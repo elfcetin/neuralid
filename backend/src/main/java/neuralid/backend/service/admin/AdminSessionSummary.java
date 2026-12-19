@@ -17,6 +17,7 @@ import java.util.UUID;
  * @param finalRisk   son kararın birikimli riski; karar yoksa null
  * @param finalAction son kararın eşiklerden gelen aksiyonu; karar yoksa null
  * @param rulesFired  oturumda tetiklenen kurallar (tekrarsız, sıralı)
+ * @param transferStatus yalnızca eski NeuralBank oturumlarında dolu
  */
 public record AdminSessionSummary(UUID bankSessionId, UUID account, UUID actor, boolean genuine, BankMode mode,
                                   BankSessionStatus status, TransferStatus transferStatus, boolean stepUpPassed,

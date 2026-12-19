@@ -1,7 +1,6 @@
 package neuralid.backend.api.bank;
 
 import neuralid.backend.service.bank.ParticipantIds;
-import neuralid.backend.service.extraction.TransferFeatureExtractor;
 import neuralid.backend.service.risk.RiskBackfillService;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
@@ -37,9 +36,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * NeuralBank API'si uçtan uca: HTTP → servis → gerçek PostgreSQL. Geliştirme verisine dokunmaz: her şey
+ * Oturum API'si uçtan uca: HTTP → servis → gerçek PostgreSQL. Geliştirme verisine dokunmaz: her şey
  * ayrı {@value #SCHEMA} şemasında çalışır, şema baştan kurulur ve sonunda silinir. Her test kendi
  * katılımcı kodlarını kullanır.
+ *
+ * <p>Batarya burada iki testle çalışır: henüz gerçek test yok, bu yüzden extractor'ı hazır olan eski DASHBOARD
+ * ve TRANSFER tipleri test yerine geçer (V7'nin pasifleştirdiği task satırları yalnızca bu şemada yeniden
+ * açılır). Sıra, ağırlıklar, PASTE_IN_TEST ve oturumun tamamlanması tipe bağlı değildir. SMS doğrulaması
+ * kodu silinmediği için burada açılarak sınanır. Varsayılan ayarlar (yalnızca LOGIN, SMS kapalı):
+ * {@link BatteryDefaultsIntegrationTest}.
  */
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:postgresql://localhost:5432/${DB_NAME}?currentSchema=" + BankApiIntegrationTest.SCHEMA,
@@ -47,7 +52,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.flyway.schemas=" + BankApiIntegrationTest.SCHEMA,
         "spring.flyway.clean-disabled=false",
         "neuralid.verification.enroll-sessions=3",
-        "neuralbank.admin.token=" + BankApiIntegrationTest.ADMIN_TOKEN
+        "neuralbank.admin.token=" + BankApiIntegrationTest.ADMIN_TOKEN,
+        "neuralbank.battery.tests=DASHBOARD,TRANSFER",
+        "neuralbank.risk.weights.LOGIN=0.35",
+        "neuralbank.risk.weights.DASHBOARD=0.15",
+        "neuralbank.risk.weights.TRANSFER=0.5",
+        "neuralbank.step-up.enabled=true"
 })
 @AutoConfigureMockMvc
 @DirtiesContext
@@ -69,6 +79,9 @@ class BankApiIntegrationTest {
                 assertEquals(List.of(SCHEMA), List.of(flyway.getConfiguration().getSchemas()));
                 flyway.clean();
                 flyway.migrate();
+                // Test yerine geçen iki tip (sınıf açıklaması)
+                new JdbcTemplate(flyway.getConfiguration().getDataSource()).update(
+                        "UPDATE " + SCHEMA + ".task SET active = true WHERE task_type IN ('DASHBOARD', 'TRANSFER')");
             };
         }
     }
@@ -90,10 +103,12 @@ class BankApiIntegrationTest {
     // --- Ana senaryo -----------------------------------------------------------
 
     @Test
-    void registerLoginAndThreeSegmentsProduceVectorsAndVerifications() throws Exception {
+    void registerLoginAndTestsProduceVectorsAndVerifications() throws Exception {
         String owner = register();
 
         JsonNode login = login(owner, owner, "COLLECTION");
+        assertEquals("[\"DASHBOARD\",\"TRANSFER\"]", login.path("tests").toString());
+        assertTrue(login.path("stepUpEnabled").asBoolean());
         String bank = login.path("bankSessionId").asString();
         String loginSegment = login.path("loginSegment").path("sessionId").asString();
         assertEquals("LOGIN", login.path("loginSegment").path("segment").asString());
@@ -112,17 +127,23 @@ class BankApiIntegrationTest {
                 .andExpect(jsonPath("$.requiredSessions").value(3))
                 .andExpect(jsonPath("$.action").value("ALLOW"))
                 .andExpect(jsonPath("$.risk").isEmpty())
-                .andExpect(jsonPath("$.length()").value(6));
+                .andExpect(jsonPath("$.nextSegment").value("DASHBOARD"))
+                .andExpect(jsonPath("$.sessionCompleted").value(false))
+                .andExpect(jsonPath("$.length()").value(8));
 
         String dashboard = startSegment(bank, "DASHBOARD");
-        complete(bank, dashboard).andExpect(status().isOk());
-        String transfer = startSegment(bank, "TRANSFER");
-        transfer(bank, transfer)
+        complete(bank, dashboard)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.transferStatus").value("COMPLETED"))
+                .andExpect(jsonPath("$.nextSegment").value("TRANSFER"))
+                .andExpect(jsonPath("$.sessionCompleted").value(false));
+        assertEquals("ACTIVE", text("SELECT status FROM bank_session WHERE bank_session_id = ?", bank));
+        String transfer = startSegment(bank, "TRANSFER");
+        complete(bank, transfer)
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.action").value("ALLOW"))
                 .andExpect(jsonPath("$.risk").isEmpty())
-                .andExpect(jsonPath("$.length()").value(3));
+                .andExpect(jsonPath("$.nextSegment").isEmpty())
+                .andExpect(jsonPath("$.sessionCompleted").value(true));
 
         // Cevap döndüğünde satırlar hazır: işlem eşzamanlı
         for (String segment : List.of(loginSegment, dashboard, transfer)) {
@@ -133,19 +154,8 @@ class BankApiIntegrationTest {
         assertEquals(90.0, feature(loginSegment, "pwd_dwellMeanMs"));
         assertEquals(1.0, feature(loginSegment, "pasteCount"));
         assertEquals("COMPLETED", text("SELECT status FROM bank_session WHERE bank_session_id = ?", bank));
-        assertEquals("COMPLETED", text("SELECT transfer_status FROM bank_session WHERE bank_session_id = ?", bank));
-    }
-
-    @Test
-    void completeAlsoClosesTheTransferSegment() throws Exception {
-        String owner = register();
-        Visit visit = openUntilTransfer(owner, owner, "COLLECTION");
-
-        complete(visit.bank, visit.transfer)
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.segment").value("TRANSFER"));
-
-        assertEquals("COMPLETED", text("SELECT status FROM bank_session WHERE bank_session_id = ?", visit.bank));
+        assertEquals(null, text("SELECT transfer_status FROM bank_session WHERE bank_session_id = ?", bank));
+        expectError(startSegmentRequest(bank, "TRANSFER"), 409, "BANK_SESSION_CLOSED");
     }
 
     // --- Profile giren oturumlar -------------------------------------------------
@@ -224,14 +234,14 @@ class BankApiIntegrationTest {
         Visit visit = openUntilTransfer(owner, newCode(), "COLLECTION", PASTED_PASSWORD);
         sync(visit.transfer, botIban());
 
-        transfer(visit.bank, visit.transfer)
+        complete(visit.bank, visit.transfer)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.transferStatus").value("COMPLETED"))
+                .andExpect(jsonPath("$.sessionCompleted").value(true))
                 .andExpect(jsonPath("$.action").value("ALLOW"))
                 .andExpect(jsonPath("$.risk").isEmpty());
 
-        // 350 (LOGIN) + 150 + 400 (TRANSFER)
-        assertEquals("BLOCK 900 550 {PASTE_IBAN,BOT_TYPING} ENROLLING", text("""
+        // 350 (LOGIN) + 150 (testte yapıştırma) + 400 (TRANSFER)
+        assertEquals("BLOCK 900 550 {PASTE_IN_TEST,BOT_TYPING} ENROLLING", text("""
                 SELECT concat_ws(' ', action, risk_score, rule_points, rules_fired, profile_status)
                 FROM risk_assessment WHERE session_id = ?""", visit.transfer));
         assertEquals("800 350 3.0", text("""
@@ -242,59 +252,68 @@ class BankApiIntegrationTest {
         assertEquals("COMPLETED", text("SELECT status FROM bank_session WHERE bank_session_id = ?", visit.bank));
     }
 
+    // Demo sonucu son segmentin kararıdır; oturum yine tamamlanır (durdurulacak bir transfer yok)
     @Test
-    void demoModeBlocksTheTransfer() throws Exception {
+    void demoModeReportsTheFinalVerdict() throws Exception {
         String owner = register();
         Visit visit = openUntilTransfer(owner, owner, "DEMO", PASTED_PASSWORD);
         sync(visit.transfer, botIban());
 
-        transfer(visit.bank, visit.transfer)
+        complete(visit.bank, visit.transfer)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.transferStatus").value("BLOCKED"))
+                .andExpect(jsonPath("$.sessionCompleted").value(true))
                 .andExpect(jsonPath("$.action").value("BLOCK"))
                 .andExpect(jsonPath("$.risk.score").value(900))
                 .andExpect(jsonPath("$.risk.segmentScore").isEmpty())
                 .andExpect(jsonPath("$.risk.reasons.length()").value(3))
                 .andExpect(jsonPath("$.risk.reasons[0].kind").value("RULE"))
-                .andExpect(jsonPath("$.risk.reasons[0].rule").value("PASTE_IBAN"))
+                .andExpect(jsonPath("$.risk.reasons[0].rule").value("PASTE_IN_TEST"))
                 .andExpect(jsonPath("$.risk.reasons[0].points").value(150))
                 .andExpect(jsonPath("$.risk.reasons[0].feature").doesNotExist())
                 // Önceki segmentte tetiklenen kural da kararın nedenidir
                 .andExpect(jsonPath("$.risk.reasons[2].rule").value("PASTE_PASSWORD"))
                 .andExpect(jsonPath("$.risk.reasons[2].segments[0]").value("LOGIN"));
 
-        assertEquals("BLOCKED", text("SELECT status FROM bank_session WHERE bank_session_id = ?", visit.bank));
-        assertEquals("BLOCKED", text("SELECT transfer_status FROM bank_session WHERE bank_session_id = ?", visit.bank));
+        assertEquals("COMPLETED", text("SELECT status FROM bank_session WHERE bank_session_id = ?", visit.bank));
+        assertEquals(null, text("SELECT transfer_status FROM bank_session WHERE bank_session_id = ?", visit.bank));
+        risk(visit.bank).andExpect(jsonPath("$.action").value("BLOCK")).andExpect(jsonPath("$.score").value(900));
     }
 
     @Test
-    void demoModeHoldsTheTransferForStepUpUntilSmsIsVerified() throws Exception {
+    void stepUpVerdictIsWaivedOnlyAfterAPassedSms() throws Exception {
         String owner = register();
         Visit visit = openUntilTransfer(owner, owner, "DEMO", PASTED_PASSWORD);
         sync(visit.transfer, PASTED_IBAN);
-        transfer(visit.bank, visit.transfer)        // 350 + 150 = 500: sınırda
-                .andExpect(jsonPath("$.transferStatus").value("PENDING_STEP_UP"))
-                .andExpect(jsonPath("$.action").value("STEP_UP"));
-        assertEquals("ACTIVE", text("SELECT status FROM bank_session WHERE bank_session_id = ?", visit.bank));
+        complete(visit.bank, visit.transfer)        // 350 + 150 = 500: sınırda
+                .andExpect(jsonPath("$.action").value("STEP_UP"))
+                .andExpect(jsonPath("$.sessionCompleted").value(true));
 
         Visit verified = openUntilTransfer(owner, owner, "DEMO", PASTED_PASSWORD);
         jdbc.update("UPDATE bank_session SET step_up_passed = true WHERE bank_session_id = ?",
                 UUID.fromString(verified.bank));
         sync(verified.transfer, PASTED_IBAN);
-        transfer(verified.bank, verified.transfer)
-                .andExpect(jsonPath("$.transferStatus").value("COMPLETED"))
-                .andExpect(jsonPath("$.action").value("ALLOW"));
+        complete(verified.bank, verified.transfer).andExpect(jsonPath("$.action").value("ALLOW"));
         assertEquals("STEP_UP", text("SELECT action FROM risk_assessment WHERE session_id = ?", verified.transfer));
     }
 
     // --- SMS doğrulaması -------------------------------------------------------------
 
-    // SMS bekleyen transfer (350 + 150 = 500)
-    private Visit pendingTransfer(String owner) throws Exception {
-        Visit visit = openUntilTransfer(owner, owner, "DEMO", PASTED_PASSWORD);
-        sync(visit.transfer, PASTED_IBAN);
-        transfer(visit.bank, visit.transfer).andExpect(jsonPath("$.transferStatus").value("PENDING_STEP_UP"));
-        return visit;
+    // Girişte şifre yapıştırma 350 + tereddüt 150 = 500 (STEP_UP); oturum açık kalır, sırada DASHBOARD var
+    private static final String SUSPICIOUS_LOGIN = """
+            {"eventType":"FOCUS","timestamp":1000,"value":"password","sequenceNo":0},
+            {"eventType":"KEYSTROKE","timestamp":7000,"value":"LETTER","sequenceNo":1},
+            {"eventType":"PASTE","timestamp":7300,"value":"password:12","sequenceNo":2}""";
+
+    // SMS isteyen açık DEMO oturumu; bank oturumu id'si
+    private String suspiciousLogin(String owner) throws Exception {
+        JsonNode login = login(owner, owner, "DEMO");
+        String bank = login.path("bankSessionId").asString();
+        String loginSegment = login.path("loginSegment").path("sessionId").asString();
+        sync(loginSegment, SUSPICIOUS_LOGIN);
+        complete(bank, loginSegment)
+                .andExpect(jsonPath("$.action").value("STEP_UP"))
+                .andExpect(jsonPath("$.sessionCompleted").value(false));
+        return bank;
     }
 
     private ResultActions stepUp(String bank) throws Exception {
@@ -323,41 +342,19 @@ class BankApiIntegrationTest {
     }
 
     @Test
-    void correctCodeReleasesThePendingTransfer() throws Exception {
-        Visit visit = pendingTransfer(register());
-        JsonNode challenge = challenge(visit.bank);
+    void correctCodeIsAskedOnlyOnce() throws Exception {
+        String bank = suspiciousLogin(register());
+        JsonNode challenge = challenge(bank);
         assertTrue(codeOf(challenge).matches("[0-9]{6}"));
         assertTrue(challenge.path("expiresAt").asString().endsWith("Z"));
 
-        verifyCode(visit.bank, challenge, codeOf(challenge))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.verified").value(true))
-                .andExpect(jsonPath("$.transferStatus").value("COMPLETED"));
-
-        assertEquals("COMPLETED", text("SELECT status FROM bank_session WHERE bank_session_id = ?", visit.bank));
-        assertEquals("true", text("SELECT step_up_passed::text FROM bank_session WHERE bank_session_id = ?", visit.bank));
-        expectError(stepUp(visit.bank), 409, "BANK_SESSION_CLOSED");
-    }
-
-    @Test
-    void verificationBeforeTheTransferIsAskedOnlyOnce() throws Exception {
-        String owner = register();
-        JsonNode login = login(owner, owner, "DEMO");
-        String bank = login.path("bankSessionId").asString();
-        String loginSegment = login.path("loginSegment").path("sessionId").asString();
-        // Yapıştırma 350 + tereddüt 150
-        sync(loginSegment, """
-                {"eventType":"FOCUS","timestamp":1000,"value":"password","sequenceNo":0},
-                {"eventType":"KEYSTROKE","timestamp":7000,"value":"LETTER","sequenceNo":1},
-                {"eventType":"PASTE","timestamp":7300,"value":"password:12","sequenceNo":2}""");
-        complete(bank, loginSegment).andExpect(jsonPath("$.action").value("STEP_UP"));
-
-        JsonNode challenge = challenge(bank);
         verifyCode(bank, challenge, codeOf(challenge))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.transferStatus").isEmpty());
+                .andExpect(jsonPath("$.verified").value(true))
+                .andExpect(jsonPath("$.length()").value(1));
 
         assertEquals("ACTIVE", text("SELECT status FROM bank_session WHERE bank_session_id = ?", bank));
+        assertEquals("true", text("SELECT step_up_passed::text FROM bank_session WHERE bank_session_id = ?", bank));
         complete(bank, startSegment(bank, "DASHBOARD"))
                 .andExpect(jsonPath("$.action").value("ALLOW"))
                 .andExpect(jsonPath("$.risk.score").value(500));
@@ -367,49 +364,51 @@ class BankApiIntegrationTest {
 
     @Test
     void threeWrongCodesBlockTheSessionEvenAcrossNewCodes() throws Exception {
-        Visit visit = pendingTransfer(register());
-        JsonNode first = challenge(visit.bank);
-        expectError(verifyCode(visit.bank, first, wrongCode(first)), 422, "WRONG_CODE");
-        verifyCode(visit.bank, first, wrongCode(first)).andExpect(jsonPath("$.attemptsLeft").value(1));
+        String bank = suspiciousLogin(register());
+        JsonNode first = challenge(bank);
+        expectError(verifyCode(bank, first, wrongCode(first)), 422, "WRONG_CODE");
+        verifyCode(bank, first, wrongCode(first)).andExpect(jsonPath("$.attemptsLeft").value(1));
 
         // Yeni kod deneme hakkını yenilemez
-        JsonNode second = challenge(visit.bank);
-        expectError(verifyCode(visit.bank, second, wrongCode(second)), 429, "TOO_MANY_ATTEMPTS");
+        JsonNode second = challenge(bank);
+        expectError(verifyCode(bank, second, wrongCode(second)), 429, "TOO_MANY_ATTEMPTS");
 
-        assertEquals("BLOCKED", text("SELECT status FROM bank_session WHERE bank_session_id = ?", visit.bank));
-        assertEquals("BLOCKED", text("SELECT transfer_status FROM bank_session WHERE bank_session_id = ?", visit.bank));
+        assertEquals("BLOCKED", text("SELECT status FROM bank_session WHERE bank_session_id = ?", bank));
         // Doğru kod artık işe yaramaz
-        expectError(verifyCode(visit.bank, second, codeOf(second)), 409, "BANK_SESSION_CLOSED");
-        expectError(stepUp(visit.bank), 409, "BANK_SESSION_CLOSED");
-        risk(visit.bank).andExpect(jsonPath("$.action").value("BLOCK")).andExpect(jsonPath("$.score").value(500));
+        expectError(verifyCode(bank, second, codeOf(second)), 409, "BANK_SESSION_CLOSED");
+        expectError(stepUp(bank), 409, "BANK_SESSION_CLOSED");
+        expectError(startSegmentRequest(bank, "DASHBOARD"), 409, "BANK_SESSION_CLOSED");
+        expectError(finish(bank), 409, "BANK_SESSION_CLOSED");
+        assertEquals("BLOCKED", text("SELECT status FROM bank_session WHERE bank_session_id = ?", bank));
+        risk(bank).andExpect(jsonPath("$.action").value("BLOCK")).andExpect(jsonPath("$.score").value(500));
     }
 
     @Test
     void expiredAndReplacedCodesAreRejectedWithoutCostingAnAttempt() throws Exception {
-        Visit visit = pendingTransfer(register());
-        JsonNode expired = challenge(visit.bank);
+        String bank = suspiciousLogin(register());
+        JsonNode expired = challenge(bank);
         jdbc.update("UPDATE step_up_challenge SET expires_at = now() - interval '1 second' WHERE challenge_id = ?",
                 UUID.fromString(expired.path("challengeId").asString()));
-        expectError(verifyCode(visit.bank, expired, codeOf(expired)), 410, "CHALLENGE_EXPIRED");
+        expectError(verifyCode(bank, expired, codeOf(expired)), 410, "CHALLENGE_EXPIRED");
 
-        JsonNode replaced = challenge(visit.bank);
-        JsonNode current = challenge(visit.bank);
-        expectError(verifyCode(visit.bank, replaced, codeOf(replaced)), 410, "CHALLENGE_EXPIRED");
+        JsonNode replaced = challenge(bank);
+        JsonNode current = challenge(bank);
+        expectError(verifyCode(bank, replaced, codeOf(replaced)), 410, "CHALLENGE_EXPIRED");
 
-        verifyCode(visit.bank, current, wrongCode(current)).andExpect(jsonPath("$.attemptsLeft").value(2));
-        verifyCode(visit.bank, current, codeOf(current)).andExpect(status().isOk());
+        verifyCode(bank, current, wrongCode(current)).andExpect(jsonPath("$.attemptsLeft").value(2));
+        verifyCode(bank, current, codeOf(current)).andExpect(status().isOk());
     }
 
     @Test
     void stepUpErrors() throws Exception {
         String owner = register();
-        Visit visit = pendingTransfer(owner);
-        JsonNode challenge = challenge(visit.bank);
-        JsonNode other = challenge(pendingTransfer(owner).bank);
+        String bank = suspiciousLogin(owner);
+        JsonNode challenge = challenge(bank);
+        JsonNode other = challenge(suspiciousLogin(owner));
 
-        expectError(verifyCode(visit.bank, other, codeOf(other)), 404, "CHALLENGE_NOT_FOUND");
-        expectError(verifyCode(visit.bank, challenge, "12345"), 400, "VALIDATION");
-        expectError(postJson("/api/v1/bank-sessions/" + visit.bank + "/step-up/verify", "{}"), 400, "VALIDATION");
+        expectError(verifyCode(bank, other, codeOf(other)), 404, "CHALLENGE_NOT_FOUND");
+        expectError(verifyCode(bank, challenge, "12345"), 400, "VALIDATION");
+        expectError(postJson("/api/v1/bank-sessions/" + bank + "/step-up/verify", "{}"), 400, "VALIDATION");
         expectError(stepUp(UUID.randomUUID().toString()), 404, "BANK_SESSION_NOT_FOUND");
         // attemptsLeft yalnızca WRONG_CODE'da
         stepUp(UUID.randomUUID().toString()).andExpect(jsonPath("$.attemptsLeft").doesNotExist());
@@ -429,25 +428,25 @@ class BankApiIntegrationTest {
                 .andExpect(jsonPath("$.action").isEmpty())
                 .andExpect(jsonPath("$.segments").isEmpty());
 
-        Visit visit = pendingTransfer(owner);
-        risk(visit.bank)
+        String bank = suspiciousLogin(owner);
+        risk(bank)
                 .andExpect(jsonPath("$.score").value(500))
                 .andExpect(jsonPath("$.action").value("STEP_UP"))
                 .andExpect(jsonPath("$.stepUpPassed").value(false))
-                .andExpect(jsonPath("$.transferStatus").value("PENDING_STEP_UP"))
+                .andExpect(jsonPath("$.transferStatus").doesNotExist())
                 .andExpect(jsonPath("$.stepUpAt").value(500))
                 .andExpect(jsonPath("$.blockAt").value(800))
                 .andExpect(jsonPath("$.reasons.length()").value(2))
-                .andExpect(jsonPath("$.segments.length()").value(3))
+                .andExpect(jsonPath("$.segments.length()").value(1))
                 .andExpect(jsonPath("$.segments[0].segment").value("LOGIN"))
-                .andExpect(jsonPath("$.segments[0].rulePoints").value(350))
-                .andExpect(jsonPath("$.segments[2].riskScore").value(500));
-        JsonNode challenge = challenge(visit.bank);
-        verifyCode(visit.bank, challenge, codeOf(challenge)).andExpect(status().isOk());
-        risk(visit.bank)
+                .andExpect(jsonPath("$.segments[0].rulePoints").value(500))
+                .andExpect(jsonPath("$.segments[0].riskScore").value(500));
+        JsonNode challenge = challenge(bank);
+        verifyCode(bank, challenge, codeOf(challenge)).andExpect(status().isOk());
+        risk(bank)
                 .andExpect(jsonPath("$.action").value("ALLOW"))
                 .andExpect(jsonPath("$.stepUpPassed").value(true))
-                .andExpect(jsonPath("$.segments[2].action").value("STEP_UP"));
+                .andExpect(jsonPath("$.segments[0].action").value("STEP_UP"));
 
         String collection = login(owner, owner, "COLLECTION").path("bankSessionId").asString();
         expectError(risk(collection), 404, "BANK_SESSION_NOT_FOUND");
@@ -458,11 +457,11 @@ class BankApiIntegrationTest {
         String owner = register();
         for (int i = 0; i < 3; i++) {
             Visit v = openUntilTransfer(owner, owner, "COLLECTION");
-            transfer(v.bank, v.transfer).andExpect(status().isOk());
+            complete(v.bank, v.transfer).andExpect(status().isOk());
         }
         Visit attack = openUntilTransfer(owner, newCode(), "COLLECTION", PASTED_PASSWORD);
         sync(attack.transfer, botIban());
-        transfer(attack.bank, attack.transfer).andExpect(status().isOk());
+        complete(attack.bank, attack.transfer).andExpect(status().isOk());
         Visit demo = openUntilTransfer(owner, owner, "DEMO", PASTED_PASSWORD);
         String live = assessments(attack.bank);
         assertEquals("SCORED", text("SELECT profile_status FROM risk_assessment WHERE session_id = ?", attack.transfer));
@@ -610,21 +609,16 @@ class BankApiIntegrationTest {
         expectError(complete(bank, segment), 409, "SEGMENT_NOT_ACTIVE");
     }
 
+    // Banka senaryosunun uç noktaları kaldırıldı
     @Test
-    void transferRequiresTheTransferSegmentAndAnOpenSession() throws Exception {
+    void transferAndInstructionsEndpointsAreGone() throws Exception {
         String owner = register();
-        JsonNode login = login(owner, owner, "COLLECTION");
-        String bank = login.path("bankSessionId").asString();
-        String loginSegment = login.path("loginSegment").path("sessionId").asString();
-
-        expectError(transfer(bank, loginSegment), 409, "SEGMENT_OUT_OF_ORDER");
-        // Reddedilen istek segmenti kapatmaz
-        assertEquals("STARTED", text("SELECT status FROM task_session WHERE session_id = ?", loginSegment));
-        expectError(postJson("/api/v1/bank-sessions/" + bank + "/transfer", "{}"), 400, "VALIDATION");
-
         Visit visit = openUntilTransfer(owner, owner, "COLLECTION");
-        transfer(visit.bank, visit.transfer).andExpect(status().isOk());
-        expectError(transfer(visit.bank, visit.transfer), 409, "BANK_SESSION_CLOSED");
+
+        postJson("/api/v1/bank-sessions/" + visit.bank + "/transfer", "{\"sessionId\":\"" + visit.transfer + "\"}")
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/bank/instructions")).andExpect(status().isNotFound());
+        assertEquals("STARTED", text("SELECT status FROM task_session WHERE session_id = ?", visit.transfer));
     }
 
     @Test
@@ -652,20 +646,23 @@ class BankApiIntegrationTest {
     void endDoesNotChangeACompletedSession() throws Exception {
         String owner = register();
         Visit visit = openUntilTransfer(owner, owner, "DEMO");
-        transfer(visit.bank, visit.transfer).andExpect(status().isOk());
+        complete(visit.bank, visit.transfer).andExpect(status().isOk());
 
         end(visit.bank).andExpect(status().isNoContent());
 
         assertEquals("COMPLETED", text("SELECT status FROM bank_session WHERE bank_session_id = ?", visit.bank));
     }
 
-    // --- Talimat metni -------------------------------------------------------------
-
     @Test
-    void instructionsReturnTheTextUsedForExtraction() throws Exception {
-        mockMvc.perform(get("/api/v1/bank/instructions"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.transfer.description").value(TransferFeatureExtractor.DESCRIPTION_TEXT));
+    void finishWaitsForEveryTestInTheBattery() throws Exception {
+        String owner = register();
+        Visit visit = openUntilTransfer(owner, owner, "COLLECTION");
+        // Son test açık: Bitir oturumu kapatmaz
+        expectError(finish(visit.bank), 409, "SESSION_NOT_FINISHED");
+        assertEquals("ACTIVE", text("SELECT status FROM bank_session WHERE bank_session_id = ?", visit.bank));
+
+        complete(visit.bank, visit.transfer).andExpect(jsonPath("$.sessionCompleted").value(true));
+        finish(visit.bank).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("COMPLETED"));
     }
 
     // --- Analist paneli -------------------------------------------------------------
@@ -680,11 +677,11 @@ class BankApiIntegrationTest {
         }
     }
 
-    // Saldırgan, COLLECTION: şifre ve IBAN yapıştırma + robotik IBAN → 900, BLOCK
+    // Saldırgan, COLLECTION: şifre yapıştırma, testte yapıştırma + robotik yazma → 900, BLOCK
     private Visit blockedAttack() throws Exception {
         Visit visit = openUntilTransfer(register(), newCode(), "COLLECTION", PASTED_PASSWORD);
         sync(visit.transfer, botIban());
-        transfer(visit.bank, visit.transfer).andExpect(status().isOk());
+        complete(visit.bank, visit.transfer).andExpect(status().isOk());
         return visit;
     }
 
@@ -708,7 +705,7 @@ class BankApiIntegrationTest {
         assertNotNull(row, "blocked attack is listed");
         assertEquals(900, row.path("finalRisk").asInt());
         assertEquals("COMPLETED", row.path("status").asString());
-        assertEquals("[\"BOT_TYPING\",\"PASTE_IBAN\",\"PASTE_PASSWORD\"]", row.path("rulesFired").toString());
+        assertEquals("[\"BOT_TYPING\",\"PASTE_IN_TEST\",\"PASTE_PASSWORD\"]", row.path("rulesFired").toString());
         assertTrue(row.path("startedAt").asString().endsWith("Z"));
         assertEquals(text("SELECT account_id::text FROM bank_session WHERE bank_session_id = ?", attack.bank),
                 row.path("account").asString());
@@ -765,6 +762,29 @@ class BankApiIntegrationTest {
         expectError(admin("/api/v1/admin/sessions/not-a-uuid"), 400, "VALIDATION");
     }
 
+    // Eski NeuralBank verisi (PASTE_IBAN kuralı, transfer durumu) panelde okunmaya devam eder
+    @Test
+    void adminStillReadsLegacyNeuralBankSessions() throws Exception {
+        Visit legacy = blockedAttack();
+        jdbc.update("UPDATE risk_assessment SET rules_fired = '{PASTE_IBAN,BOT_TYPING}' WHERE session_id = ?",
+                UUID.fromString(legacy.transfer));
+        // DEMO: backfill (aynı şemadaki başka test) DEMO kararlarına dokunmaz, elle yazılan eski değer kalır
+        jdbc.update("""
+                UPDATE bank_session SET transfer_status = 'BLOCKED', status = 'BLOCKED', mode = 'DEMO'
+                WHERE bank_session_id = ?""", UUID.fromString(legacy.bank));
+
+        admin("/api/v1/admin/sessions/" + legacy.bank)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.session.status").value("BLOCKED"))
+                .andExpect(jsonPath("$.session.transferStatus").value("BLOCKED"))
+                .andExpect(jsonPath("$.session.rulesFired[1]").value("PASTE_IBAN"))
+                .andExpect(jsonPath("$.segments[2].segment").value("TRANSFER"))
+                .andExpect(jsonPath("$.segments[2].rulesFired[0]").value("PASTE_IBAN"));
+        admin("/api/v1/admin/sessions?mode=DEMO&limit=200")
+                .andExpect(jsonPath("$.items[?(@.bankSessionId == '%s')].transferStatus".formatted(legacy.bank))
+                        .value("BLOCKED"));
+    }
+
     @Test
     void adminRiskConfigShowsTheActiveSettings() throws Exception {
         admin("/api/v1/admin/risk-config")
@@ -773,7 +793,10 @@ class BankApiIntegrationTest {
                 .andExpect(jsonPath("$.risk.stepUpAt").value(500))
                 .andExpect(jsonPath("$.risk.blockAt").value(800))
                 .andExpect(jsonPath("$.risk.monotonic").value(true))
-                .andExpect(jsonPath("$.risk.rules.botTyping.points").value(400));
+                .andExpect(jsonPath("$.risk.rules.botTyping.points").value(400))
+                .andExpect(jsonPath("$.risk.rules.pasteInTest.points").value(150))
+                .andExpect(jsonPath("$.risk.weights.LOGIN").value(0.35))
+                .andExpect(jsonPath("$.risk.weights.TRANSFER").value(0.5));
     }
 
     private ResultActions admin(String path) throws Exception {
@@ -782,6 +805,7 @@ class BankApiIntegrationTest {
 
     // --- Yardımcılar ---------------------------------------------------------------
 
+    // transfer: sıradaki son testin (TRANSFER) açık segmenti
     private record Visit(String bank, String transfer) {
     }
 
@@ -855,8 +879,8 @@ class BankApiIntegrationTest {
         return mockMvc.perform(post("/api/v1/bank-sessions/{b}/segments/{s}/complete", bank, segment));
     }
 
-    private ResultActions transfer(String bank, String segment) throws Exception {
-        return postJson("/api/v1/bank-sessions/" + bank + "/transfer", "{\"sessionId\":\"" + segment + "\"}");
+    private ResultActions finish(String bank) throws Exception {
+        return mockMvc.perform(post("/api/v1/bank-sessions/{b}/finish", bank));
     }
 
     private ResultActions end(String bank) throws Exception {

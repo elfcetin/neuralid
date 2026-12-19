@@ -10,40 +10,43 @@ import neuralid.backend.db.TaskRepository;
 import neuralid.backend.db.TaskSession;
 import neuralid.backend.db.TaskSessionRepository;
 import neuralid.backend.db.TaskType;
-import neuralid.backend.db.TransferStatus;
 import neuralid.backend.service.TaskNotFoundException;
-import neuralid.backend.service.risk.RiskAction;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
-import java.util.List;
+import java.util.EnumSet;
+import java.util.Set;
 import java.util.UUID;
 
 /**
- * Bank oturumunun ve segmentlerinin durum geçişleri; her metot tek transaction. Segmentin kapanışındaki
- * özellik çıkarma ve doğrulama {@link SegmentCompletionService}'te. Kilit sırası hep bank_session →
- * task_session.
+ * Oturumun ve segmentlerinin durum geçişleri; her metot tek transaction. Segment sırası {@link BatteryPlan}:
+ * LOGIN, ardından testler. Segmentin kapanışındaki özellik çıkarma ve doğrulama
+ * {@link SegmentCompletionService}'te. Kilit sırası hep bank_session → task_session.
  */
 @Service
 public class BankSessionService {
 
-    private static final List<TaskType> SEGMENT_ORDER =
-            List.of(TaskType.LOGIN, TaskType.DASHBOARD, TaskType.TRANSFER);
+    // Gönderilmiş segment durumları (işlenmiş ya da işlenememiş olsa da katılımcı bitirmiştir)
+    private static final Set<SessionStatus> SENT = EnumSet.of(SessionStatus.SUBMITTED, SessionStatus.PROCESSED,
+            SessionStatus.FAILED);
 
     private final BankSessionRepository bankSessionRepository;
     private final TaskSessionRepository taskSessionRepository;
     private final TaskRepository taskRepository;
     private final ParticipantRepository participantRepository;
+    private final BatteryPlan plan;
 
     public BankSessionService(BankSessionRepository bankSessionRepository,
                               TaskSessionRepository taskSessionRepository,
                               TaskRepository taskRepository,
-                              ParticipantRepository participantRepository) {
+                              ParticipantRepository participantRepository,
+                              BatteryPlan plan) {
         this.bankSessionRepository = bankSessionRepository;
         this.taskSessionRepository = taskSessionRepository;
         this.taskRepository = taskRepository;
         this.participantRepository = participantRepository;
+        this.plan = plan;
     }
 
     // Yeni bank oturumu ve LOGIN segmenti; dönen segment bankSessionId'yi taşır
@@ -57,11 +60,10 @@ public class BankSessionService {
     public TaskSession startSegment(UUID bankSessionId, TaskType segment) {
         BankSession session = lock(bankSessionId);
         requireActive(session);
-        if (segment != TaskType.DASHBOARD && segment != TaskType.TRANSFER) {
-            throw new BankException(BankError.VALIDATION, "segment must be DASHBOARD or TRANSFER");
+        if (!plan.tests().contains(segment)) {
+            throw new BankException(BankError.VALIDATION, "segment must be one of the battery tests " + plan.tests());
         }
-        int opened = taskSessionRepository.countByBankSessionId(bankSessionId);
-        TaskType expected = opened < SEGMENT_ORDER.size() ? SEGMENT_ORDER.get(opened) : null;
+        TaskType expected = plan.next(taskSessionRepository.countByBankSessionId(bankSessionId));
         if (segment != expected) {
             throw new BankException(BankError.SEGMENT_OUT_OF_ORDER,
                     "Expected " + (expected == null ? "no further segment" : expected));
@@ -76,35 +78,47 @@ public class BankSessionService {
         return submit(bankSessionId, sessionId);
     }
 
-    // Transfer isteği: submitSegment, ama oturum açık ve segment TRANSFER olmalı
+    /**
+     * Sıradaki son segment kapandıysa oturumu COMPLETED yapar. Bu arada gelen /end (sekme kapanışı) oturumu
+     * ABANDONED yapmış olabilir; tüm segmentleri gönderilmiş oturum yine de tamamlanmış sayılır.
+     *
+     * @return oturum tamamlandıysa true
+     */
     @Transactional
-    public void submitTransferSegment(UUID bankSessionId, UUID sessionId) {
-        requireActive(lock(bankSessionId));
-        TaskType segment = submit(bankSessionId, sessionId);
-        if (segment != TaskType.TRANSFER) {
-            // Transaction geri alınır: segment açık kalır
-            throw new BankException(BankError.SEGMENT_OUT_OF_ORDER, "Not a TRANSFER segment");
+    public boolean completeIfFinished(UUID bankSessionId) {
+        BankSession session = lock(bankSessionId);
+        if (session.getStatus() == BankSessionStatus.COMPLETED) {
+            return true;
         }
+        if (session.getStatus() == BankSessionStatus.BLOCKED) {
+            return false;
+        }
+        // Sıradaki her segment gönderilmiş olmalı: açık (STARTED) ya da yarım bırakılmış (ABANDONED) segment varsa değil
+        int sent = taskSessionRepository.countByBankSessionIdAndStatusIn(bankSessionId, SENT);
+        if (sent < plan.segments().size() || taskSessionRepository.countByBankSessionId(bankSessionId) > sent) {
+            return false;
+        }
+        session.close(BankSessionStatus.COMPLETED);
+        return true;
     }
 
-    // Transfer kararını uygular. STEP_UP'ta oturum açık kalır: transfer SMS doğrulamasını bekler.
-    // Bu arada gelen /end (sekme kapanışı) oturumu ABANDONED yapmış olabilir; sonuçlanan transfer
-    // (COMPLETED ya da BLOCKED) onu geçersiz kılar.
+    /**
+     * Arayüzdeki "Bitir": sıradaki tüm segmentler kapandıysa oturumu COMPLETED yapar. Son segmentin
+     * complete'i bunu zaten yapar; bu istek akışın sonunu sunucuya açıkça bildirir ve tekrarı sorun değildir.
+     * BLOCKED oturum kapalıdır; açılmamış ya da açık segment kaldıysa oturum tamamlanmaz.
+     */
     @Transactional
-    public TransferStatus resolveTransfer(UUID bankSessionId, RiskAction action) {
-        BankSession session = lock(bankSessionId);
-        TransferStatus status = switch (action) {
-            case ALLOW -> TransferStatus.COMPLETED;
-            case STEP_UP -> TransferStatus.PENDING_STEP_UP;
-            case BLOCK -> TransferStatus.BLOCKED;
-        };
-        session.setTransferStatus(status);
-        if (status == TransferStatus.COMPLETED) {
-            session.close(BankSessionStatus.COMPLETED);
-        } else if (status == TransferStatus.BLOCKED) {
-            session.close(BankSessionStatus.BLOCKED);
+    public BankSessionStatus finish(UUID bankSessionId) {
+        if (completeIfFinished(bankSessionId)) {
+            return BankSessionStatus.COMPLETED;
         }
-        return status;
+        BankSession session = lock(bankSessionId);
+        if (session.getStatus() == BankSessionStatus.BLOCKED) {
+            throw new BankException(BankError.BANK_SESSION_CLOSED, "Bank session is BLOCKED");
+        }
+        throw new BankException(BankError.SESSION_NOT_FINISHED,
+                "Segments left: " + taskSessionRepository.countByBankSessionId(bankSessionId) + " of "
+                        + plan.segments().size() + " opened, or one is still open");
     }
 
     // Çıkış ya da sekme kapanışı. Tekrar çağrı ve zaten kapanmış oturum sorun değil.
@@ -118,15 +132,12 @@ public class BankSessionService {
         session.close(BankSessionStatus.ABANDONED);
     }
 
-    // Güvenlik nedeniyle durdurma (SMS denemeleri bitti); bekleyen transfer gönderilmez
+    // Güvenlik nedeniyle durdurma (SMS denemeleri bitti)
     @Transactional
     public void block(UUID bankSessionId) {
         BankSession session = lock(bankSessionId);
         requireActive(session);
         abandonOpenSegments(bankSessionId);
-        if (session.getTransferStatus() == TransferStatus.PENDING_STEP_UP) {
-            session.setTransferStatus(TransferStatus.BLOCKED);
-        }
         session.close(BankSessionStatus.BLOCKED);
     }
 

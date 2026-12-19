@@ -23,14 +23,12 @@ test('istekler API.md\'deki yol, yöntem ve gövdeyle gider', async () => {
   const cases = [
     [() => api.register(account), ['POST', '/api/v1/auth/register', account, false]],
     [() => api.login({ ...account, mode: 'DEMO' }), ['POST', '/api/v1/auth/login', { ...account, mode: 'DEMO' }, false]],
-    [() => api.startSegment('b1', 'DASHBOARD'), ['POST', '/api/v1/bank-sessions/b1/segments', { segment: 'DASHBOARD' }, false]],
+    [() => api.startSegment('b1', 'SAMPLE'), ['POST', '/api/v1/bank-sessions/b1/segments', { segment: 'SAMPLE' }, false]],
     [() => api.completeSegment('b1', 's1'), ['POST', '/api/v1/bank-sessions/b1/segments/s1/complete', undefined, false]],
-    [() => api.submitTransfer('b1', { sessionId: 's3' }), ['POST', '/api/v1/bank-sessions/b1/transfer', { sessionId: 's3' }, false]],
     [() => api.startStepUp('b1'), ['POST', '/api/v1/bank-sessions/b1/step-up', undefined, false]],
     [() => api.verifyStepUp('b1', { challengeId: 'c1', code: '123456' }),
       ['POST', '/api/v1/bank-sessions/b1/step-up/verify', { challengeId: 'c1', code: '123456' }, false]],
     [() => api.getRisk('b1'), ['GET', '/api/v1/bank-sessions/b1/risk', undefined, false]],
-    [() => api.getInstructions(), ['GET', '/api/v1/bank/instructions', undefined, false]],
     [() => api.syncEvents({ sessionID: 's1', events: [] }, { keepalive: true }),
       ['POST', '/api/v1/logs/sync', { sessionID: 's1', events: [] }, true]],
   ];
@@ -53,9 +51,14 @@ test('hata gövdesindeki code ve ek alanlar ApiError\'a taşınır', async () =>
   await expect(api.verifyStepUp('b1', {})).rejects.toMatchObject({ code: 'WRONG_CODE', details: { attemptsLeft: 2 } });
 
   fetch.mockResolvedValueOnce(new Response('<html>Bad gateway</html>', { status: 502 }));
-  const err = await api.getInstructions().catch((e) => e);
+  const err = await api.getRisk('b1').catch((e) => e);
   expect(err).toBeInstanceOf(ApiError);
   expect(err).toMatchObject({ status: 502, code: null });
+});
+
+test('banka uç noktaları istemcide yok', () => {
+  expect(api.submitTransfer).toBeUndefined();
+  expect(api.getInstructions).toBeUndefined();
 });
 
 test('EXTRACTION_FAILED akışı kesmez, diğer hatalar fırlatılır', async () => {
@@ -63,9 +66,6 @@ test('EXTRACTION_FAILED akışı kesmez, diğer hatalar fırlatılır', async ()
   const failed = { status: 500, error: 'x', code: 'EXTRACTION_FAILED', message: 'x' };
   reply(500, failed);
   expect(await api.completeSegment('b1', 's1')).toEqual({ action: 'ALLOW', risk: null });
-  reply(500, failed);
-  expect(await api.submitTransfer('b1', { sessionId: 's3' }))
-    .toEqual({ transferStatus: 'COMPLETED', action: 'ALLOW', risk: null });
   reply(409, { status: 409, error: 'x', code: 'SEGMENT_NOT_ACTIVE', message: 'x' });
   await expect(api.completeSegment('b1', 's1')).rejects.toMatchObject({ code: 'SEGMENT_NOT_ACTIVE' });
 });

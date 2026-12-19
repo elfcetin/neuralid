@@ -11,6 +11,9 @@ const MESSAGES = Object.freeze({
   CHALLENGE_EXPIRED: 'Kodun süresi doldu. Yeni kod isteyin.',
   BANK_SESSION_CLOSED: 'Oturumunuz kapandı. Yeniden giriş yapın.',
   BANK_SESSION_NOT_FOUND: 'Oturumunuz bulunamadı. Yeniden giriş yapın.',
+  SEGMENT_OUT_OF_ORDER: 'Testler sırayla yapılmalı. Yeniden giriş yapın.',
+  STEP_UP_DISABLED: 'SMS doğrulaması şu anda kapalı.',
+  SESSION_NOT_FINISHED: 'Oturumda bitirilmemiş test var. Yeniden giriş yapın.',
 });
 
 export function errorMessage(err) {

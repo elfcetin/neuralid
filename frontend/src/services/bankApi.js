@@ -1,11 +1,12 @@
-// NeuralBank API istemcisi (docs/API.md). Ekranlar sunucuyla yalnızca buradan konuşur.
+// Oturum API istemcisi (docs/API.md). Ekranlar sunucuyla yalnızca buradan konuşur.
 // Hatalar ApiError olarak fırlatılır; err.code API.md'deki koddur.
 import { ApiError, get, post } from './apiClient.js';
 
 const V1 = '/api/v1';
 const bankSession = (id) => `${V1}/bank-sessions/${encodeURIComponent(id)}`;
 
-// Özellik çıkarma hatası segmenti FAILED yapar ama akışı kesmez (API.md): ALLOW gibi devam edilir
+// Özellik çıkarma hatası segmenti FAILED yapar ama akışı kesmez (API.md): ALLOW gibi devam edilir.
+// Sıradaki test istemcide giriş cevabındaki listeden bilinir.
 async function allowOnExtractionFailure(request, result) {
   try {
     return await request;
@@ -35,12 +36,6 @@ export function completeSegment(bankSessionId, sessionId) {
     post(`${bankSession(bankSessionId)}/segments/${encodeURIComponent(sessionId)}/complete`), {});
 }
 
-// Form içeriği sunucuya gitmez; yalnızca TRANSFER segmenti kapanır
-export function submitTransfer(bankSessionId, { sessionId }) {
-  return allowOnExtractionFailure(
-    post(`${bankSession(bankSessionId)}/transfer`, { sessionId }), { transferStatus: 'COMPLETED' });
-}
-
 export function startStepUp(bankSessionId) {
   return post(`${bankSession(bankSessionId)}/step-up`);
 }
@@ -54,13 +49,14 @@ export function getRisk(bankSessionId) {
   return get(`${bankSession(bankSessionId)}/risk`);
 }
 
+// "Bitir": sıradaki tüm segmentler kapandıysa oturum COMPLETED; tekrar çağrı sorun değil
+export function finishSession(bankSessionId) {
+  return post(`${bankSession(bankSessionId)}/finish`);
+}
+
 // keepalive: sekme kapanırken de ulaşsın
 export function endBankSession(bankSessionId) {
   return post(`${bankSession(bankSessionId)}/end`, undefined, { keepalive: true });
-}
-
-export function getInstructions() {
-  return get(`${V1}/bank/instructions`);
 }
 
 // body: { sessionID, events }

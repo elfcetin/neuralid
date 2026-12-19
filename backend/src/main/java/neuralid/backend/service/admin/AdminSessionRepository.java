@@ -22,14 +22,13 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-// Analist paneli için salt okunur sorgular (bank_session + task_session + risk_assessment)
+// Analist paneli için salt okunur sorgular (bank_session + task_session + risk_assessment).
+// transfer_status yalnızca eski NeuralBank oturumlarında doludur.
 @Repository
 public class AdminSessionRepository {
 
-    private static final String SEGMENT_ORDER =
-            "CASE %s WHEN 'LOGIN' THEN 1 WHEN 'DASHBOARD' THEN 2 WHEN 'TRANSFER' THEN 3 ELSE 4 END";
-
-    // Son karar: segment sırasına göre en son kapanan segmentinki
+    // Segment sırası açılış sırasıdır (task_session.started_at); test listesi config'den gelir.
+    // Son karar: en son açılan, kararı olan segmentinki
     private static final String SUMMARY_SELECT = """
             SELECT b.bank_session_id, b.account_id, b.actor_id, b.genuine, b.mode, b.status, b.transfer_status,
                    b.step_up_passed, b.started_at, b.ended_at, last.risk_score AS final_risk,
@@ -39,10 +38,11 @@ public class AdminSessionRepository {
             FROM bank_session b
             LEFT JOIN LATERAL (
                 SELECT r.risk_score, r.action FROM risk_assessment r
+                JOIN task_session ts ON ts.session_id = r.session_id
                 WHERE r.bank_session_id = b.bank_session_id
-                ORDER BY %s DESC LIMIT 1
+                ORDER BY ts.started_at DESC, ts.session_id DESC LIMIT 1
             ) last ON true
-            """.formatted(SEGMENT_ORDER.formatted("r.segment"));
+            """;
 
     private static final String SEGMENTS_SQL = """
             SELECT ts.session_id, t.task_type, ts.status, ts.started_at, ts.submitted_at,
@@ -53,8 +53,8 @@ public class AdminSessionRepository {
             JOIN task t ON t.task_id = ts.task_id
             LEFT JOIN risk_assessment r ON r.session_id = ts.session_id
             WHERE ts.bank_session_id = ?
-            ORDER BY %s, ts.started_at
-            """.formatted(SEGMENT_ORDER.formatted("t.task_type"));
+            ORDER BY ts.started_at, ts.session_id
+            """;
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;

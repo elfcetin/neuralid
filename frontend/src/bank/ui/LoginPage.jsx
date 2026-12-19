@@ -51,7 +51,7 @@ function LoginPage({ actorCode, consentGiven, mode, notice, onLoggedIn, onShowRe
 
   return (
     <form ref={areaRef} className="bank-panel" onSubmit={handleSubmit} noValidate>
-      <h2>İnternet Şubesi Girişi</h2>
+      <h2>Giriş</h2>
       {notice && <p className="notice" role="status">{notice}</p>}
       <TextField
         id="username"

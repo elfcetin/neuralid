@@ -4,6 +4,10 @@ import neuralid.backend.db.TaskType;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.Map;
+
 /**
  * Risk motorunun ayarları ({@code neuralbank.risk.*}). Her kararla birlikte {@code risk_assessment.config}'e
  * yazılır ({@link RiskConfig}). Kural sınırları dahil değildir: ölçüm sınırı aşmalıdır.
@@ -15,27 +19,15 @@ public record RiskProperties(
         @DefaultValue("800") int blockAt,
         // true: toplam risk oturum içinde düşmez (önceki en yüksek değer korunur)
         @DefaultValue("true") boolean monotonic,
-        @DefaultValue Weights weights,
+        // Segmentlerin davranış riskindeki ağırlığı (neuralbank.risk.weights.<SEGMENT>); skorlanmamış
+        // segmentin payı diğerlerine dağılır. LOGIN ve bataryadaki her test için tanımlı olmalı ve toplamları
+        // 1 olmalı (BatteryPlan açılışta denetler). Tanımsızsa yalnızca LOGIN = 1.
+        Map<TaskType, Double> weights,
         @DefaultValue Rules rules,
         @DefaultValue Reasons reasons) {
 
-    // Segmentlerin davranış riskindeki ağırlığı; skorlanmamış segmentin payı diğerlerine dağılır
-    public record Weights(@DefaultValue("0.35") double login,
-                          @DefaultValue("0.15") double dashboard,
-                          @DefaultValue("0.5") double transfer) {
-
-        public double of(TaskType segment) {
-            return switch (segment) {
-                case LOGIN -> login;
-                case DASHBOARD -> dashboard;
-                case TRANSFER -> transfer;
-                default -> throw new IllegalArgumentException("Not a bank segment: " + segment);
-            };
-        }
-    }
-
     public record Rules(@DefaultValue PastePassword pastePassword,
-                        @DefaultValue PasteIban pasteIban,
+                        @DefaultValue PasteInTest pasteInTest,
                         @DefaultValue BotTyping botTyping,
                         @DefaultValue PasswordHesitation passwordHesitation) {
     }
@@ -43,7 +35,8 @@ public record RiskProperties(
     public record PastePassword(@DefaultValue("350") int points) {
     }
 
-    public record PasteIban(@DefaultValue("150") int points) {
+    // LOGIN dışındaki bir testte herhangi bir alana yapıştırma (eski PASTE_IBAN'ın genel hâli)
+    public record PasteInTest(@DefaultValue("150") int points) {
     }
 
     // En az minFlights ölçüm varken ortalama < maxMeanMs ya da değişim katsayısı < maxCv
@@ -64,12 +57,22 @@ public record RiskProperties(
         if (stepUpAt < 0 || blockAt < stepUpAt) {
             throw new IllegalArgumentException("neuralbank.risk: 0 <= step-up-at <= block-at required");
         }
-        if (!(weights.login > 0 && weights.dashboard > 0 && weights.transfer > 0)) {
+        weights = weights == null || weights.isEmpty()
+                ? Map.of(TaskType.LOGIN, 1.0) : Collections.unmodifiableMap(new EnumMap<>(weights));
+        if (!weights.values().stream().allMatch(w -> w != null && w > 0)) {
             throw new IllegalArgumentException("neuralbank.risk.weights must be positive");
         }
-        if (rules.pastePassword.points < 0 || rules.pasteIban.points < 0 || rules.botTyping.points < 0
+        if (rules.pastePassword.points < 0 || rules.pasteInTest.points < 0 || rules.botTyping.points < 0
                 || rules.passwordHesitation.points < 0) {
             throw new IllegalArgumentException("neuralbank.risk.rules.*.points must not be negative");
         }
+    }
+
+    public double weightOf(TaskType segment) {
+        Double weight = weights.get(segment);
+        if (weight == null) {
+            throw new IllegalArgumentException("No risk weight for segment " + segment);
+        }
+        return weight;
     }
 }

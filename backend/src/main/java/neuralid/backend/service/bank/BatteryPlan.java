@@ -1,0 +1,69 @@
+package neuralid.backend.service.bank;
+
+import neuralid.backend.db.TaskType;
+import neuralid.backend.service.risk.RiskProperties;
+import org.springframework.stereotype.Component;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Bir oturumun segment sırası: LOGIN, ardından {@code neuralbank.battery.tests}. Yeni test eklemek: TaskType
+ * değeri + FeatureExtractor + frontend bileşeni + {@code neuralbank.risk.weights.<TEST>} (+ task satırı için
+ * bir migration).
+ *
+ * <p>Açılışta denetlenir: testler tekrarsız ve LOGIN değil; ağırlıklar tam olarak bu segmentler için tanımlı
+ * ve toplamları 1.
+ */
+@Component
+public class BatteryPlan {
+
+    static final double WEIGHT_SUM_TOLERANCE = 1e-6;
+
+    private final List<TaskType> segments;
+
+    public BatteryPlan(BatteryProperties battery, RiskProperties risk) {
+        List<TaskType> order = new ArrayList<>();
+        order.add(TaskType.LOGIN);
+        for (TaskType test : battery.tests()) {
+            if (test == TaskType.LOGIN || order.contains(test)) {
+                throw new IllegalArgumentException("neuralbank.battery.tests: LOGIN or duplicate test " + test);
+            }
+            order.add(test);
+        }
+        validateWeights(order, risk.weights());
+        this.segments = List.copyOf(order);
+    }
+
+    static void validateWeights(List<TaskType> order, Map<TaskType, Double> weights) {
+        if (!weights.keySet().equals(new HashSet<>(order))) {
+            throw new IllegalArgumentException("neuralbank.risk.weights must be defined exactly for " + order
+                    + ", got " + weights.keySet());
+        }
+        double sum = order.stream().mapToDouble(weights::get).sum();
+        if (Math.abs(sum - 1.0) > WEIGHT_SUM_TOLERANCE) {
+            throw new IllegalArgumentException("neuralbank.risk.weights must sum to 1, got " + sum);
+        }
+    }
+
+    // LOGIN ve testler, açılış sırasıyla
+    public List<TaskType> segments() {
+        return segments;
+    }
+
+    // LOGIN'den sonraki testler
+    public List<TaskType> tests() {
+        return segments.subList(1, segments.size());
+    }
+
+    public boolean contains(TaskType segment) {
+        return segments.contains(segment);
+    }
+
+    // Bu kadar segment açıldıktan sonra açılacak olan; sıra bittiyse null
+    public TaskType next(int opened) {
+        return opened < segments.size() ? segments.get(opened) : null;
+    }
+}

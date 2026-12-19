@@ -32,8 +32,7 @@ final class RiskEngine {
 
     /**
      * @param contributions segment profile göre skorlandıysa özelliklerin katkıları, değilse boş
-     * @param previous      aynı bank oturumunda bu segmentten önce kapanan segmentlerin kararları,
-     *                      segment sırasıyla
+     * @param previous      aynı oturumda bu segmentten önce açılan segmentlerin kararları, açılış sırasıyla
      */
     static RiskAssessment assess(TaskType segment, ProfileStatus profileStatus,
                                  List<ScaledManhattan.Contribution> contributions, SegmentSignals signals,
@@ -50,12 +49,12 @@ final class RiskEngine {
         List<RiskReason> rules = mergeRules(fired, earlier);
         int points = totalPoints(rules);
 
-        double weighted = segmentRisk == null ? 0 : risk.weights().of(segment) * segmentRisk;
-        double weightSum = segmentRisk == null ? 0 : risk.weights().of(segment);
+        double weighted = segmentRisk == null ? 0 : risk.weightOf(segment) * segmentRisk;
+        double weightSum = segmentRisk == null ? 0 : risk.weightOf(segment);
         for (RiskAssessment p : previous) {
             if (p.segmentRisk() != null) {
-                weighted += risk.weights().of(p.segment()) * p.segmentRisk();
-                weightSum += risk.weights().of(p.segment());
+                weighted += risk.weightOf(p.segment()) * p.segmentRisk();
+                weightSum += risk.weightOf(p.segment());
             }
         }
         double behaviorRisk = weightSum == 0 ? 0 : weighted / weightSum;

@@ -1,4 +1,59 @@
-# NeuralBank planı
+# NeuralID planı
+
+## Davranışsal test bataryası (2026-12-19'dan itibaren)
+
+Yön değişti: NeuralBank'in banka **senaryosu ve ekranları** kalktı, arka plandaki doğrulama mantığı **aynen** kaldı. Uygulama bir davranışsal test bataryasına dönüşüyor. NeuralBank hâli `v2-neuralbank` etiketinde; veritabanı yedeği `~/neuralid_neuralbank_yedek.sql` (pg_dump, 2026-12-19). Dal: `feature/cognitive-battery`.
+
+Durum: **1. adım (yapı dönüşümü) uygulandı, commit edilmedi.** Yeni test eklenmedi; görsel tasarım sonraki adımda.
+
+### Oturumun yapısı
+
+- **Oturum = LOGIN + sırayla N test.** Sıra `neuralbank.battery.tests` (virgülle TaskType adları; şimdilik boş, yani oturum yalnızca LOGIN). Her test bir `TaskType` ve kendi `FeatureExtractor`'ı; segment = `task_session` modeli değişmedi.
+- **Yeni test eklemek:** `TaskType` değeri + `FeatureExtractor` @Component + frontend bileşeni (`frontend/src/bank/tests.js`, adı `flow.js`'teki `SEGMENT_LABELS`) + `neuralbank.risk.weights.<TEST>` + task satırı ve CHECK değeri için yeni bir Flyway migration.
+- **Risk ağırlıkları** config'den (`neuralbank.risk.weights.<SEGMENT>`): LOGIN ve listedeki her test için tanımlı olmalı, toplamları 1 (±1e-6). `BatteryPlan` açılışta denetler; tutmazsa uygulama başlamaz. Varsayılan `LOGIN=1.0`. Test eklenince LOGIN'in payı yeniden dağıtılmalı.
+- **Segment sırası** artık enum sırası değil, açılış sırası (`task_session.started_at`): risk motorundaki "önceki segmentler" ve admin sorguları buna göre. Eski 47 oturumda son karar iki sıralamada da aynı çıktı.
+- **Oturumun bitişi:** sıradaki son segment kapanınca oturum `COMPLETED` (boş bataryada LOGIN'den sonra). `complete` cevabında `nextSegment` ve `sessionCompleted`. Arayüzdeki "Bitir" ayrıca `POST …/finish` çağırır (tekrarı sorun değil; segment kaldıysa 409 `SESSION_NOT_FINISHED`). Yarım bırakılmış (ABANDONED) segmenti olan oturum tamamlanmış sayılmaz.
+- **Profil** oturumun COMPLETED olmasına bağlı değil: hesap sahibinin COLLECTION modundaki PROCESSED segmentlerinden kurulur (`BehaviorVectorRepository.findForParticipant`).
+- **Demo sonucu:** son segmentin kararı. ALLOW "Kimlik doğrulandı", STEP_UP "Şüpheli", BLOCK "Reddedildi". Transfer olmadığı için BLOCK da yalnızca sonuçtur, akış kesilmez. COLLECTION'da sonuç gösterilmez.
+- **SMS step-up** silinmedi, `neuralbank.step-up.enabled=false` ile kapalı: uç noktalar 409 `STEP_UP_DISABLED`, giriş cevabında `stepUpEnabled=false`, arayüz SMS ekranına gitmez. Açılırsa DEMO'da sırada test varken STEP_UP/BLOCK'ta SMS istenir. SMS geçilince yalnızca STEP_UP `ALLOW`'a döner, BLOCK kalır (eskiden transferden önceki BLOCK da `ALLOW` oluyordu; o kural transfere bağlıydı).
+- **Kural:** `PASTE_IBAN` → `PASTE_IN_TEST`: LOGIN dışındaki bir testte herhangi bir alana yapıştırma, +150 (`neuralbank.risk.rules.paste-in-test.points`). `RiskRule.PASTE_IBAN` eski satırlar okunabilsin diye enum'da duruyor, yeni kararda tetiklenmez.
+- **Backfill** yalnızca ağırlığı tanımlı (bataryadaki) segmentleri yeniden hesaplar; eski DASHBOARD/TRANSFER kararları olduğu gibi kalır.
+
+### Korunanlar (mantığına dokunulmadı)
+
+LOGIN segmenti (kullanıcı adı + şifre, yalnızca kategori ve zamanlama, BCrypt, en az 10 karakter harf + rakam), olay kaydı, tüm extractor'lar (Dashboard/Transfer extractor'ları ve testleri dahil), ScaledManhattan (MAD tabanı, `UNSCORED_FEATURES`, alan bazlı ortalama), kural motoru, monotonik risk, 500/800 eşikleri, COLLECTION/DEMO modu, profil (5 genuine COLLECTION oturumu), onam (`consentGiven`), `analysis/` klasörü, `/admin` paneli (token, oturum tablosu, alttan açılan detay; yalnızca etiketler uyarlandı).
+
+### Kaldırılanlar
+
+- Backend: `POST /bank-sessions/{id}/transfer`, `GET /bank/instructions` ve DTO'ları; `BankSessionService.submitTransferSegment`/`resolveTransfer`; `SegmentCompletionService.completeTransfer`.
+- Frontend: ana sayfa, transfer formu, banka başlığı (ad ve logo), durduruldu ekranı, talimat kartı, sahte hesap verisi (`fakeAccount`), transfer formu yardımcıları, banka CSS'i.
+
+### Eski veri
+
+- **V7** (`V7__cognitive_battery.sql`) yalnızca DASHBOARD ve TRANSFER task satırlarını `active = false` yapar; hiçbir satır ya da sütun silinmez. Eski migration'lar değişmedi.
+- `TaskType.DASHBOARD/TRANSFER`, `TransferStatus`, `bank_session.transfer_status`, `step_up_challenge` ve eski `risk_assessment.config` biçimi okunmaya devam eder. Admin panelinde eski segmentler "Ana sayfa (eski)" / "Transfer (eski)", transfer durumu "eski transfer: …" olarak görünür.
+- Uç nokta yolları (`/bank-sessions/…`), tablo adları (`bank_session`) ve Java paket adları (`…bank`) şimdilik aynı; yeniden adlandırma ayrı bir adım.
+- `analysis/neuralbank_eval.py` segment listesi hâlâ `LOGIN, DASHBOARD, TRANSFER`; dokunulmadı. Yeni testler gelince uyarlanmalı.
+
+### Testler
+
+- `BankApiIntegrationTest` genel mekanizmayı `neuralbank.battery.tests=DASHBOARD,TRANSFER` ile sınar: gerçek test olmadığı için extractor'ı hazır eski iki tip test yerine geçer (yalnızca test şemasında yeniden aktif). SMS orada açılarak sınanır.
+- `BatteryDefaultsIntegrationTest` varsayılan ayarlarla: boş batarya, SMS kapalı, V7 sonrası görevler.
+- Not: `BackendApplicationTests` `.env`'deki geliştirme veritabanına bağlanır; V7 orada da uygulandı (2026-12-19).
+
+### Sıradaki adımlar
+
+| # | Adım | Durum |
+|---|---|---|
+| 1 | Yapı dönüşümü (bu bölüm) | ✅ uygulandı, commit bekliyor |
+| 2 | Görsel tasarım (karşılama, onam, giriş, test listesi, bitiş) | |
+| 3+ | Testlerin eklenmesi (her biri: enum + extractor + bileşen + ağırlık + migration) | |
+
+---
+
+# NeuralBank planı (arşiv, `v2-neuralbank`)
+
+Aşağısı NeuralBank dönemine ait; tarihçe olarak duruyor. Davranışı değişen yerler yukarıda.
 
 Hedef: NeuralID'yi, BioCatch benzeri pasif ve sürekli davranışsal doğrulama yapan bir prototipe dönüştürmek. Kurgusal banka "NeuralBank" (gerçek banka adı ya da logosu yok). Senaryo hesap ele geçirme: biri çalıntı şifreyle girerse davranışından tanınsın.
 

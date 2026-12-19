@@ -3,34 +3,39 @@ import { sendBufferedEvents } from './logging/EventBuffer';
 import { Logger } from './logging/Logger';
 import * as bankApi from './services/bankApi';
 import { errorMessage } from './bank/errors';
-import { Mode, Screen, modeFromSearch, routeAfterSegment, routeAfterTransfer, segmentForScreen } from './bank/flow';
-import BankHeader from './bank/ui/BankHeader';
-import BlockedPage from './bank/ui/BlockedPage';
+import { Mode, Screen, modeFromSearch, nextTest, routeAfterSegment, segmentLabel } from './bank/flow';
+import { TEST_COMPONENTS } from './bank/tests';
+import AppHeader from './bank/ui/AppHeader';
 import ConsentPage from './bank/ui/ConsentPage';
-import DashboardPage from './bank/ui/DashboardPage';
 import DonePage from './bank/ui/DonePage';
 import LoginPage from './bank/ui/LoginPage';
 import RegisterPage from './bank/ui/RegisterPage';
 import StepUpPage from './bank/ui/StepUpPage';
-import TransferPage from './bank/ui/TransferPage';
+import TestListPage from './bank/ui/TestListPage';
+import WelcomePage from './bank/ui/WelcomePage';
 import './bank/bank.css';
 
-// ?demo=1: risk göstergesi ve kararlar (SMS, durdurma) açık. Yoksa veri toplama modu: kararlar
-// yalnızca sunucuda kaydedilir, akış hiç kesilmez. Sayfa yüklenirken bir kez okunur.
+// ?demo=1: risk göstergesi ve demo sonucu açık. Yoksa veri toplama modu: kararlar yalnızca sunucuda
+// kaydedilir, akış hiç kesilmez. Sayfa yüklenirken bir kez okunur.
 const MODE = modeFromSearch(window.location.search);
 
+const INCOMPATIBLE_SERVER = 'Sunucu bu arayüzün sürümüyle uyumsuz (giriş cevabında test listesi yok). '
+  + 'Backend güncel kodla yeniden başlatılmalı.';
+
 const INITIAL = {
-  screen: Screen.CONSENT,
+  screen: Screen.WELCOME,
   actorCode: null,        // klavyedeki kişinin kendi kodu (onay ekranı)
   consentGiven: false,    // onay ekranındaki açık onay; kayıt ve giriş isteğiyle gider
   username: null,         // giriş yapılan hesap (hesap sahibinin kodu)
   bankSessionId: null,
-  segmentSessionId: null, // açık DASHBOARD/TRANSFER segmenti
+  tests: [],              // LOGIN'den sonra sırayla yapılacak testler (giriş cevabı)
+  stepUpEnabled: false,   // sunucuda SMS doğrulaması açık mı (giriş cevabı)
+  completedTests: 0,
+  segmentSessionId: null, // açık test segmenti
+  verdict: null,          // yalnızca demo: son kapanan segmentin kararı (bitişte demo sonucu)
   challenge: null,        // SMS ekranının ilk kodu
-  transferDescription: null, // talimat kartındaki sabit açıklama (sunucudan)
   stepUpThen: null,       // SMS doğrulanınca gidilecek ekran
   risk: null,             // yalnızca demo: GET …/risk cevabı (gösterge ve karar paneli)
-  wrongCodes: false,      // oturum SMS denemeleri bittiği için durduruldu
   notice: null,
   error: null,
 };
@@ -83,33 +88,21 @@ function App() {
     if (isCurrent()) update({ risk });
   }
 
-  // Ekrana geçer; DASHBOARD/TRANSFER ise önce segmentini açar
-  async function enter(screen, bankSessionId, isCurrent) {
-    const segment = segmentForScreen(screen);
-    let segmentSessionId = null;
-    const patch = {};
-    if (screen === Screen.TRANSFER) {
-      // Segment açılmadan önce: metin alınamazsa yarım segment kalmasın
-      const instructions = await bankApi.getInstructions();
-      if (!isCurrent()) return;
-      patch.transferDescription = instructions.transfer.description;
-    }
-    if (segment) {
-      ({ sessionId: segmentSessionId } = await bankApi.startSegment(bankSessionId, segment));
-      if (!isCurrent()) return;
-      Logger.getInstance().startSession(segmentSessionId, bankApi.syncEvents);
-    }
-    update({ ...patch, screen, segmentSessionId, challenge: null, stepUpThen: null });
-  }
-
-  async function follow(route, bankSessionId, isCurrent) {
+  // Segment kapandı: demo kararını sakla, test listesine (ya da SMS'e) geç
+  async function afterSegment(assessment, session, isCurrent) {
+    const { bankSessionId, tests, stepUpEnabled, completedTests } = session;
+    await refreshRisk(bankSessionId, isCurrent);
+    if (!isCurrent()) return;
+    const verdict = MODE === Mode.DEMO ? assessment.action ?? null : null;
+    const finished = nextTest(tests, completedTests) === null;
+    const route = routeAfterSegment(assessment.action, { mode: MODE, stepUpEnabled, finished });
     if (route.screen === Screen.STEP_UP) {
       const challenge = await bankApi.startStepUp(bankSessionId);
       if (!isCurrent()) return;
-      update({ screen: Screen.STEP_UP, segmentSessionId: null, challenge, stepUpThen: route.then });
+      update({ ...session, verdict, screen: Screen.STEP_UP, segmentSessionId: null, challenge, stepUpThen: route.then });
       return;
     }
-    await enter(route.screen, bankSessionId, isCurrent);
+    update({ ...session, verdict, screen: route.screen, segmentSessionId: null, challenge: null, stepUpThen: null });
   }
 
   function handleConsent({ actorCode, consentGiven }) {
@@ -123,42 +116,57 @@ function App() {
     });
   }
 
-  // Giriş başarılı: LOGIN segmentini kapat, karara göre ana sayfaya ya da SMS'e geç
-  // Olaylar segment kapanmadan gönderilir; gönderilemezse hata ekranı çıkar ve oturum bırakılır,
-  // böylece eksik veri profile girmez.
+  // Giriş başarılı: LOGIN segmentini kapat, test listesine geç. Olaylar segment kapanmadan gönderilir;
+  // gönderilemezse hata ekranı çıkar ve oturum bırakılır, böylece eksik veri profile girmez.
   function handleLoggedIn(result, username, events) {
+    // Test listesi olmayan cevap eski bir backend'den gelir: boş batarya sanılıp oturum açık kalmasın
+    if (!Array.isArray(result.tests)) {
+      update({ bankSessionId: result.bankSessionId, error: INCOMPATIBLE_SERVER });
+      return undefined;
+    }
     return run(async (isCurrent) => {
-      update({ username, bankSessionId: result.bankSessionId, notice: null });
+      const session = {
+        username,
+        bankSessionId: result.bankSessionId,
+        tests: result.tests,
+        stepUpEnabled: Boolean(result.stepUpEnabled),
+        completedTests: 0,
+      };
+      update({ ...session, notice: null });
       await sendBufferedEvents(result.loginSegment.sessionId, events, bankApi.syncEvents);
       if (!isCurrent()) return;
       const assessment = await bankApi.completeSegment(result.bankSessionId, result.loginSegment.sessionId);
-      await refreshRisk(result.bankSessionId, isCurrent);
       if (!isCurrent()) return;
-      await follow(routeAfterSegment('LOGIN', assessment.action, MODE), result.bankSessionId, isCurrent);
+      await afterSegment(assessment, session, isCurrent);
     });
   }
 
-  function handleGoToTransfer() {
-    const { bankSessionId, segmentSessionId } = state;
+  // Sıradaki testin segmentini açar ve bileşenini gösterir. Bileşeni olmayan test açılmaz: yarım
+  // segment kalmasın.
+  function handleStartTest() {
+    const { bankSessionId, tests, completedTests } = state;
+    const test = nextTest(tests, completedTests);
+    if (!TEST_COMPONENTS[test]) {
+      update({ error: `Bu test için arayüz yok: ${segmentLabel(test)}` });
+      return undefined;
+    }
+    return run(async (isCurrent) => {
+      const { sessionId } = await bankApi.startSegment(bankSessionId, test);
+      if (!isCurrent()) return;
+      Logger.getInstance().startSession(sessionId, bankApi.syncEvents);
+      update({ screen: Screen.TEST, segmentSessionId: sessionId });
+    });
+  }
+
+  function handleTestComplete() {
+    const { bankSessionId, segmentSessionId, tests, stepUpEnabled, completedTests } = state;
     return run(async (isCurrent) => {
       await Logger.getInstance().endSession();
       if (!isCurrent()) return;
       const assessment = await bankApi.completeSegment(bankSessionId, segmentSessionId);
-      await refreshRisk(bankSessionId, isCurrent);
       if (!isCurrent()) return;
-      await follow(routeAfterSegment('DASHBOARD', assessment.action, MODE), bankSessionId, isCurrent);
-    });
-  }
-
-  function handleSubmitTransfer() {
-    const { bankSessionId, segmentSessionId } = state;
-    return run(async (isCurrent) => {
-      await Logger.getInstance().endSession();
-      if (!isCurrent()) return;
-      const result = await bankApi.submitTransfer(bankSessionId, { sessionId: segmentSessionId });
-      await refreshRisk(bankSessionId, isCurrent);
-      if (!isCurrent()) return;
-      await follow(routeAfterTransfer(result.transferStatus, MODE), bankSessionId, isCurrent);
+      await afterSegment(assessment,
+        { bankSessionId, tests, stepUpEnabled, completedTests: completedTests + 1 }, isCurrent);
     });
   }
 
@@ -167,13 +175,24 @@ function App() {
     return run(async (isCurrent) => {
       await refreshRisk(bankSessionId, isCurrent);
       if (!isCurrent()) return;
-      await enter(stepUpThen, bankSessionId, isCurrent);
+      update({ screen: stepUpThen, challenge: null, stepUpThen: null });
     });
   }
 
+  // "Bitir": oturumun bittiğini sunucuya bildir (oturum COMPLETED), sonra bitiş ekranı
+  function handleFinish() {
+    const { bankSessionId } = state;
+    return run(async (isCurrent) => {
+      await bankApi.finishSession(bankSessionId);
+      if (!isCurrent()) return;
+      update({ screen: Screen.DONE });
+    });
+  }
+
+  // SMS denemeleri bitti: sunucu oturumu durdurdu; demo sonucu "Reddedildi"
   function handleStepUpBlocked() {
     const { bankSessionId } = state;
-    update({ screen: Screen.BLOCKED, wrongCodes: true, challenge: null, stepUpThen: null });
+    update({ screen: Screen.DONE, verdict: 'BLOCK', challenge: null, stepUpThen: null });
     return run((isCurrent) => refreshRisk(bankSessionId, isCurrent));
   }
 
@@ -191,6 +210,8 @@ function App() {
     setState(INITIAL);
   }
 
+  const next = nextTest(state.tests, state.completedTests);
+
   let content;
   if (state.error) {
     content = (
@@ -202,6 +223,9 @@ function App() {
     );
   } else {
     switch (state.screen) {
+      case Screen.WELCOME:
+        content = <WelcomePage onStart={() => update({ screen: Screen.CONSENT })} />;
+        break;
       case Screen.CONSENT:
         content = <ConsentPage onAccept={handleConsent} />;
         break;
@@ -227,16 +251,23 @@ function App() {
           />
         );
         break;
-      case Screen.DASHBOARD:
+      case Screen.TESTS:
         content = (
-          <DashboardPage username={state.username} busy={busy} onTransfer={handleGoToTransfer} onLogout={handleReset} />
+          <TestListPage
+            tests={state.tests}
+            completedCount={state.completedTests}
+            next={next}
+            busy={busy}
+            onStart={handleStartTest}
+            onFinish={handleFinish}
+          />
         );
         break;
-      case Screen.TRANSFER:
-        content = (
-          <TransferPage description={state.transferDescription} busy={busy} onSubmit={handleSubmitTransfer} />
-        );
+      case Screen.TEST: {
+        const Test = TEST_COMPONENTS[next];
+        content = Test ? <Test busy={busy} onComplete={handleTestComplete} /> : null;
         break;
+      }
       case Screen.STEP_UP:
         content = (
           <StepUpPage
@@ -247,22 +278,25 @@ function App() {
           />
         );
         break;
-      case Screen.BLOCKED:
-        content = <BlockedPage risk={state.risk} wrongCodes={state.wrongCodes} onExit={handleReset} />;
-        break;
       case Screen.DONE:
-        content = <DonePage onRestart={handleReset} />;
+        content = (
+          <DonePage
+            verdict={MODE === Mode.DEMO ? state.verdict : null}
+            reasons={state.risk?.reasons}
+            onRestart={handleReset}
+          />
+        );
         break;
       default:
         content = null;
     }
   }
 
-  const signedIn = [Screen.DASHBOARD, Screen.TRANSFER, Screen.STEP_UP].includes(state.screen);
+  const signedIn = [Screen.TESTS, Screen.TEST, Screen.STEP_UP].includes(state.screen);
 
   return (
     <div className="bank-app">
-      <BankHeader
+      <AppHeader
         mode={MODE}
         actorCode={state.actorCode}
         signedIn={signedIn && !state.error}
@@ -271,9 +305,6 @@ function App() {
         onLogout={handleReset}
       />
       <main className="bank-main">{content}</main>
-      <footer className="bank-footer">
-        NeuralBank kurgusal bir bankadır. Gerçek para, hesap veya kart kullanılmaz.
-      </footer>
     </div>
   );
 }

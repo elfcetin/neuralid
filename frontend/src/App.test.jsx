@@ -3,7 +3,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { DESCRIPTION, installFakeServer } from './test/fakeServer.js';
+import { installFakeServer } from './test/fakeServer.js';
 import { codeOf, keyDown, keyUp, paste } from './test/domEvents.js';
 
 const PASSWORD = 'wqx!83jk';
@@ -24,10 +24,32 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
+// Örnek test bileşeni: bir alan ve "Tamam". Gerçek testler henüz yok; kayıt defteri (bank/tests.js) bunu
+// verecek şekilde taklit edilir. Logger, App'in yüklediği modül örneği olsun diye fabrikada yüklenir.
+function mockTests(names) {
+  vi.doMock('./bank/tests.js', async () => {
+    const { Logger } = await import('./logging/Logger');
+    const { useEventCapture } = await import('./logging/useEventCapture');
+    function SampleTest({ busy, onComplete }) {
+      const ref = useEventCapture(Logger.getInstance());
+      return (
+        <div ref={ref} className="bank-panel">
+          <label htmlFor="answer">Cevap</label>
+          <input id="answer" data-nid-field="answer" defaultValue="" />
+          <button type="button" id="test-done" onClick={onComplete} disabled={busy}>Tamam</button>
+        </div>
+      );
+    }
+    return { TEST_COMPONENTS: Object.fromEntries(names.map((n) => [n, SampleTest])) };
+  });
+}
+
 // Mod, modül yüklenirken adresten okunur; bu yüzden App her testte yeniden yüklenir
-async function open(search = '') {
+async function open(search = '', { tests = [] } = {}) {
   window.history.replaceState(null, '', `/${search}`);
   vi.resetModules();
+  vi.doUnmock('./bank/tests.js');
+  if (tests.length > 0) mockTests(tests);
   const { default: App } = await import('./App.jsx');
   document.body.innerHTML = '<div id="app"></div>';
   root = createRoot($('app'));
@@ -60,7 +82,14 @@ async function waitFor(check) {
   await act(async () => { await vi.waitFor(() => { if (!check()) throw new Error('bekleniyor'); }); });
 }
 
+const button = (label) => [...document.querySelectorAll('button')].find((b) => b.textContent === label);
+
+async function click(label) {
+  await act(async () => button(label).click());
+}
+
 async function giveConsent(code) {
+  await click('Başla');
   await fill('actor-code', code);
   await act(async () => $('consent-checkbox').click());
   await submit();
@@ -71,79 +100,137 @@ async function logIn() {
   await fill('username', 'QXZ-91');
   await fill('password', PASSWORD);
   await submit();
-  await waitFor(() => $('menu-transfer'));
+  await waitFor(() => $('tests-title'));
 }
 
-async function goToTransfer() {
-  await act(async () => $('menu-transfer').click());
-  await waitFor(() => $('iban'));
+// Sıradaki testi açar, alana yazar ve bitirir; test listesine dönülür
+async function doTest(text, { pasted } = {}) {
+  await click('Teste başla');
+  await waitFor(() => $('answer'));
+  if (pasted) await act(async () => paste($('answer'), pasted));
+  await fill('answer', text);
+  await act(async () => $('test-done').click());
+  await waitFor(() => $('tests-title'));
 }
 
-async function fillTransfer() {
-  await fill('recipient', 'Wqx Jkz');
-  await act(async () => paste($('iban'), 'TR000000123456789012345678'));
-  await fill('iban', 'TR000000123456789012345678');
-  await fill('amount', '836,90');
-  await fill('description', 'kira');
+// "Bitir": oturumu sunucuda kapatır, sonra bitiş ekranı
+async function finish() {
+  await click('Bitir');
+  await waitFor(() => $('done-title'));
 }
 
-test('hassas alanların ham tuşları hiçbir segmentte gönderilmez; açıklamada ham tuş gider', async () => {
+const listStates = () => [...document.querySelectorAll('.test-list li')].map((li) => li.textContent);
+
+test('boş batarya: karşılama → onam → giriş → boş test listesi → bitiş', async () => {
+  const server = installFakeServer({ password: PASSWORD });
+  await open();
+  expect($('welcome-title')).not.toBeNull();
+  await logIn();
+  expect(pageText()).toContain('Bu oturumda test yok.');
+  expect(button('Teste başla')).toBeUndefined();
+
+  await finish();
+  expect($('done-title').textContent).toBe('Oturum tamamlandı');
+  expect(pageText()).not.toMatch(/doğrulandı|Şüpheli|Reddedildi/);
+  expect(server.paths()).toEqual([
+    '/api/v1/auth/login', '/api/v1/logs/sync', '/api/v1/bank-sessions/b1/segments/LOGIN-1/complete',
+    '/api/v1/bank-sessions/b1/finish',
+  ]);
+  expect(server.requests[0].body).toMatchObject({ consentGiven: true, actorCode: 'QXZ-91', mode: 'COLLECTION' });
+  // Banka ekranlarından iz yok
+  expect(pageText()).not.toMatch(/NeuralBank|IBAN|Transfer|bakiye/i);
+});
+
+test('giriş alanlarının ham tuşları gönderilmez', async () => {
   const server = installFakeServer({ password: PASSWORD });
   await open();
   await logIn();
-  await goToTransfer();
-  await fillTransfer();
-  await submit();
-  await waitFor(() => $('done-title'));
-
-  expect(server.requests[0].body).toMatchObject({ consentGiven: true, actorCode: 'QXZ-91', mode: 'COLLECTION' });
 
   const events = server.syncs().flatMap((body) => body.events);
   const CATEGORIES = new Set(['LETTER', 'DIGIT', 'SPACE', 'PUNCTUATION', 'DELETION', 'ENTER', 'MODIFIER', 'NAVIGATION', 'OTHER']);
-  const raw = [];
-  let field = null;
-  const focused = [];
-  for (const e of events) {
-    if (e.eventType === 'FOCUS') { field = e.value; focused.push(field); }
-    if (e.eventType !== 'KEYSTROKE' && e.eventType !== 'KEY_UP') continue;
-    if (field === 'description') raw.push(e.value);
-    else expect(CATEGORIES, `${field} alanında ham tuş`).toContain(e.value);
+  for (const e of events.filter((x) => x.eventType === 'KEYSTROKE' || x.eventType === 'KEY_UP')) {
+    expect(CATEGORIES).toContain(e.value);
   }
-  expect(focused).toEqual(['username', 'password', 'recipient', 'iban', 'amount', 'description']);
-  expect(raw).toEqual(['k', 'k', 'i', 'i', 'r', 'r', 'a', 'a']);
-  expect(events.filter((e) => e.eventType === 'PASTE').map((e) => e.value)).toEqual(['iban:26']);
-  expect(events.some((e) => e.eventType === 'MOUSE_CLICK' && e.value === 'menu-transfer')).toBe(true);
-  // Her segmentte sıra 0'dan ve kesintisiz
-  for (const id of new Set(server.syncs().map((b) => b.sessionID))) {
-    const seq = server.syncs().filter((b) => b.sessionID === id).flatMap((b) => b.events).map((e) => e.sequenceNo);
-    expect(seq).toEqual(seq.map((_, i) => i));
-  }
+  expect(events.filter((e) => e.eventType === 'FOCUS').map((e) => e.value)).toEqual(['username', 'password']);
 });
 
-test('akış: olaylar her segmentte kapanıştan önce gönderilir, açıklama sunucudan gelir', async () => {
-  const server = installFakeServer({ password: PASSWORD });
-  await open();
+test('testler sırayla: her biri segment açar, olaylar kapanıştan önce gönderilir', async () => {
+  const server = installFakeServer({ password: PASSWORD, tests: ['SAMPLE_A', 'SAMPLE_B'] });
+  await open('', { tests: ['SAMPLE_A', 'SAMPLE_B'] });
   await logIn();
-  await goToTransfer();
-  expect(pageText()).toContain(DESCRIPTION);
-  await fillTransfer();
-  await submit();
-  await waitFor(() => $('done-title'));
+  expect(listStates()).toEqual(['SAMPLE_A · Sırada', 'SAMPLE_B · Bekliyor']);
+  expect(button('Bitir')).toBeUndefined();
 
-  expect(server.paths()).toEqual([
+  await doTest('ab', { pasted: 'xyz' });
+  expect(listStates()).toEqual(['SAMPLE_A · Tamamlandı', 'SAMPLE_B · Sırada']);
+  await doTest('cd');
+  expect(listStates()).toEqual(['SAMPLE_A · Tamamlandı', 'SAMPLE_B · Tamamlandı']);
+  await finish();
+  expect($('done-title')).not.toBeNull();
+
+  const syncsOf = (id) => server.syncs().filter((b) => b.sessionID === id);
+  expect(server.paths().filter((p) => !p.endsWith('/logs/sync'))).toEqual([
     '/api/v1/auth/login',
-    '/api/v1/logs/sync',
     '/api/v1/bank-sessions/b1/segments/LOGIN-1/complete',
     '/api/v1/bank-sessions/b1/segments',
-    '/api/v1/logs/sync',
-    '/api/v1/bank-sessions/b1/segments/DASHBOARD-2/complete',
-    '/api/v1/bank/instructions',
+    '/api/v1/bank-sessions/b1/segments/SAMPLE_A-2/complete',
     '/api/v1/bank-sessions/b1/segments',
-    ...server.syncs().slice(2).map(() => '/api/v1/logs/sync'),
-    '/api/v1/bank-sessions/b1/transfer',
+    '/api/v1/bank-sessions/b1/segments/SAMPLE_B-3/complete',
+    '/api/v1/bank-sessions/b1/finish',
   ]);
-  // Form içeriği hiçbir istekte yok
-  expect(JSON.stringify(server.requests)).not.toMatch(/TR0000|Wqx Jkz|836/);
+  expect(server.requests.filter((r) => r.path.endsWith('/segments')).map((r) => r.body.segment))
+    .toEqual(['SAMPLE_A', 'SAMPLE_B']);
+  // Segmentin son olayı kapanış isteğinden önce gider
+  for (const id of ['SAMPLE_A-2', 'SAMPLE_B-3']) {
+    const lastSync = server.paths().lastIndexOf('/api/v1/logs/sync',
+      server.paths().indexOf(`/api/v1/bank-sessions/b1/segments/${id}/complete`));
+    expect(server.requests[lastSync].body.sessionID).toBe(id);
+    const seq = syncsOf(id).flatMap((b) => b.events).map((e) => e.sequenceNo);
+    expect(seq).toEqual(seq.map((_, i) => i));
+  }
+  const first = syncsOf('SAMPLE_A-2').flatMap((b) => b.events);
+  expect(first.filter((e) => e.eventType === 'PASTE').map((e) => e.value)).toEqual(['answer:3']);
+  expect(first.some((e) => e.eventType === 'MOUSE_CLICK' && e.value === 'test-done')).toBe(true);
+});
+
+test('eski backend (giriş cevabında test listesi yok): boş batarya sanılmaz, hata gösterilir', async () => {
+  const server = installFakeServer({ password: PASSWORD, legacyLogin: true });
+  await open();
+  await giveConsent('QXZ-91');
+  await fill('username', 'QXZ-91');
+  await fill('password', PASSWORD);
+  await submit();
+  await waitFor(() => document.querySelector('[role=alert]'));
+  expect(pageText()).toContain('Sunucu bu arayüzün sürümüyle uyumsuz');
+  expect($('tests-title')).toBeNull();
+  expect(server.paths()).toEqual(['/api/v1/auth/login']);
+
+  // "Başa dön" açılan oturumu bırakır
+  await click('Başa dön');
+  await waitFor(() => server.paths().includes('/api/v1/bank-sessions/b1/end'));
+  expect($('welcome-title')).not.toBeNull();
+});
+
+test('Bitir sunucu reddederse bitiş ekranı gösterilmez', async () => {
+  installFakeServer({
+    password: PASSWORD,
+    finish: [409, { status: 409, error: 'Conflict', code: 'SESSION_NOT_FINISHED', message: 'x' }],
+  });
+  await open('?demo=1');
+  await logIn();
+  await click('Bitir');
+  await waitFor(() => document.querySelector('[role=alert]'));
+  expect(pageText()).toContain('Oturumda bitirilmemiş test var.');
+  expect($('done-title')).toBeNull();
+});
+
+test('arayüzü olmayan test açılmaz', async () => {
+  const server = installFakeServer({ password: PASSWORD, tests: ['UNKNOWN'] });
+  await open();
+  await logIn();
+  await click('Teste başla');
+  expect(pageText()).toContain('Bu test için arayüz yok: UNKNOWN');
+  expect(server.paths()).not.toContain('/api/v1/bank-sessions/b1/segments');
 });
 
 test('hatalı girişten sonra yalnızca yeni deneme gönderilir', async () => {
@@ -163,7 +250,7 @@ test('hatalı girişten sonra yalnızca yeni deneme gönderilir', async () => {
   await fill('username', 'QXZ-91');
   await fill('password', PASSWORD);
   await submit();
-  await waitFor(() => $('menu-transfer'));
+  await waitFor(() => $('tests-title'));
 
   const events = server.syncs()[0].events;
   expect(events.filter((e) => e.eventType === 'FOCUS').map((e) => e.value)).toEqual(['username', 'password']);
@@ -171,28 +258,27 @@ test('hatalı girişten sonra yalnızca yeni deneme gönderilir', async () => {
 });
 
 const HIGH_RISK = {
-  score: 860, segmentScore: 5.2, action: 'BLOCK', stepUpPassed: false, transferStatus: null,
+  score: 860, segmentScore: 5.2, action: 'BLOCK', stepUpPassed: false,
   stepUpAt: 500, blockAt: 800,
-  reasons: [{ kind: 'RULE', rule: 'PASTE_IBAN', segments: ['TRANSFER'], points: 150, text: 'Transfer: IBAN yapıştırıldı' }],
+  reasons: [{ kind: 'RULE', rule: 'PASTE_IN_TEST', segments: ['SAMPLE_A'], points: 150, text: 'SAMPLE_A: Testte yapıştırma yapıldı (1 kez)' }],
   segments: [
     { segment: 'LOGIN', profileStatus: 'SCORED', behaviorScore: 2.5, segmentRisk: 417, rulePoints: 0, riskScore: 417, action: 'ALLOW' },
-    { segment: 'TRANSFER', profileStatus: 'SCORED', behaviorScore: 5.2, segmentRisk: 867, rulePoints: 150, riskScore: 860, action: 'BLOCK' },
+    { segment: 'SAMPLE_A', profileStatus: 'SCORED', behaviorScore: 5.2, segmentRisk: 867, rulePoints: 150, riskScore: 860, action: 'BLOCK' },
   ],
 };
 
 test('veri toplama: sunucu risk ve karar döndürse bile gösterilmez, akış kesilmez', async () => {
   const server = installFakeServer({
-    password: PASSWORD, assessment: { action: 'BLOCK', risk: HIGH_RISK }, transferStatus: 'BLOCKED', riskStatus: HIGH_RISK,
+    password: PASSWORD, tests: ['SAMPLE_A'], stepUpEnabled: true,
+    assessment: { action: 'BLOCK', risk: HIGH_RISK }, riskStatus: HIGH_RISK,
   });
-  await open();
+  await open('', { tests: ['SAMPLE_A'] });
   await logIn();
   expect(document.querySelector('.risk-gauge')).toBeNull();
-  expect(pageText()).not.toMatch(/860|risk|durdur|DEMO/i);
-  await goToTransfer();
-  await fillTransfer();
-  await submit();
-  await waitFor(() => $('done-title'));
-  expect(document.querySelector('.risk-gauge')).toBeNull();
+  await doTest('ab');
+  await finish();
+  expect($('done-title').textContent).toBe('Oturum tamamlandı');
+  expect(pageText()).not.toMatch(/860|risk|Reddedildi|DEMO/i);
   expect(server.paths().filter((p) => /risk|step-up/.test(p))).toEqual([]);
 });
 
@@ -205,7 +291,7 @@ test('demo: risk okunamazsa "Henüz ölçüm yok", akış sürer', async () => {
   await logIn();
   expect(server.requests[0].body.mode).toBe('DEMO');
   expect(gaugeText()).toContain('Henüz ölçüm yok');
-  expect(gaugeText()).not.toContain('Geçir');
+  expect(gaugeText()).not.toContain('Kimlik doğrulandı');
 });
 
 test('demo: gösterge ve karar paneli GET …/risk değerlerini gösterir', async () => {
@@ -213,7 +299,7 @@ test('demo: gösterge ve karar paneli GET …/risk değerlerini gösterir', asyn
   await open('?demo=1');
   await logIn();
   expect(gaugeText()).toContain('412');
-  expect(gaugeText()).toContain('Geçir');
+  expect(gaugeText()).toContain('Kimlik doğrulandı');
   expect(document.querySelector('.risk-gauge').className).toContain('risk-medium'); // eşik sunucudan: 400
 
   expect(document.querySelector('.risk-panel')).toBeNull();
@@ -221,34 +307,69 @@ test('demo: gösterge ve karar paneli GET …/risk değerlerini gösterir', asyn
   const rows = [...document.querySelectorAll('.risk-segments tbody tr')]
     .map((tr) => [...tr.children].map((c) => c.textContent));
   expect(rows).toEqual([
-    ['Giriş', '417', '0', '417', 'Geçir'],
-    ['Transfer', '867', '+150', '860', 'Transferi durdur'],
+    ['Giriş', '417', '0', '417', 'Kimlik doğrulandı'],
+    ['SAMPLE_A', '867', '+150', '860', 'Reddedildi'],
   ]);
-  expect(document.querySelector('.risk-panel').textContent).toContain('Transfer: IBAN yapıştırıldı');
+  expect(document.querySelector('.risk-panel').textContent).toContain('Testte yapıştırma yapıldı');
 });
 
-test('demo: riskli transfer durdurulur, nedenler gösterilir', async () => {
-  installFakeServer({ password: PASSWORD, transferStatus: 'BLOCKED', riskStatus: HIGH_RISK });
+// "Bitir"e çift tıklanınca ikinci tık, sonuç ekranında aynı yerde beliren düğmeye gelir
+async function expectResultSurvivesSecondClick() {
+  const result = () => document.querySelector('.result button');
+  await act(async () => result().click());
+  expect($('done-title')).not.toBeNull();
+
+  // Kilit açılınca düğme çalışır
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 900)); });
+  expect(result().disabled).toBe(false);
+  await act(async () => result().click());
+  expect($('welcome-title')).not.toBeNull();
+}
+
+test.each([
+  ['ALLOW', 'Kimlik doğrulandı'],
+  ['STEP_UP', 'Şüpheli'],
+  ['BLOCK', 'Reddedildi'],
+])('demo: son segmentin kararı %s → "%s"', async (action, label) => {
+  const risk = { ...HIGH_RISK, action };
+  installFakeServer({
+    password: PASSWORD, tests: ['SAMPLE_A'],
+    assessment: (segment) => (segment === 'LOGIN' ? { action: 'BLOCK', risk } : { action, risk }),
+    riskStatus: risk,
+  });
+  await open('?demo=1', { tests: ['SAMPLE_A'] });
+  await logIn();
+  // Girişteki BLOCK akışı kesmez (SMS kapalı); sonuç son segmentin kararıdır
+  expect($('sms-code')).toBeNull();
+  await doTest('ab');
+  await finish();
+  expect($('done-title').textContent).toBe(label);
+  expect(document.querySelector('.verdict').dataset.verdict).toBe(action);
+  expect(document.querySelector('.result-reasons').textContent).toContain('Testte yapıştırma yapıldı');
+  await expectResultSurvivesSecondClick();
+});
+
+test('demo, boş batarya: sonuç giriş kararıdır', async () => {
+  installFakeServer({ password: PASSWORD, assessment: { action: 'STEP_UP', risk: null } });
   await open('?demo=1');
   await logIn();
-  await goToTransfer();
-  await fillTransfer();
-  await submit();
-  await waitFor(() => $('blocked-title'));
-  expect($('blocked-title').textContent).toBe('Transfer durduruldu');
-  expect(document.querySelector('.result-reasons').textContent).toContain('IBAN yapıştırıldı');
+  await finish();
+  expect($('done-title').textContent).toBe('Şüpheli');
 });
 
 const apiError = (status, code, extra = {}) => [status, { status, error: 'x', code, message: 'x', ...extra }];
 
-async function openStepUpAfterTransfer(verify) {
+// SMS açık: girişte STEP_UP, sırada test var
+async function openStepUpAfterLogin(verify) {
   const server = installFakeServer({
-    password: PASSWORD, transferStatus: 'PENDING_STEP_UP', riskStatus: { ...HIGH_RISK, score: 620, action: 'STEP_UP' }, verify,
+    password: PASSWORD, tests: ['SAMPLE_A'], stepUpEnabled: true,
+    assessment: (segment) => ({ action: segment === 'LOGIN' ? 'STEP_UP' : 'ALLOW', risk: null }),
+    riskStatus: { ...HIGH_RISK, score: 620, action: 'STEP_UP' }, verify,
   });
-  await open('?demo=1');
-  await logIn();
-  await goToTransfer();
-  await fillTransfer();
+  await open('?demo=1', { tests: ['SAMPLE_A'] });
+  await giveConsent('QXZ-91');
+  await fill('username', 'QXZ-91');
+  await fill('password', PASSWORD);
   await submit();
   await waitFor(() => $('sms-code'));
   return server;
@@ -259,11 +380,11 @@ async function enterCode(code) {
   await submit();
 }
 
-test('demo: yanlış ve süresi dolan koddan sonra yeni kodla transfer tamamlanır', async () => {
-  const server = await openStepUpAfterTransfer((body, n) => {
+test('demo + SMS açık: yanlış ve süresi dolan koddan sonra yeni kodla testlere geçilir', async () => {
+  const server = await openStepUpAfterLogin((body, n) => {
     if (n === 1) return apiError(422, 'WRONG_CODE', { attemptsLeft: 2 });
     if (n === 2) return apiError(410, 'CHALLENGE_EXPIRED');
-    return [200, { verified: true, transferStatus: 'COMPLETED' }];
+    return [200, { verified: true }];
   });
   expect(document.querySelector('.sms-preview').textContent).toContain('482913');
 
@@ -276,47 +397,27 @@ test('demo: yanlış ve süresi dolan koddan sonra yeni kodla transfer tamamlan�
   await act(async () => document.querySelector('.panel-switch button').click());
   await waitFor(() => !document.querySelector('form [type=submit]').disabled);
   await enterCode('482913');
-  await waitFor(() => $('done-title'));
+  await waitFor(() => $('tests-title'));
   expect(server.requests.filter((r) => r.path.endsWith('/verify')).map((r) => r.body.challengeId))
     .toEqual(['c1', 'c1', 'c2']);
+
+  await doTest('ab');
+  await finish();
+  expect($('done-title').textContent).toBe('Kimlik doğrulandı');
 });
 
-// "Doğrula"ya çift tıklanınca ikinci tık, sonuç ekranında aynı yerde beliren düğmeye gelir
-async function expectResultSurvivesSecondClick(titleId) {
-  const button = () => document.querySelector('.result button');
-  await act(async () => button().click());
-  expect($(titleId)).not.toBeNull();
-
-  // Kilit açılınca düğme çalışır
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 900)); });
-  expect(button().disabled).toBe(false);
-  await act(async () => button().click());
-  expect($('actor-code')).not.toBeNull();
-}
-
-test('demo: doğru koddan sonra bitiş ekranı kalır, çift tıklama ilk sayfaya döndürmez', async () => {
-  await openStepUpAfterTransfer(() => [200, { verified: true, transferStatus: 'COMPLETED' }]);
-  await enterCode('482913');
-  await waitFor(() => $('done-title'));
-  expect($('done-title').textContent).toBe('Transferiniz gönderildi');
-  await expectResultSurvivesSecondClick('done-title');
-});
-
-test('demo: 3 hatalı koddan sonra "Transfer durduruldu" ekranı kalır', async () => {
-  const server = await openStepUpAfterTransfer((body, n) => (n < 3
+test('demo + SMS açık: 3 hatalı koddan sonra "Reddedildi"', async () => {
+  const server = await openStepUpAfterLogin((body, n) => (n < 3
     ? apiError(422, 'WRONG_CODE', { attemptsLeft: 3 - n })
     : apiError(429, 'TOO_MANY_ATTEMPTS')));
   for (const left of [2, 1]) {
     await enterCode('000000');
     await waitFor(() => pageText().includes(`${left} deneme hakkınız kaldı`));
-    expect($('sms-code')).not.toBeNull();
   }
   await enterCode('000000');
-  await waitFor(() => $('blocked-title'));
-  expect($('blocked-title').textContent).toBe('Transfer durduruldu');
-  expect(pageText()).toContain('çok kez hatalı girildiği için');
+  await waitFor(() => $('done-title'));
+  expect($('done-title').textContent).toBe('Reddedildi');
   expect(server.paths().filter((p) => p.endsWith('/verify'))).toHaveLength(3);
-  await expectResultSurvivesSecondClick('blocked-title');
 });
 
 test('sekme kapanınca açık oturum keepalive ile bitirilir', async () => {
@@ -335,7 +436,7 @@ test('kayıt: şifre en az 10 karakter, harf ve rakam içermeli; kural formda ya
   const server = installFakeServer({ password: PASSWORD });
   await open();
   await giveConsent('QXZ-91');
-  await act(async () => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Hesap oluşturun').click());
+  await click('Hesap oluşturun');
   await waitFor(() => $('password-repeat'));
   expect($('password-hint').textContent).toBe('En az 10 karakter, harf ve rakam içersin. Gerçek bir şifrenizi kullanmayın.');
 

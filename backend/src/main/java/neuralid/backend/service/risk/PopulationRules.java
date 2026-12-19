@@ -20,9 +20,9 @@ final class PopulationRules {
             fired.add(RiskReason.rule(segment, RiskRule.PASTE_PASSWORD, rules.pastePassword().points(),
                     "Şifre yazılmadı, yapıştırıldı"));
         }
-        if (signals.pastedFields().contains(BankField.IBAN)) {
-            fired.add(RiskReason.rule(segment, RiskRule.PASTE_IBAN, rules.pasteIban().points(),
-                    "IBAN yazılmadı, yapıştırıldı"));
+        if (segment != TaskType.LOGIN && signals.pasteCount() > 0) {
+            fired.add(RiskReason.rule(segment, RiskRule.PASTE_IN_TEST, rules.pasteInTest().points(),
+                    "Testte yapıştırma yapıldı (" + signals.pasteCount() + " kez)"));
         }
 
         List<String> botFields = signals.typing().entrySet().stream()

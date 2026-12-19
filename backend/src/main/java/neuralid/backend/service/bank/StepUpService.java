@@ -4,8 +4,6 @@ import neuralid.backend.db.BankMode;
 import neuralid.backend.db.BankSession;
 import neuralid.backend.db.StepUpChallenge;
 import neuralid.backend.db.StepUpChallengeRepository;
-import neuralid.backend.db.TransferStatus;
-import neuralid.backend.service.risk.RiskAction;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,7 +12,7 @@ import java.time.OffsetDateTime;
 import java.util.UUID;
 
 /**
- * Simüle SMS doğrulaması; yalnızca DEMO oturumlarında. Hatalı denemeler kod başına değil oturum başına
+ * Simüle SMS doğrulaması; yalnızca DEMO oturumlarında ve {@code neuralbank.step-up.enabled=true} iken. Hatalı denemeler kod başına değil oturum başına
  * sayılır: yeni kod istemek deneme hakkını yenilemez.
  */
 @Service
@@ -43,13 +41,11 @@ public class StepUpService {
     }
 
     /**
-     * Doğru kodda oturum doğrulanmış sayılır; bekleyen transfer varsa tamamlanır. Hatalı denemenin ve
-     * durdurmanın kaydı kalmalı, bu yüzden BankException transaction'ı geri almaz.
-     *
-     * @return transferin durumu; henüz transfer gönderilmediyse null
+     * Doğru kodda oturum doğrulanmış sayılır. Hatalı denemenin ve durdurmanın kaydı kalmalı, bu yüzden
+     * BankException transaction'ı geri almaz.
      */
     @Transactional(noRollbackFor = BankException.class)
-    public TransferStatus verify(UUID bankSessionId, UUID challengeId, String code) {
+    public void verify(UUID bankSessionId, UUID challengeId, String code) {
         BankSession session = lockDemoSession(bankSessionId);
         StepUpChallenge challenge = challengeRepository.findById(challengeId)
                 .filter(c -> bankSessionId.equals(c.getBankSessionId()))
@@ -73,12 +69,12 @@ public class StepUpService {
 
         challenge.markVerified(now);
         session.markStepUpPassed();
-        return session.getTransferStatus() == TransferStatus.PENDING_STEP_UP
-                ? bankSessionService.resolveTransfer(bankSessionId, RiskAction.ALLOW)
-                : session.getTransferStatus();
     }
 
     private BankSession lockDemoSession(UUID bankSessionId) {
+        if (!properties.enabled()) {
+            throw new BankException(BankError.STEP_UP_DISABLED, "Step-up is disabled (neuralbank.step-up.enabled)");
+        }
         BankSession session = bankSessionService.lock(bankSessionId);
         if (session.getMode() != BankMode.DEMO) {
             throw new BankException(BankError.DEMO_ONLY, "Step-up is only available in DEMO mode");

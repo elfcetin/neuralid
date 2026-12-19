@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -20,16 +21,20 @@ public interface TaskSessionRepository extends JpaRepository<TaskSession, UUID> 
 
     int countByBankSessionId(UUID bankSessionId);
 
-    // Veri toplama modunda kapanmış segmentler: oturumlar zaman sırasıyla, içinde segmentler açılış
-    // sırasıyla (bir segmentin riski öncekilerin kararına dayanır). FAILED'da da kurallar çalışır.
+    int countByBankSessionIdAndStatusIn(UUID bankSessionId, Collection<SessionStatus> statuses);
+
+    // Veri toplama modunda kapanmış, verilen tiplerdeki segmentler: oturumlar zaman sırasıyla, içinde
+    // segmentler açılış sırasıyla (bir segmentin riski öncekilerin kararına dayanır). FAILED'da da kurallar
+    // çalışır.
     @Query("""
             select s.sessionId from TaskSession s, BankSession b
             where s.bankSessionId = b.bankSessionId
               and b.mode = neuralid.backend.db.BankMode.COLLECTION
               and s.status in (neuralid.backend.db.SessionStatus.PROCESSED, neuralid.backend.db.SessionStatus.FAILED)
+              and s.task.taskType in :types
             order by b.startedAt, b.bankSessionId, s.startedAt, s.sessionId
             """)
-    List<UUID> findCollectedSegmentIds();
+    List<UUID> findCollectedSegmentIds(@Param("types") Collection<TaskType> types);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select s from TaskSession s where s.bankSessionId = :bankSessionId and s.status = :status")

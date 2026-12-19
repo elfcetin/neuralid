@@ -134,8 +134,8 @@ test('oturum listesi kısaltılmış kimliklerle ve filtrelerle', async () => {
   expect(text()).toContain('Saldırgan');
   expect(text()).toContain('Veri toplama');
   expect(text()).toContain('900');
-  expect(text()).toContain('Transferi durdur');
-  expect(text()).toContain('Eşikler: SMS ≥ 500, durdurma ≥ 800');
+  expect(text()).toContain('Reddedildi');
+  expect(text()).toContain('Eşikler: şüpheli ≥ 500, reddedildi ≥ 800');
   expect(text()).not.toContain(SESSION.account);   // tam kimlik listede yazılmaz
 
   await choose('filter-genuine', 'false');
@@ -205,13 +205,15 @@ test('oturum detayı segment segment skor, kural puanı, risk, aksiyon ve nedenl
   const rows = [...document.querySelectorAll('table[aria-label="Segmentler"] tbody tr')]
     .map((tr) => [...tr.children].map((c) => c.textContent));
   expect(rows).toEqual([
-    ['Giriş', 'İşlendi', 'Skorlandı', '4.25', '708', '+350', '598', 'SMS doğrulaması', '2'],
-    ['Transfer', 'İşlendi', 'Skorlandı', '1.80', '300', '+0', '598', 'SMS doğrulaması', '40'],
-    ['Ana sayfa', 'Açık', '—', '—', '—', '—', '—', '—', '0'],
+    ['Giriş', 'İşlendi', 'Skorlandı', '4.25', '708', '+350', '598', 'Şüpheli', '2'],
+    ['Transfer (eski)', 'İşlendi', 'Skorlandı', '1.80', '300', '+0', '598', 'Şüpheli', '40'],
+    ['Ana sayfa (eski)', 'Açık', '—', '—', '—', '—', '—', '—', '0'],
   ]);
   // Toplam risk girişteki en yüksek değerde tutuldu: hangi segmentten geldiği nedenlerde
   expect(text()).toContain('En yüksek 598 En yüksek risk Giriş segmentinde: 598 korunuyor (bu segmentten sonra hesaplanan 412)');
   expect(text()).toContain('Kural +350 Giriş: Şifre yazılmadı, yapıştırıldı');
   expect(text()).toContain('Karar yok.');
   expect(text()).toContain(SESSION.account);       // detayda tam kimlik
+  // Eski NeuralBank oturumunun transfer durumu okunmaya devam eder
+  expect(text()).toContain('Tamamlandı · eski transfer: COMPLETED');
 });

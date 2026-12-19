@@ -1,13 +1,26 @@
+import { ACTION_LABELS } from '../flow';
 import ResultButton from './ResultButton';
 
-// Bitiş: transfer gönderildi (simülasyon). Veri toplama modunda her oturum burada biter.
-function DonePage({ onRestart }) {
+// Bitiş. Demo modunda oturumun sonucu (son segmentin kararı): ALLOW "Kimlik doğrulandı",
+// STEP_UP "Şüpheli", BLOCK "Reddedildi". Veri toplama modunda sonuç gösterilmez.
+function DonePage({ verdict, reasons = [], onRestart }) {
+  const label = verdict ? ACTION_LABELS[verdict] : null;
   return (
-    <section className="bank-panel result result-done" aria-labelledby="done-title">
-      <div className="result-icon" aria-hidden="true">✓</div>
-      <h2 id="done-title">Transferiniz gönderildi</h2>
-      <p>Bu bir simülasyondur; gerçek bir para transferi yapılmadı.</p>
-      <p>Oturum tamamlandı. Katılımınız için teşekkürler.</p>
+    <section className={`bank-panel result result-${verdict === 'ALLOW' || !verdict ? 'done' : 'blocked'}`}
+      aria-labelledby="done-title">
+      <div className="result-icon" aria-hidden="true">{verdict && verdict !== 'ALLOW' ? '!' : '✓'}</div>
+      <h2 id="done-title">{label ?? 'Oturum tamamlandı'}</h2>
+      {label
+        ? <p className="verdict" data-verdict={verdict}>Demo sonucu: {label}</p>
+        : <p>Katılımınız için teşekkürler.</p>}
+      {label && reasons.length > 0 && (
+        <div className="result-reasons">
+          <p className="result-reasons-title">Karar nedenleri</p>
+          <ul>
+            {reasons.map((r) => <li key={`${r.kind}-${r.segments?.join() ?? ''}-${r.feature ?? r.rule ?? ''}`}>{r.text}</li>)}
+          </ul>
+        </div>
+      )}
       <ResultButton onClick={onRestart}>Yeni oturum başlat</ResultButton>
     </section>
   );

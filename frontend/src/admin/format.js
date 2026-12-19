@@ -1,5 +1,5 @@
 // Analist panelinde gösterim biçimleri
-export { ACTION_LABELS, SEGMENT_LABELS } from '../bank/flow.js';
+export { ACTION_LABELS, SEGMENT_LABELS, segmentLabel } from '../bank/flow.js';
 
 // Kimlikler panelde kısaltılır: participant_id'nin ilk 8 karakteri yeterince ayırt edici
 export function shortId(id) {

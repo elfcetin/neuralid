@@ -1,9 +1,10 @@
 package neuralid.backend.service.risk;
 
 public enum RiskAction {
+    // Demo sonuç ekranında "Kimlik doğrulandı"
     ALLOW,
-    // Simüle SMS doğrulaması
+    // Demo sonuç ekranında "Şüpheli". SMS doğrulaması (neuralbank.step-up.enabled) açıksa simüle SMS doğrulaması
     STEP_UP,
-    // Transferi durdur
+    // Reddet (demo sonuç ekranında "Reddedildi")
     BLOCK
 }

@@ -6,9 +6,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import tools.jackson.databind.ObjectMapper;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Types;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
@@ -33,11 +34,18 @@ public class RiskAssessmentRepository {
                    EXCLUDED.risk_score, EXCLUDED.action, EXCLUDED.rules_fired, EXCLUDED.reasons, EXCLUDED.config)
             """;
 
+    // Segment sırası = açılış sırası (task_session.started_at). Sıra config'den gelir; enum sırasına bağlı değil.
     private static final String SELECT_SQL = """
-            SELECT segment, profile_status, behavior_score, segment_risk, rule_points, risk_score, action,
-                   rules_fired, reasons::text AS reasons
-            FROM risk_assessment
-            WHERE bank_session_id = ?
+            SELECT r.segment, r.profile_status, r.behavior_score, r.segment_risk, r.rule_points, r.risk_score,
+                   r.action, r.rules_fired, r.reasons::text AS reasons
+            FROM risk_assessment r
+            JOIN task_session ts ON ts.session_id = r.session_id
+            WHERE r.bank_session_id = ?
+            """;
+    private static final String ORDER_SQL = " ORDER BY ts.started_at, ts.session_id";
+    // Bir segmentten önce açılanlar: yeniden skorlamada sonrakilerin satırı da vardır
+    private static final String BEFORE_SQL = """
+             AND (ts.started_at, ts.session_id) < (SELECT started_at, session_id FROM task_session WHERE session_id = ?)
             """;
 
     private final JdbcTemplate jdbc;
@@ -67,9 +75,18 @@ public class RiskAssessmentRepository {
         }) > 0;
     }
 
-    // Bank oturumunun kararları, segment sırasıyla (LOGIN → DASHBOARD → TRANSFER)
+    // Oturumun kararları, segmentlerin açılış sırasıyla
     public List<RiskAssessment> findByBankSession(UUID bankSessionId) {
-        return jdbc.query(SELECT_SQL, (rs, i) -> new RiskAssessment(
+        return jdbc.query(SELECT_SQL + ORDER_SQL, this::map, bankSessionId);
+    }
+
+    // Aynı oturumda bu segmentten önce açılan segmentlerin kararları, açılış sırasıyla
+    public List<RiskAssessment> findBefore(UUID bankSessionId, UUID sessionId) {
+        return jdbc.query(SELECT_SQL + BEFORE_SQL + ORDER_SQL, this::map, bankSessionId, sessionId);
+    }
+
+    private RiskAssessment map(ResultSet rs, int rowNum) throws SQLException {
+        return new RiskAssessment(
                 TaskType.valueOf(rs.getString("segment")),
                 ProfileStatus.valueOf(rs.getString("profile_status")),
                 rs.getObject("behavior_score", Double.class),
@@ -78,7 +95,6 @@ public class RiskAssessmentRepository {
                 rs.getInt("risk_score"),
                 RiskAction.valueOf(rs.getString("action")),
                 Arrays.stream((String[]) rs.getArray("rules_fired").getArray()).map(RiskRule::valueOf).toList(),
-                List.of(json.readValue(rs.getString("reasons"), RiskReason[].class))
-        ), bankSessionId).stream().sorted(Comparator.comparing(RiskAssessment::segment)).toList();
+                List.of(json.readValue(rs.getString("reasons"), RiskReason[].class)));
     }
 }

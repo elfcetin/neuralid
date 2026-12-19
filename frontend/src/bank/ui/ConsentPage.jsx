@@ -22,19 +22,17 @@ function ConsentPage({ onAccept }) {
     <form className="bank-panel consent" onSubmit={handleSubmit} noValidate>
       <h2>Katılım Onayı</h2>
       <p>
-        Bu çalışmada kurgusal bir bankanın internet şubesini kullanacaksınız: giriş yapacak,
-        hesabınıza göz atacak ve bir para transferi formu dolduracaksınız. Amaç, kişilerin bu
-        sayfalardaki yazma ve fare kullanma alışkanlıklarından tanınıp tanınamayacağını incelemek.
+        Bu çalışmada bir kullanıcı adı ve şifreyle giriş yapacak, ardından kısa testleri sırayla
+        tamamlayacaksınız. Amaç, kişilerin yazma ve fare kullanma alışkanlıklarından tanınıp
+        tanınamayacağını incelemek.
       </p>
       <ul className="consent-list">
-        <li>NeuralBank gerçek bir banka değildir; gerçek para, hesap veya kart kullanılmaz.</li>
         <li>Adınız, e-postanız veya IP adresiniz kaydedilmez; katılımcı kodunuz kimliğinizin yerine geçer.</li>
         <li>
-          Tuş vuruşlarının zamanlaması ve fare hareketleri kaydedilir. Kullanıcı adı, şifre, alıcı,
-          IBAN ve tutar alanlarında hangi tuşa bastığınız kaydedilmez; yalnızca tuşun türü (harf,
-          rakam…) ve zamanı kaydedilir.
+          Tuş vuruşlarının zamanlaması ve fare hareketleri kaydedilir. Kullanıcı adı ve şifre
+          alanlarında hangi tuşa bastığınız kaydedilmez; yalnızca tuşun türü (harf, rakam…) ve zamanı
+          kaydedilir.
         </li>
-        <li>Transfer açıklamasına size verilen sabit metni yazarsınız; bu alanda basılan tuşlar kaydedilir.</li>
         <li>Veriler yalnızca akademik amaçla kullanılır. İstediğiniz zaman çalışmadan ayrılabilirsiniz.</li>
       </ul>
       <p className="consent-warning" role="note">

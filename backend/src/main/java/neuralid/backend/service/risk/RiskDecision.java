@@ -1,7 +1,6 @@
 package neuralid.backend.service.risk;
 
 import neuralid.backend.db.BankMode;
-import neuralid.backend.db.TaskType;
 
 /**
  * Kaydedilen karar ve istemciye uygulanan hâli.
@@ -15,14 +14,14 @@ public record RiskDecision(RiskAction applied, RiskAssessment assessment) {
     public static final RiskDecision UNASSESSED = new RiskDecision(RiskAction.ALLOW, null);
 
     /**
-     * Durdurulacak bir transfer henüz yokken (LOGIN, DASHBOARD) BLOCK da SMS doğrulaması demektir; SMS bir
-     * kez geçildiyse yeniden istenmez. TRANSFER'de BLOCK her durumda uygulanır.
+     * DEMO'da eşiklerin kararı. SMS doğrulaması (neuralbank.step-up.enabled) bir kez geçildiyse STEP_UP
+     * yeniden istenmez; BLOCK her durumda kalır. Oturumun son segmentindeki karar demo sonuç ekranıdır.
      */
     static RiskDecision of(RiskAssessment assessment, BankMode mode, boolean stepUpPassed) {
         if (mode != BankMode.DEMO) {
             return UNASSESSED;
         }
-        boolean transferBlocked = assessment.action() == RiskAction.BLOCK && assessment.segment() == TaskType.TRANSFER;
-        return new RiskDecision(stepUpPassed && !transferBlocked ? RiskAction.ALLOW : assessment.action(), assessment);
+        boolean waived = stepUpPassed && assessment.action() == RiskAction.STEP_UP;
+        return new RiskDecision(waived ? RiskAction.ALLOW : assessment.action(), assessment);
     }
 }
