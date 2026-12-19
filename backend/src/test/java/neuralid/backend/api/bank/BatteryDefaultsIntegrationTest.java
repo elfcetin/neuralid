@@ -82,8 +82,8 @@ class BatteryDefaultsIntegrationTest {
         // Eski satırlar silinmez, yalnızca pasif
         assertEquals(2, jdbc.queryForObject(
                 "SELECT count(*) FROM task WHERE NOT active AND task_type IN ('DASHBOARD', 'TRANSFER')", Integer.class));
-        assertEquals(7, jdbc.queryForObject(
-                "SELECT max(version::int) FROM flyway_schema_history WHERE success", Integer.class));
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT count(*) FROM flyway_schema_history WHERE version = '7' AND success", Integer.class));
     }
 
     @Test

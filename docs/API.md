@@ -310,6 +310,41 @@ Etkin ayarlar, salt okunur; `risk_assessment.config` ile aynı biçim:
 
 `weights`: LOGIN ve bataryadaki her test için bir ağırlık; toplamları 1 (uygulama açılışta denetler). Eski kararların `config`'inde eski biçim (`{"login":…,"dashboard":…,"transfer":…}`, `pasteIban`) kalır.
 
+## Herkese açık
+
+Tanıtım sitesinin (`/`) istatistik paneli için. Kimlik doğrulaması yok; analist anahtarı gerekmez.
+
+### `GET /public/stats`
+
+Yalnızca **toplu ve anonim** sayılar. Hesap ID, actor ID, katılımcı kodu, oturum ID, ham olay ya da tek bir kişiye ait değer **dönmez**. Yanıt `Cache-Control: max-age=60, public` ile gelir.
+
+```json
+// 200
+{"dataSource":"synthetic",
+ "generatedAt":"2026-12-19T16:00:00Z",
+ "minGroupSize":5,
+ "enoughData":true,
+ "totals":{"participants":40,"sessions":312,"assessedSessions":298},
+ "thresholds":{"stepUpAt":500,"blockAt":800,"verificationThreshold":3.0},
+ "riskHistogram":{"binWidth":100,"binCount":10,"max":1000},
+ "groups":[
+   {"group":"GENUINE","suppressed":false,"people":30,"sessions":220,
+    "decisions":{"allow":188,"stepUp":22,"block":10},
+    "riskHistogram":[42,56,44,30,20,12,8,4,3,1]},
+   {"group":"ATTACKER","suppressed":true,"people":null,"sessions":null,"decisions":null,"riskHistogram":null}],
+ "segments":[
+   {"segment":"LOGIN","groups":[
+     {"group":"GENUINE","suppressed":false,"people":30,"assessments":150,"meanBehaviorScore":1.62,"meanSegmentRisk":270},
+     {"group":"ATTACKER","suppressed":true,"people":null,"assessments":null,"meanBehaviorScore":null,"meanSegmentRisk":null}]}]}
+```
+
+- **Yalnızca `COLLECTION` oturumları** sayılır; `DEMO` oturumları (sunum, deneme) hiçbir sayıya, gruba ya da `dataSource` hesabına girmez.
+- **Kişi** = `bank_session.actor_id` (oturumu fiilen yapan katılımcı). **Grup**: `GENUINE` hesabın sahibinin kendi oturumları (`account_id = actor_id`), `ATTACKER` başkasının hesabına giriş denemeleri.
+- **Karar ve risk**: oturumun son değerlendirmesi (admin listesiyle aynı kural: son segment). `groups[].sessions` yalnızca değerlendirmesi olan oturumları sayar; `decisions` ve `riskHistogram` (`binWidth` genişliğinde `binCount` kutu, son kutu `max`'ı da içerir) bunların dağılımıdır.
+- **Segmentler**: profil karşılaştırması yapılmış değerlendirmeler (`behavior_score` boş değil); segment ve grup başına ortalama Scaled Manhattan skoru (2 basamak) ve segment riski (tam sayı).
+- **5 kişi kuralı**: `minGroupSize` (5) kişiden azından oluşan her grup ya da segment-grup `suppressed: true` döner ve tüm sayıları `null` olur. Toplam kişi sayısı 5'in altındaysa `enoughData: false`, `totals: null`, iki grup da gizli, `segments: []`.
+- **`dataSource`**: oturumun hesap sahibi ya da yapanı `participant.synthetic = true` ise oturum sentetik sayılır (V8 göçü, varsayılan `false`). Hiç sentetik oturum yoksa `real`, hepsi sentetikse `synthetic`, karışıksa `mixed`; oturum yoksa `real`. Site `synthetic` ve `mixed` için kapatılamayan bir uyarı gösterir. Sentetik kullanıcı üreten bir araç bu bayrağı `true` yazmalıdır.
+
 ## Kaldırılanlar ve kalanlar
 
 Kaldırıldı: `GET /tasks`, `GET /tasks/next`, `GET /tasks/code-entry`, `GET /tasks/{id}`, `POST /sessions/start`, `POST /sessions/submit`, `POST /sessions/{id}/abandon`; banka senaryosuyla birlikte (2026-12-19) `POST /bank-sessions/{id}/transfer` ve `GET /bank/instructions` (ikisi de artık 404).

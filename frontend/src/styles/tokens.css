@@ -44,6 +44,12 @@
   --nid-danger-soft: #fdeeee;
   --nid-danger-border: #f3c2c2;
 
+  /* Grafikler: gerçek kullanıcı / saldırgan (mavi-turuncu: renk körlüğünde de ayrılır), ızgara, eksen */
+  --nid-chart-genuine: #4f46e5;
+  --nid-chart-attacker: #c2410c;
+  --nid-chart-grid: #ebe9f6;
+  --nid-chart-axis: #cfcbe8;
+
   /* Gölge ve odak */
   --nid-shadow-sm: 0 1px 2px rgba(27, 26, 51, 0.05);
   --nid-shadow-md: 0 1px 2px rgba(27, 26, 51, 0.04), 0 8px 24px rgba(79, 70, 229, 0.07);
@@ -82,6 +88,11 @@
   --nid-danger: #f87171;
   --nid-danger-soft: #2e1620;
   --nid-danger-border: #64303c;
+
+  --nid-chart-genuine: #818cf8;
+  --nid-chart-attacker: #fb923c;
+  --nid-chart-grid: #1f2544;
+  --nid-chart-axis: #343b63;
 
   --nid-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.30);
   --nid-shadow-md: 0 1px 2px rgba(0, 0, 0, 0.30), 0 8px 24px rgba(0, 0, 0, 0.35);
