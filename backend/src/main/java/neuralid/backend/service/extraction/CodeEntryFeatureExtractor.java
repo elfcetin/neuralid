@@ -5,6 +5,7 @@ import neuralid.backend.db.NewInteractionEvent;
 import neuralid.backend.db.TaskType;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -31,44 +32,60 @@ public class CodeEntryFeatureExtractor implements FeatureExtractor {
 
     @Override
     public FeatureVector extract(ExtractionContext context) {
-        List<NewInteractionEvent> events = context.categorized();
+        FeatureVector.Builder builder = FeatureVector.builder();
+        putFeatures(List.of(context.categorized()), "", builder);
+        return builder.build();
+    }
 
-        List<Long> dwells = AbstractFeatureExtractor.dwellTimes(events);
-        List<Long> flights = AbstractFeatureExtractor.flightTimes(events);
-
-        List<Long> downs = events.stream()
-                .filter(AbstractFeatureExtractor::isKeyDown)
-                .map(NewInteractionEvent::timestamp)
-                .toList();
-
+    /**
+     * Özellikleri {@code prefix} ile ekler. Her liste alana bir ziyarettir ({@link FieldEvents});
+     * süreler ve duraksamalar ziyaret içinde ölçülür, ziyaretler arası boşluk sayılmaz.
+     * Olaylar kategoriye çevrilmiş olmalı.
+     */
+    static void putFeatures(List<List<NewInteractionEvent>> visits, String prefix, FeatureVector.Builder builder) {
+        List<Long> dwells = new ArrayList<>();
+        List<Long> flights = new ArrayList<>();
         long totalTime = 0;
-        if (!downs.isEmpty()) {
-            long end = downs.getLast();
-            for (NewInteractionEvent e : events) {
-                if (e.eventType() == EventType.KEY_UP) {
-                    end = Math.max(end, e.timestamp());
+        int pauses = 0;
+        long corrections = 0;
+
+        for (List<NewInteractionEvent> events : visits) {
+            dwells.addAll(AbstractFeatureExtractor.dwellTimes(events));
+            flights.addAll(AbstractFeatureExtractor.flightTimes(events));
+
+            List<Long> downs = events.stream()
+                    .filter(AbstractFeatureExtractor::isKeyDown)
+                    .map(NewInteractionEvent::timestamp)
+                    .toList();
+            totalTime += typingTime(events, downs);
+            for (int i = 1; i < downs.size(); i++) {
+                if (downs.get(i) - downs.get(i - 1) >= AbstractFeatureExtractor.PAUSE_THRESHOLD_MS) {
+                    pauses++;
                 }
             }
-            totalTime = Math.max(0, end - downs.getFirst());
+            corrections += events.stream().filter(AbstractFeatureExtractor::isDeletion).count();
         }
 
-        int pauses = 0;
-        for (int i = 1; i < downs.size(); i++) {
-            if (downs.get(i) - downs.get(i - 1) >= AbstractFeatureExtractor.PAUSE_THRESHOLD_MS) {
-                pauses++;
+        builder.put(prefix + AbstractFeatureExtractor.DWELL_MEAN_MS, AbstractFeatureExtractor.mean(dwells))
+                .put(prefix + AbstractFeatureExtractor.DWELL_STD_MS, AbstractFeatureExtractor.std(dwells))
+                .put(prefix + AbstractFeatureExtractor.FLIGHT_MEAN_MS, AbstractFeatureExtractor.mean(flights))
+                .put(prefix + AbstractFeatureExtractor.FLIGHT_STD_MS, AbstractFeatureExtractor.std(flights))
+                .put(prefix + TOTAL_TYPING_TIME_MS, totalTime)
+                .put(prefix + PAUSE_COUNT, pauses)
+                .put(prefix + CORRECTION_COUNT, corrections);
+    }
+
+    // İlk basış → son KEY_UP (KEY_UP yoksa son basış); basış yoksa 0
+    private static long typingTime(List<NewInteractionEvent> events, List<Long> downs) {
+        if (downs.isEmpty()) {
+            return 0;
+        }
+        long end = downs.getLast();
+        for (NewInteractionEvent e : events) {
+            if (e.eventType() == EventType.KEY_UP) {
+                end = Math.max(end, e.timestamp());
             }
         }
-
-        long corrections = events.stream().filter(AbstractFeatureExtractor::isDeletion).count();
-
-        return FeatureVector.builder()
-                .put(AbstractFeatureExtractor.DWELL_MEAN_MS, AbstractFeatureExtractor.mean(dwells))
-                .put(AbstractFeatureExtractor.DWELL_STD_MS, AbstractFeatureExtractor.std(dwells))
-                .put(AbstractFeatureExtractor.FLIGHT_MEAN_MS, AbstractFeatureExtractor.mean(flights))
-                .put(AbstractFeatureExtractor.FLIGHT_STD_MS, AbstractFeatureExtractor.std(flights))
-                .put(TOTAL_TYPING_TIME_MS, totalTime)
-                .put(PAUSE_COUNT, pauses)
-                .put(CORRECTION_COUNT, corrections)
-                .build();
+        return Math.max(0, end - downs.getFirst());
     }
 }

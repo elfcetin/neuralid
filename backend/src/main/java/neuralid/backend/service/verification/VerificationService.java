@@ -11,6 +11,7 @@ import neuralid.backend.db.SessionVerificationRepository;
 import neuralid.backend.db.TaskSession;
 import neuralid.backend.db.TaskSessionRepository;
 import neuralid.backend.db.TaskType;
+import neuralid.backend.db.VerificationStatus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -40,7 +41,7 @@ public class VerificationService {
                                BehaviorVectorRepository behaviorVectorRepository,
                                ParticipantProfileRepository profileRepository,
                                SessionVerificationRepository verificationRepository,
-                               @Value("${neuralid.verification.enroll-sessions:3}") int enrollSessions,
+                               @Value("${neuralid.verification.enroll-sessions:5}") int enrollSessions,
                                @Value("${neuralid.verification.threshold:3.0}") double threshold) {
         if (enrollSessions < 1) {
             throw new IllegalArgumentException("neuralid.verification.enroll-sessions must be at least 1");
@@ -58,10 +59,16 @@ public class VerificationService {
         return enrollSessions;
     }
 
+    public double getThreshold() {
+        return threshold;
+    }
+
     /**
      * PROCESSED oturumu katılımcının o görev tipindeki profiline göre değerlendirir ve
      * session_verification'a yazar. Profil yoksa oturum kayıt (ENROLLING) sayılır; K'ya ulaşınca
-     * ilk K oturumdan profil oluşturulur. Oturum zaten değerlendirildiyse hiçbir şey yapmaz.
+     * ilk K oturumdan profil oluşturulur. Profile yalnızca hesap sahibinin COLLECTION modundaki
+     * oturumları girer ({@link BehaviorVectorRepository#findForParticipant}); saldırgan ve demo
+     * oturumları profil varsa skorlanır, yoksa ENROLLING yazılır ama sayılmaz. Oturum zaten değerlendirildiyse hiçbir şey yapmaz.
      */
     @Transactional
     public void verify(UUID sessionId) {
@@ -126,11 +133,40 @@ public class VerificationService {
             return;
         }
 
-        double score = ScaledManhattan.score(names, vector.getFeatures(), profile.getMeans(), profile.getMads());
+        double score = ScaledManhattan.score(taskType, names, vector.getFeatures(), profile.getMeans(), profile.getMads());
         SessionVerification result = SessionVerification.verified(
                 sessionId, participantId, taskType, profile.getSessionIds().length, score, threshold);
         verificationRepository.save(result);
         log.debug("Session {} verified: score {} threshold {} → {}", sessionId, score, threshold, result.getStatus());
+    }
+
+    /**
+     * Daha önce değerlendirilmiş oturumu güncel skor formülü ve eşikle yeniden skorlar (backfill);
+     * değerlendirilmemişse {@link #verify}. Profil ve kayıt (ENROLLING) oturumları değişmez, bu yüzden
+     * tekrar çağrı aynı sonucu verir.
+     */
+    @Transactional
+    public void rescore(UUID sessionId) {
+        verify(sessionId);
+        SessionVerification verification = verificationRepository.findById(sessionId).orElse(null);
+        if (verification == null || verification.getStatus() == VerificationStatus.ENROLLING) {
+            return;
+        }
+        verification.rescore(ScaledManhattan.score(getContributions(sessionId)), threshold);
+    }
+
+    // Skorlanmış oturumda her özelliğin profile göre katkısı
+    @Transactional(readOnly = true)
+    public List<ScaledManhattan.Contribution> getContributions(UUID sessionId) {
+        SessionVerification v = getVerification(sessionId);
+        BehaviorVector vector = behaviorVectorRepository.findBySessionId(sessionId).orElseThrow();
+        ParticipantProfile profile = profileRepository
+                .findById(new ParticipantProfile.Key(v.getParticipantId(), v.getTaskType())).orElseThrow();
+        if (!Arrays.equals(profile.getFeatureNames(), vector.getFeatureNames())) {
+            throw new IllegalStateException("Feature names do not match the profile: " + sessionId);
+        }
+        return ScaledManhattan.contributions(v.getTaskType(), vector.getFeatureNames(), vector.getFeatures(),
+                profile.getMeans(), profile.getMads());
     }
 
     @Transactional(readOnly = true)

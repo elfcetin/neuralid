@@ -16,7 +16,45 @@ python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 ```
 
-## Çalıştırma
+## NeuralBank: gerçek kullanıcı ve saldırgan (EER, eşik)
+
+```bash
+# 1) Veriyi dışa aktar (neuralid-db container'ı çalışıyor olmalı)
+./export.sh                                   # -> data/vectors.csv
+
+# 2) Değerlendir
+.venv/bin/python neuralbank_eval.py           # data/vectors.csv
+.venv/bin/python neuralbank_eval.py --source synthetic          # sahte veriyle deneme
+.venv/bin/python neuralbank_eval.py --behavior-threshold 3.0 --step-up-at 500 --min-attackers 3
+```
+
+`export.sh` segment başına bir satır yazar: yalnızca **COLLECTION** oturumları, risk kararı olan
+ve **ENROLLING olmayan** segmentler. Sütunlar: `participant_id` (hesap sahibi), `actor`
+(klavyedeki kişi), `genuine`, `mode`, `bank_session_id`, `session_id`, `segment`, `submitted_at`,
+`profile_status`, `behavior_score`, `segment_risk`, `rule_points`, `risk_score`, `action`,
+`rules_fired`, `feature_names`, `features`. `load.py` bunları tipler (`genuine` → bool, skorlar →
+float, boş → NaN) ve `task_type`'ı `segment`'in kopyası olarak ekler.
+
+`neuralbank_eval.py` dört kırılımda gerçek kullanıcı ile saldırgan skorlarını karşılaştırır:
+
+| Kırılım | Skor |
+|---|---|
+| `LOGIN`, `DASHBOARD`, `TRANSFER` | segmentin davranış skoru (`behavior_score`, Scaled Manhattan); skoru boş (UNSCORED) olanlar atlanır |
+| `SESSION` | oturumun toplam riski: son segmentin birikimli `risk_score`'u (0–1000, kural puanları dahil) |
+
+- Karar kuralı: skor ≥ eşik → reddet. Pozitif sınıf saldırgan. EER `verify.compute_eer` ile,
+  tüm hesaplar birlikte (pooled): hesap başına saldırgan oturumu kişi başı EER için çok az.
+- **EER eşiği kalibrasyon önerisidir:** segmentlerde `neuralid.verification.threshold`
+  (segment riski 500'e denk gelen skor), `SESSION`'da `neuralbank.risk.step-up-at`. Tabloda
+  ayrıca mevcut eşiklerdeki (`--behavior-threshold`, `--step-up-at`) FRR ve FAR var.
+- Bir kırılımda `--min-attackers`'tan (varsayılan 3) az saldırgan oturumu varsa uyarı verir ama
+  çalışır; hiç saldırgan ya da gerçek kullanıcı skoru yoksa EER `—` (NaN) olur.
+
+Çıktılar `out/` altında: `neuralbank_eval.csv`, `neuralbank_eval.md` (sonuç tablosu ve uyarılar),
+`neuralbank_roc.png` (ROC, EER noktaları işaretli), `neuralbank_scores.png` (dağılımlar, EER ve
+mevcut eşik çizgileri).
+
+## Kişi bazlı doğrulama (verify.py)
 
 ```bash
 # 1) Gerçek veriyi dışa aktar (neuralid-db container'ı çalışıyor olmalı)
@@ -40,10 +78,12 @@ python3 -m venv .venv
 
 | Dosya | Ne yapar |
 |---|---|
-| `export.sh` | `docker exec neuralid-db psql \copy` ile `behavior_vector` + `task_session` + `task` birleşimini CSV'ye yazar. Sadece `PROCESSED` ve `dwellMeanMs` içeren (motor özellikli) vektörler. DB kullanıcı/adı container'ın `$POSTGRES_USER`/`$POSTGRES_DB` env'lerinden okunur. |
-| `load.py` | CSV'deki Postgres dizilerini (`feature_names`, `features`) ayrıştırıp her özelliği ayrı sütun yapar. |
-| `synthetic.py` | `generate(n_users, n_sessions, noise, seed=42)`; `load.py` ile aynı format, backend'le aynı özellik isimleri. |
-| `verify.py` | Protokol, modeller, EER, ROC grafiği, CLI. |
+| `export.sh` | `docker exec neuralid-db psql \copy` ile `risk_assessment` + `task_session` + `bank_session` + `behavior_vector` birleşimini CSV'ye yazar (yukarıda). DB kullanıcı/adı container'ın `$POSTGRES_USER`/`$POSTGRES_DB` env'lerinden okunur. |
+| `load.py` | CSV'deki Postgres dizilerini (`feature_names`, `features`, `rules_fired`) ayrıştırıp her özelliği ayrı sütun yapar. NeuralBank biçimini ve eski görev biçimini okur. |
+| `synthetic.py` | `generate(...)`: eski görev biçiminde sahte oturumlar. `generate_neuralbank(...)`: export biçiminde sahte NeuralBank segmentleri (gerçek/saldırgan skorları, birikimli risk). |
+| `neuralbank_eval.py` | Gerçek kullanıcı ve saldırgan: segment ve oturum bazında dağılım, EER, eşik, ROC, tablo. |
+| `verify.py` | Kişi bazlı protokol (zero-effort impostor), modeller, EER, ROC grafiği, CLI. NeuralBank verisinde yalnızca `genuine` satırları kullanır; kırılımlar `ALL`, `LOGIN`, `DASHBOARD`, `TRANSFER`. |
+| `rescore_p10.py` | Bir katılımcının oturumlarını (varsayılan P10, taklitçi T5) eski Scaled Manhattan skoru, aday formül değişiklikleri (1: ms tabanı, 2: TYPING grup ağırlığı, 3: kopya özellikleri, 4: yazma görevlerinde fare özellikleri) ve backend'in şimdiki skoruyla (1+3+4) yeniden puanlar. Profil DB'deki `participant_profile`'dan alınır; her DB skorunun eski ya da yeni formülle eşleştiği kontrol edilir. `python3 rescore_p10.py` → `out/rescore_p10.{md,csv}`. Yalnızca standart kütüphane. |
 | `cmu_benchmark.py` | Aynı modelleri açık CMU keystroke verisinde makale protokolüyle çalıştırır (aşağıda). |
 
 ## Protokol

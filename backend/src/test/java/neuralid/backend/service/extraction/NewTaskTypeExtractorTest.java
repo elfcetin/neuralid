@@ -20,7 +20,7 @@ class NewTaskTypeExtractorTest {
     private static final double EPS = 1e-9;
 
     private final FeatureExtractorRegistry registry = new FeatureExtractorRegistry(List.of(
-            new LogicFeatureExtractor(), new MathFeatureExtractor(), new PuzzleFeatureExtractor(),
+            new CommonOnlyFeatureExtractor(TaskType.DASHBOARD),
             new TypingFeatureExtractor(), new MouseFeatureExtractor(), new CodeEntryFeatureExtractor()));
 
     // --- TYPING ----------------------------------------------------------------
@@ -164,10 +164,10 @@ class NewTaskTypeExtractorTest {
                 .key(3600, digit).keyUp(3650, digit);
     }
 
-    // --- Ham tuş / kategori uyumluluğu (eski görevler) -------------------------
+    // --- Ham tuş / kategori uyumluluğu (ortak özellikler ve CODE_ENTRY) -------------------------
 
     @Test
-    void legacyExtractorsGiveSameFeaturesForRawKeysAndCategories() {
+    void categoryBasedExtractorsGiveSameFeaturesForRawKeysAndCategories() {
         Events categories = new Events()
                 .key(START + 100, "DIGIT").keyUp(START + 180, "DIGIT")
                 .key(START + 300, "DIGIT").keyUp(START + 370, "DIGIT")
@@ -181,7 +181,7 @@ class NewTaskTypeExtractorTest {
                 .key(START + 700, "ArrowLeft").keyUp(START + 760, "ArrowLeft")
                 .key(START + 900, "5").keyUp(START + 990, "5");
 
-        for (TaskType type : List.of(TaskType.LOGIC, TaskType.MATH, TaskType.PUZZLE)) {
+        for (TaskType type : List.of(TaskType.DASHBOARD, TaskType.CODE_ENTRY)) {
             FeatureVector a = extract(type, "", categories);
             FeatureVector b = extract(type, "", raw);
             assertArrayEquals(a.names(), b.names());

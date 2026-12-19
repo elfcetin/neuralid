@@ -19,14 +19,25 @@ public interface TaskSessionRepository extends JpaRepository<TaskSession, UUID> 
     @Query("select s from TaskSession s join fetch s.task where s.sessionId = :sessionId")
     Optional<TaskSession> findByIdForUpdate(@Param("sessionId") UUID sessionId);
 
-    // Katılımcının verilen durumlardaki oturumlarından, görev başına son gönderim anı
+    int countByBankSessionId(UUID bankSessionId);
+
+    int countByBankSessionIdAndStatusIn(UUID bankSessionId, Collection<SessionStatus> statuses);
+
+    // Veri toplama modunda kapanmış, verilen tiplerdeki segmentler: oturumlar zaman sırasıyla, içinde
+    // segmentler açılış sırasıyla (bir segmentin riski öncekilerin kararına dayanır). FAILED'da da kurallar
+    // çalışır.
     @Query("""
-            select new neuralid.backend.db.TaskLastSeen(s.task.taskId, max(s.submittedAt))
-            from TaskSession s
-            where s.participant.participantId = :participantId
-              and s.status in :statuses
-            group by s.task.taskId
+            select s.sessionId from TaskSession s, BankSession b
+            where s.bankSessionId = b.bankSessionId
+              and b.mode = neuralid.backend.db.BankMode.COLLECTION
+              and s.status in (neuralid.backend.db.SessionStatus.PROCESSED, neuralid.backend.db.SessionStatus.FAILED)
+              and s.task.taskType in :types
+            order by b.startedAt, b.bankSessionId, s.startedAt, s.sessionId
             """)
-    List<TaskLastSeen> findLastSeenByParticipant(@Param("participantId") UUID participantId,
-                                                 @Param("statuses") Collection<SessionStatus> statuses);
+    List<UUID> findCollectedSegmentIds(@Param("types") Collection<TaskType> types);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from TaskSession s where s.bankSessionId = :bankSessionId and s.status = :status")
+    List<TaskSession> findOpenSegmentsForUpdate(@Param("bankSessionId") UUID bankSessionId,
+                                                @Param("status") SessionStatus status);
 }

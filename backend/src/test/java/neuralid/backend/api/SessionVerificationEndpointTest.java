@@ -2,7 +2,6 @@ package neuralid.backend.api;
 
 import neuralid.backend.db.SessionVerification;
 import neuralid.backend.db.TaskType;
-import neuralid.backend.service.SessionService;
 import neuralid.backend.service.verification.VerificationNotFoundException;
 import neuralid.backend.service.verification.VerificationService;
 import org.junit.jupiter.api.Test;
@@ -23,9 +22,6 @@ class SessionVerificationEndpointTest {
 
     @Autowired
     private MockMvc mockMvc;
-
-    @MockitoBean
-    private SessionService sessionService;
 
     @MockitoBean
     private VerificationService verificationService;

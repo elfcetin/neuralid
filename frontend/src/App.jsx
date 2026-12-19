@@ -1,183 +1,315 @@
-import { useRef, useState } from 'react';
-import { getCodeEntryTask, getNextTasks } from './services/taskService';
-import { abandonTask, startTask, submitAnswer } from './services/userSessionService';
-import { post } from './services/apiClient';
-import { sendCodeEntryEvents } from './logging/CodeEntryBuffer';
-import { participantUserId } from './services/participantId';
-import { pollVerification } from './services/verificationService';
+import { useEffect, useRef, useState } from 'react';
+import { sendBufferedEvents } from './logging/EventBuffer';
 import { Logger } from './logging/Logger';
-import ConsentScreen from './ui/ConsentScreen';
-import TaskView from './ui/TaskView';
-import VerificationResults from './ui/VerificationResults';
+import * as bankApi from './services/bankApi';
+import { errorMessage } from './bank/errors';
+import { Mode, Screen, modeFromSearch, nextTest, routeAfterSegment, segmentLabel } from './bank/flow';
+import { TEST_COMPONENTS } from './bank/tests';
+import AppHeader from './bank/ui/AppHeader';
+import ConsentPage from './bank/ui/ConsentPage';
+import DonePage from './bank/ui/DonePage';
+import LoginPage from './bank/ui/LoginPage';
+import RegisterPage from './bank/ui/RegisterPage';
+import StepUpPage from './bank/ui/StepUpPage';
+import TestListPage from './bank/ui/TestListPage';
+import WelcomePage from './bank/ui/WelcomePage';
+import './bank/bank.css';
 
-// Demo modu: URL'de ?demo=1 varsa açık. Sayfa yüklenirken bir kez okunur, sonra değişmez.
-// Kapalıyken doğrulama isteği atılmaz ve bitişte normal teşekkür ekranı gösterilir.
-const DEMO_MODE = new URLSearchParams(window.location.search).get('demo') === '1';
+// ?demo=1: risk göstergesi ve demo sonucu açık. Yoksa veri toplama modu: kararlar yalnızca sunucuda
+// kaydedilir, akış hiç kesilmez. Sayfa yüklenirken bir kez okunur.
+const MODE = modeFromSearch(window.location.search);
 
-// CODE_ENTRY oturumunun cevabı: kodun kendisi gönderilmez
-const CODE_ENTRY_ANSWER = 'DONE';
+const INCOMPATIBLE_SERVER = 'Sunucu bu arayüzün sürümüyle uyumsuz (giriş cevabında test listesi yok). '
+  + 'Backend güncel kodla yeniden başlatılmalı.';
+
+const INITIAL = {
+  screen: Screen.WELCOME,
+  actorCode: null,        // klavyedeki kişinin kendi kodu (onay ekranı)
+  consentGiven: false,    // onay ekranındaki açık onay; kayıt ve giriş isteğiyle gider
+  username: null,         // giriş yapılan hesap (hesap sahibinin kodu)
+  bankSessionId: null,
+  tests: [],              // LOGIN'den sonra sırayla yapılacak testler (giriş cevabı)
+  stepUpEnabled: false,   // sunucuda SMS doğrulaması açık mı (giriş cevabı)
+  completedTests: 0,
+  segmentSessionId: null, // açık test segmenti
+  verdict: null,          // yalnızca demo: son kapanan segmentin kararı (bitişte demo sonucu)
+  challenge: null,        // SMS ekranının ilk kodu
+  stepUpThen: null,       // SMS doğrulanınca gidilecek ekran
+  risk: null,             // yalnızca demo: GET …/risk cevabı (gösterge ve karar paneli)
+  notice: null,
+  error: null,
+};
 
 function App() {
-  // { code, userId } — yalnızca bellekte; null = onay ekranı.
-  // userId = UUID v5(kod): aynı kod her cihazda aynı kimliği verir.
-  const [participant, setParticipant] = useState(null);
-  const [tasks, setTasks] = useState(null);
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [sessionId, setSessionId] = useState(null);
-  const [finished, setFinished] = useState(false);
-  const [error, setError] = useState(null);
-  // Yalnızca demo modunda: gönderilen her görevin doğrulama durumu, sırasıyla (1 = kod girişi).
-  // [{ sessionId, order, taskType, entry: { state: 'pending'|'done'|'failed', result? } }]
-  const [verifications, setVerifications] = useState([]);
-  // "Değiştir" ile her yeni katılımcıda artar. Önceki katılımcıdan kalan
-  // (hâlâ süren) istekler sonuçlandığında state'e yazmasın diye kontrol edilir.
-  const [runId, setRunId] = useState(0);
+  const [state, setState] = useState(INITIAL);
+  const [busy, setBusy] = useState(false);
+  // Çıkışta artar: önceki oturumdan hâlâ süren istekler sonuçlandığında state'e yazmasın
   const runRef = useRef(0);
 
-  // Session'lar effect'te değil, olay fonksiyonlarında açılıyor:
-  // StrictMode effect'leri iki kez çalıştırır, bu da çift oturum açardı.
-  // Akış: kod girişi (CODE_ENTRY) oturumu → tasks/next'in verdiği tur (TYPING, LOGIC, MATH, PUZZLE, MOUSE)
-  async function handleAccept(code, codeEntryEvents) {
-    const run = runRef.current;
-    const userId = participantUserId(code);
-    setParticipant({ code, userId });
+  const update = (patch) => setState((s) => ({ ...s, ...patch }));
+
+  // Sekme kapanışı ya da yenileme: açık segment ve oturum ABANDONED olsun. Tamamlanmış oturumda
+  // sunucu bunu yok sayar.
+  const { bankSessionId: openBankSessionId } = state;
+  useEffect(() => {
+    if (!openBankSessionId) return undefined;
+    const handlePageHide = () => {
+      bankApi.endBankSession(openBankSessionId).catch((err) => console.warn('[App] oturum kapatılamadı', err));
+    };
+    window.addEventListener('pagehide', handlePageHide);
+    return () => window.removeEventListener('pagehide', handlePageHide);
+  }, [openBankSessionId]);
+
+  // Segmentler effect'te değil, olay fonksiyonlarında açılır: StrictMode effect'leri iki kez
+  // çalıştırır, bu da aynı segmenti iki kez açmaya çalışırdı.
+  async function run(task) {
+    const id = runRef.current;
+    const isCurrent = () => id === runRef.current;
+    setBusy(true);
     try {
-      const [codeTask, list] = await Promise.all([getCodeEntryTask(), getNextTasks(userId)]);
-      if (run !== runRef.current) return;
-      if (!list?.length) {
-        setError('Gösterilecek görev bulunamadı.');
-        return;
-      }
-      // İlk görevden önce bitmeli: ikisi aynı anda açılırsa katılımcı kaydı iki kez oluşturulmaya çalışılır
-      await recordCodeEntry(codeTask, userId, codeEntryEvents, run);
-      if (run !== runRef.current) return;
-      setTasks(list);
-      const id = await startTask(list[0].taskId, userId);
-      if (run !== runRef.current) return discardSession(id);
-      setSessionId(id);
+      await task(isCurrent);
     } catch (err) {
-      if (run === runRef.current) setError(err.message);
+      if (isCurrent()) update({ error: errorMessage(err) });
+    } finally {
+      if (isCurrent()) setBusy(false);
     }
   }
 
-  async function handleSubmitted() {
-    if (runId !== runRef.current) return; // katılımcı değişmiş, eski görevin cevabı
-    if (DEMO_MODE) trackVerification(sessionId, currentIndex + 2, tasks[currentIndex].taskType);
-    const next = currentIndex + 1;
-    if (next >= tasks.length) {
-      setFinished(true);
+  // Demo göstergesini sunucudaki son kararla yeniler. Gösterge akışı kesmez: okunamazsa eski değer
+  // güncelmiş gibi durmasın diye boşaltılır.
+  async function refreshRisk(bankSessionId, isCurrent) {
+    if (MODE !== Mode.DEMO) return;
+    let risk = null;
+    try {
+      risk = await bankApi.getRisk(bankSessionId);
+    } catch (err) {
+      console.warn('[App] risk okunamadı', err);
+    }
+    if (isCurrent()) update({ risk });
+  }
+
+  // Segment kapandı: demo kararını sakla, test listesine (ya da SMS'e) geç
+  async function afterSegment(assessment, session, isCurrent) {
+    const { bankSessionId, tests, stepUpEnabled, completedTests } = session;
+    await refreshRisk(bankSessionId, isCurrent);
+    if (!isCurrent()) return;
+    const verdict = MODE === Mode.DEMO ? assessment.action ?? null : null;
+    const finished = nextTest(tests, completedTests) === null;
+    const route = routeAfterSegment(assessment.action, { mode: MODE, stepUpEnabled, finished });
+    if (route.screen === Screen.STEP_UP) {
+      const challenge = await bankApi.startStepUp(bankSessionId);
+      if (!isCurrent()) return;
+      update({ ...session, verdict, screen: Screen.STEP_UP, segmentSessionId: null, challenge, stepUpThen: route.then });
       return;
     }
-    setSessionId(null);
-    setCurrentIndex(next);
-    try {
-      const id = await startTask(tasks[next].taskId, participant.userId);
-      if (runId !== runRef.current) return discardSession(id);
-      setSessionId(id);
-    } catch (err) {
-      if (runId === runRef.current) setError(err.message);
-    }
+    update({ ...session, verdict, screen: route.screen, segmentSessionId: null, challenge: null, stepUpThen: null });
   }
 
-  // Kod girişi tamponunu CODE_ENTRY oturumuna gönderip oturumu hemen kapatır.
-  // Başarısız olursa yalnızca uyarı loglanır; görevler yine başlar.
-  async function recordCodeEntry(codeTask, userId, events, run) {
-    let id = null;
-    try {
-      id = await startTask(codeTask.taskId, userId);
-      if (run !== runRef.current) return discardSession(id);
-      await sendCodeEntryEvents(id, events ?? [], post);
-      await submitAnswer(id, CODE_ENTRY_ANSWER);
-      if (DEMO_MODE && run === runRef.current) trackVerification(id, 1, codeTask.taskType);
-    } catch (err) {
-      console.warn('[App] kod girişi kaydedilemedi', err);
-      if (id) discardSession(id); // gönderilmediyse bırak; gönderildiyse backend 409 döner, sorun değil
-    }
+  function handleConsent({ actorCode, consentGiven }) {
+    update({ actorCode, consentGiven, screen: Screen.LOGIN, notice: null });
   }
 
-  // Demo: gönderilen oturumun doğrulamasını arka planda sorgular; akışı bekletmez.
-  // Katılımcı değişirse sorgu durur ve sonuç eski katılımcının tablosuna yazılmaz.
-  function trackVerification(id, order, taskType) {
-    const run = runRef.current;
-    setVerifications((prev) => [...prev, { sessionId: id, order, taskType, entry: { state: 'pending' } }]);
-    pollVerification(id, { isCancelled: () => run !== runRef.current }).then((result) => {
-      if (run !== runRef.current) return;
-      const entry = result ? { state: 'done', result } : { state: 'failed' };
-      setVerifications((prev) => prev.map((v) => (v.sessionId === id ? { ...v, entry } : v)));
+  function handleRegistered(username) {
+    update({
+      screen: Screen.LOGIN,
+      notice: `Hesabınız oluşturuldu. Şimdi ${username} kullanıcı adı ve şifrenizle giriş yapın.`,
     });
   }
 
-  // Katılımcı değiştikten sonra açılan (artık kimsenin kullanmayacağı) oturumu bırak
-  function discardSession(id) {
-    abandonTask(id).catch((err) => console.warn('[App] oturum bırakılamadı', id, err));
+  // Giriş başarılı: LOGIN segmentini kapat, test listesine geç. Olaylar segment kapanmadan gönderilir;
+  // gönderilemezse hata ekranı çıkar ve oturum bırakılır, böylece eksik veri profile girmez.
+  function handleLoggedIn(result, username, events) {
+    // Test listesi olmayan cevap eski bir backend'den gelir: boş batarya sanılıp oturum açık kalmasın
+    if (!Array.isArray(result.tests)) {
+      update({ bankSessionId: result.bankSessionId, error: INCOMPATIBLE_SERVER });
+      return undefined;
+    }
+    return run(async (isCurrent) => {
+      const session = {
+        username,
+        bankSessionId: result.bankSessionId,
+        tests: result.tests,
+        stepUpEnabled: Boolean(result.stepUpEnabled),
+        completedTests: 0,
+      };
+      update({ ...session, notice: null });
+      await sendBufferedEvents(result.loginSegment.sessionId, events, bankApi.syncEvents);
+      if (!isCurrent()) return;
+      const assessment = await bankApi.completeSegment(result.bankSessionId, result.loginSegment.sessionId);
+      if (!isCurrent()) return;
+      await afterSegment(assessment, session, isCurrent);
+    });
   }
 
-  function handleChangeParticipant() {
-    // Açık oturumu kapat: önce buffer'daki loglar gönderilsin, sonra oturum bırakılsın.
-    // Sıra önemli: backend ABANDONED oturuma log kabul etmez (409), bu yüzden abandon
-    // ancak sync bittikten sonra gider. Ekran beklemeden sıfırlanır; temizlik arka planda.
-    // Hata olursa loglanır, akış durmaz.
-    const openSessionId = finished ? null : sessionId; // bitmişse son oturum zaten gönderildi
-    Promise.resolve(Logger.getInstance().endSession())
-      .catch((err) => console.warn('[App] katılımcı değişirken log sync başarısız', err))
-      .then(() => openSessionId && abandonTask(openSessionId))
-      .catch((err) => console.warn('[App] oturum bırakılamadı', openSessionId, err));
+  // Sıradaki testin segmentini açar ve bileşenini gösterir. Bileşeni olmayan test açılmaz: yarım
+  // segment kalmasın.
+  function handleStartTest() {
+    const { bankSessionId, tests, completedTests } = state;
+    const test = nextTest(tests, completedTests);
+    if (!TEST_COMPONENTS[test]) {
+      update({ error: `Bu test için arayüz yok: ${segmentLabel(test)}` });
+      return undefined;
+    }
+    return run(async (isCurrent) => {
+      const { sessionId } = await bankApi.startSegment(bankSessionId, test);
+      if (!isCurrent()) return;
+      Logger.getInstance().startSession(sessionId, bankApi.syncEvents);
+      update({ screen: Screen.TEST, segmentSessionId: sessionId });
+    });
+  }
 
+  function handleTestComplete() {
+    const { bankSessionId, segmentSessionId, tests, stepUpEnabled, completedTests } = state;
+    return run(async (isCurrent) => {
+      await Logger.getInstance().endSession();
+      if (!isCurrent()) return;
+      const assessment = await bankApi.completeSegment(bankSessionId, segmentSessionId);
+      if (!isCurrent()) return;
+      await afterSegment(assessment,
+        { bankSessionId, tests, stepUpEnabled, completedTests: completedTests + 1 }, isCurrent);
+    });
+  }
+
+  function handleStepUpVerified() {
+    const { bankSessionId, stepUpThen } = state;
+    return run(async (isCurrent) => {
+      await refreshRisk(bankSessionId, isCurrent);
+      if (!isCurrent()) return;
+      update({ screen: stepUpThen, challenge: null, stepUpThen: null });
+    });
+  }
+
+  // "Bitir": oturumun bittiğini sunucuya bildir (oturum COMPLETED), sonra bitiş ekranı
+  function handleFinish() {
+    const { bankSessionId } = state;
+    return run(async (isCurrent) => {
+      await bankApi.finishSession(bankSessionId);
+      if (!isCurrent()) return;
+      update({ screen: Screen.DONE });
+    });
+  }
+
+  // SMS denemeleri bitti: sunucu oturumu durdurdu; demo sonucu "Reddedildi"
+  function handleStepUpBlocked() {
+    const { bankSessionId } = state;
+    update({ screen: Screen.DONE, verdict: 'BLOCK', challenge: null, stepUpThen: null });
+    return run((isCurrent) => refreshRisk(bankSessionId, isCurrent));
+  }
+
+  // Çıkış, "Değiştir", "Yeni oturum" ve hata sonrası: oturumu kapat (arka planda), başa dön
+  function handleReset() {
+    const { bankSessionId } = state;
+    // Önce olaylar: /end'den sonra segment kapalıdır, /logs/sync 409 döner
+    const flushed = Logger.getInstance().endSession()
+      .catch((err) => console.warn('[App] olaylar gönderilemedi', err));
+    if (bankSessionId) {
+      flushed.then(() => bankApi.endBankSession(bankSessionId)).catch((err) => console.warn('[App] oturum kapatılamadı', err));
+    }
     runRef.current += 1;
-    setRunId(runRef.current);
-    setParticipant(null);
-    setTasks(null);
-    setCurrentIndex(0);
-    setSessionId(null);
-    setFinished(false);
-    setError(null);
-    setVerifications([]);
+    setBusy(false);
+    setState(INITIAL);
   }
+
+  const next = nextTest(state.tests, state.completedTests);
 
   let content;
-  if (!participant) {
-    content = <ConsentScreen onAccept={handleAccept} />;
-  } else if (error) {
-    content = <p className="status status-error" role="alert">Hata: {error}</p>;
-  } else if (finished && DEMO_MODE) {
-    content = <VerificationResults participantCode={participant.code} rows={verifications} />;
-  } else if (finished) {
+  if (state.error) {
     content = (
-      <p className="status status-success" role="status">
-        Tüm görevler tamamlandı. Katılımınız için teşekkürler.
-      </p>
+      <section className="panel" role="alert" aria-labelledby="error-title">
+        <header className="panel-head">
+          <h2 id="error-title">Bir sorun oluştu</h2>
+        </header>
+        <p className="callout callout-danger">{state.error}</p>
+        <div className="panel-actions">
+          <button type="button" className="btn btn-primary btn-lg" onClick={handleReset}>Başa dön</button>
+        </div>
+      </section>
     );
-  } else if (!tasks || !sessionId) {
-    content = <p className="status" role="status">Yükleniyor...</p>;
   } else {
-    content = (
-      <TaskView
-        key={sessionId}
-        task={tasks[currentIndex]}
-        sessionId={sessionId}
-        current={currentIndex + 1}
-        total={tasks.length}
-        onSubmitted={handleSubmitted}
-      />
-    );
+    switch (state.screen) {
+      case Screen.WELCOME:
+        content = <WelcomePage onStart={() => update({ screen: Screen.CONSENT })} />;
+        break;
+      case Screen.CONSENT:
+        content = <ConsentPage onAccept={handleConsent} />;
+        break;
+      case Screen.REGISTER:
+        content = (
+          <RegisterPage
+            actorCode={state.actorCode}
+            consentGiven={state.consentGiven}
+            onRegistered={handleRegistered}
+            onShowLogin={() => update({ screen: Screen.LOGIN, notice: null })}
+          />
+        );
+        break;
+      case Screen.LOGIN:
+        content = (
+          <LoginPage
+            actorCode={state.actorCode}
+            consentGiven={state.consentGiven}
+            mode={MODE}
+            notice={state.notice}
+            onLoggedIn={handleLoggedIn}
+            onShowRegister={() => update({ screen: Screen.REGISTER, notice: null })}
+          />
+        );
+        break;
+      case Screen.TESTS:
+        content = (
+          <TestListPage
+            tests={state.tests}
+            completedCount={state.completedTests}
+            next={next}
+            busy={busy}
+            onStart={handleStartTest}
+            onFinish={handleFinish}
+          />
+        );
+        break;
+      case Screen.TEST: {
+        const Test = TEST_COMPONENTS[next];
+        content = Test ? <Test busy={busy} onComplete={handleTestComplete} /> : null;
+        break;
+      }
+      case Screen.STEP_UP:
+        content = (
+          <StepUpPage
+            bankSessionId={state.bankSessionId}
+            challenge={state.challenge}
+            onVerified={handleStepUpVerified}
+            onBlocked={handleStepUpBlocked}
+          />
+        );
+        break;
+      case Screen.DONE:
+        content = (
+          <DonePage
+            verdict={MODE === Mode.DEMO ? state.verdict : null}
+            reasons={state.risk?.reasons}
+            onRestart={handleReset}
+          />
+        );
+        break;
+      default:
+        content = null;
+    }
   }
 
+  const signedIn = [Screen.TESTS, Screen.TEST, Screen.STEP_UP].includes(state.screen);
+
   return (
-    <main className="page">
-      <header className="site-header">
-        <h1>NeuralID</h1>
-        {participant && (
-          <p className="participant-badge">
-            Katılımcı: <strong>{participant.code}</strong>
-            <span aria-hidden="true"> · </span>
-            <button type="button" className="btn-link" onClick={handleChangeParticipant}>
-              Değiştir
-            </button>
-          </p>
-        )}
-      </header>
-      <div className="card">{content}</div>
-    </main>
+    <div className="app">
+      <AppHeader
+        mode={MODE}
+        actorCode={state.actorCode}
+        signedIn={signedIn && !state.error}
+        risk={state.risk}
+        onChangeParticipant={handleReset}
+        onLogout={handleReset}
+      />
+      <main className="app-main">{content}</main>
+    </div>
   );
 }
 

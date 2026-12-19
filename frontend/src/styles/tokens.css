@@ -1,0 +1,140 @@
+/* NeuralID tasarım tokenları: renk, yazı, boşluk, köşe, gölge ve hareket değerlerinin TEK kaynağı.
+   Bileşen CSS'leri sabit renk kodu yazmaz, yalnızca bu değişkenleri kullanır.
+
+   Tema <html data-theme="light|dark"> ile seçilir (src/theme.js; ilk boyamadan önce index.html'deki
+   küçük betik). Varsayılan açık tema; data-theme yoksa sistem ayarı (prefers-color-scheme) geçerlidir.
+
+   Kontrast (WCAG 2.1, hesaplandı): text, muted, primary, accent ve durum renkleri hem bg hem surface
+   üzerinde ≥ 4.5:1; durum renkleri kendi soft zeminleri üzerinde ≥ 4.5:1; on-primary/primary ≥ 6:1. */
+
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  /* Yüzeyler */
+  --nid-bg: #f5f4fc;                 /* açık lavanta */
+  --nid-bg-glow: #ebe8fb;            /* sayfa arka planındaki yumuşak ışık */
+  --nid-surface: #ffffff;            /* kartlar */
+  --nid-surface-sunken: #f8f7fd;     /* kart içi bölmeler, onay kutusu satırı */
+  --nid-surface-raised: #ffffff;     /* başlık çubuğu */
+  --nid-border: #e3e1f3;
+  --nid-border-strong: #cfcbe8;      /* input kenarı */
+
+  /* Metin */
+  --nid-text: #1b1a33;
+  --nid-text-muted: #5f5c85;         /* önerilen #6b6890'dan biraz koyu: küçük yazıda AA payı */
+  --nid-text-placeholder: #6e6b94;
+
+  /* Vurgu */
+  --nid-primary: #4f46e5;            /* indigo */
+  --nid-primary-hover: #4338ca;
+  --nid-primary-soft: #eef0ff;
+  --nid-on-primary: #ffffff;
+  --nid-accent: #7c3aed;             /* mor */
+  --nid-accent-soft: #f3edff;
+
+  /* Durum (sonuç kartı, uyarılar, hatalar) */
+  --nid-success: #166534;
+  --nid-success-soft: #ecf8f0;
+  --nid-success-border: #b7e2c6;
+  --nid-warning: #92400e;
+  --nid-warning-soft: #fdf6e3;
+  --nid-warning-border: #f1d9a0;
+  --nid-danger: #b91c1c;
+  --nid-danger-soft: #fdeeee;
+  --nid-danger-border: #f3c2c2;
+
+  /* Gölge ve odak */
+  --nid-shadow-sm: 0 1px 2px rgba(27, 26, 51, 0.05);
+  --nid-shadow-md: 0 1px 2px rgba(27, 26, 51, 0.04), 0 8px 24px rgba(79, 70, 229, 0.07);
+  --nid-shadow-lg: 0 2px 4px rgba(27, 26, 51, 0.04), 0 16px 40px rgba(79, 70, 229, 0.10);
+  --nid-focus-ring: 0 0 0 3px rgba(79, 70, 229, 0.28);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --nid-bg: #0b0e1f;                 /* çok koyu lacivert */
+  --nid-bg-glow: #161a3d;
+  --nid-surface: #151a33;            /* biraz daha açık lacivert */
+  --nid-surface-sunken: #10142a;
+  --nid-surface-raised: #11152b;
+  --nid-border: #262c4d;
+  --nid-border-strong: #343b63;
+
+  --nid-text: #ecebfa;
+  --nid-text-muted: #9a98c2;
+  --nid-text-placeholder: #8a88b3;
+
+  --nid-primary: #818cf8;            /* parlak indigo */
+  --nid-primary-hover: #a5b4fc;
+  --nid-primary-soft: #1e2350;
+  --nid-on-primary: #0b0e1f;         /* açık vurgu üstünde koyu yazı */
+  --nid-accent: #a78bfa;             /* lavanta */
+  --nid-accent-soft: #251d4a;
+
+  --nid-success: #4ade80;
+  --nid-success-soft: #0f2a22;
+  --nid-success-border: #1f5a40;
+  --nid-warning: #fbbf24;
+  --nid-warning-soft: #2b2414;
+  --nid-warning-border: #5c4a1c;
+  --nid-danger: #f87171;
+  --nid-danger-soft: #2e1620;
+  --nid-danger-border: #64303c;
+
+  --nid-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.30);
+  --nid-shadow-md: 0 1px 2px rgba(0, 0, 0, 0.30), 0 8px 24px rgba(0, 0, 0, 0.35);
+  --nid-shadow-lg: 0 2px 4px rgba(0, 0, 0, 0.30), 0 16px 40px rgba(0, 0, 0, 0.45);
+  --nid-focus-ring: 0 0 0 3px rgba(129, 140, 248, 0.40);
+}
+
+/* Temadan bağımsız ölçüler */
+:root {
+  /* Yazı: Inter kuruluysa o, yoksa sistem yazı tipi (ek yazı tipi yüklenmez) */
+  --nid-font-sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --nid-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --nid-text-xs: 0.75rem;
+  --nid-text-sm: 0.875rem;
+  --nid-text-md: 1rem;
+  --nid-text-lg: 1.125rem;
+  --nid-text-xl: 1.5rem;
+  --nid-text-2xl: 1.875rem;
+  --nid-leading: 1.6;
+  --nid-leading-tight: 1.25;
+
+  /* Boşluk (4 px tabanlı) */
+  --nid-space-1: 4px;
+  --nid-space-2: 8px;
+  --nid-space-3: 12px;
+  --nid-space-4: 16px;
+  --nid-space-5: 20px;
+  --nid-space-6: 24px;
+  --nid-space-8: 32px;
+  --nid-space-10: 40px;
+  --nid-space-12: 48px;
+  --nid-space-16: 64px;
+
+  /* Köşe */
+  --nid-radius-sm: 8px;
+  --nid-radius-md: 12px;
+  --nid-radius-lg: 16px;
+  --nid-radius-pill: 999px;
+
+  /* Genişlik */
+  --nid-width-page: 1040px;
+  --nid-width-card: 480px;
+  --nid-width-card-wide: 640px;
+
+  /* Hareket: kısa ve az; prefers-reduced-motion'da kapanır */
+  --nid-duration-fast: 120ms;
+  --nid-duration: 180ms;
+  --nid-ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --nid-duration-fast: 0ms;
+    --nid-duration: 0ms;
+  }
+}

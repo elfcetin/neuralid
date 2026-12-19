@@ -14,11 +14,16 @@ public interface BehaviorVectorRepository extends JpaRepository<BehaviorVector, 
 
     Optional<BehaviorVector> findBySessionId(UUID sessionId);
 
-    // Katılımcının verilen görev tipindeki, verilen durumdaki oturumlarının vektörleri;
-    // gönderim sırasına göre (eşitlikte session_id ile kararlı sıra).
+    // Profil kurmaya uygun vektörler: hesabın verilen segmentteki, verilen durumdaki oturumlarından
+    // yalnızca hesap sahibinin kendisinin (genuine) COLLECTION modunda yaptıkları. Saldırgan ve demo
+    // oturumları, bank oturumu olmayan eski görev oturumları gelmez. Gönderim sırasına göre
+    // (eşitlikte session_id ile kararlı sıra).
     @Query("""
-            select v from BehaviorVector v, TaskSession s
+            select v from BehaviorVector v, TaskSession s, BankSession b
             where v.sessionId = s.sessionId
+              and s.bankSessionId = b.bankSessionId
+              and b.genuine = true
+              and b.mode = neuralid.backend.db.BankMode.COLLECTION
               and s.participant.participantId = :participantId
               and s.task.taskType = :taskType
               and s.status = :status

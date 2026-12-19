@@ -1,0 +1,26 @@
+package neuralid.backend.service.admin;
+
+import neuralid.backend.db.BankMode;
+import neuralid.backend.db.BankSessionStatus;
+import neuralid.backend.db.TransferStatus;
+import neuralid.backend.service.risk.RiskAction;
+
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Oturum listesindeki bir satır.
+ *
+ * @param account     hesap sahibi (iddia edilen kimlik)
+ * @param actor       klavyedeki gerçek kişi
+ * @param finalRisk   son kararın birikimli riski; karar yoksa null
+ * @param finalAction son kararın eşiklerden gelen aksiyonu; karar yoksa null
+ * @param rulesFired  oturumda tetiklenen kurallar (tekrarsız, sıralı)
+ * @param transferStatus yalnızca eski NeuralBank oturumlarında dolu
+ */
+public record AdminSessionSummary(UUID bankSessionId, UUID account, UUID actor, boolean genuine, BankMode mode,
+                                  BankSessionStatus status, TransferStatus transferStatus, boolean stepUpPassed,
+                                  OffsetDateTime startedAt, OffsetDateTime endedAt, Integer finalRisk,
+                                  RiskAction finalAction, List<String> rulesFired) {
+}

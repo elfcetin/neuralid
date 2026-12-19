@@ -1,0 +1,207 @@
+/* Analist paneli: yoğun tablo düzeni. Form öğeleri index.css'te; renkler yalnızca styles/tokens.css'ten. */
+
+.admin-app {
+  min-height: 100vh;
+}
+
+.admin-header {
+  background: var(--nid-surface-raised);
+  border-bottom: 1px solid var(--nid-border);
+}
+
+.admin-header-inner,
+.admin-main {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 12px 20px;
+}
+
+.admin-header-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.admin-title {
+  display: flex;
+  align-items: center;
+  gap: var(--nid-space-3);
+  margin: 0;
+  font-size: var(--nid-text-md);
+}
+
+.admin-title-divider {
+  width: 1px;
+  height: 20px;
+  background: var(--nid-border-strong);
+}
+
+.admin-title-text {
+  font-weight: 600;
+  color: var(--nid-text-muted);
+}
+
+.admin-header-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--nid-space-3);
+}
+
+.admin-card {
+  background: var(--nid-surface);
+  border: 1px solid var(--nid-border);
+  border-radius: var(--nid-radius-lg);
+  box-shadow: var(--nid-shadow-md);
+  padding: var(--nid-space-4) var(--nid-space-5);
+  margin-bottom: 16px;
+}
+
+.admin-token {
+  max-width: 360px;
+  margin: 40px auto;
+  display: grid;
+  gap: 10px;
+}
+
+.admin-config,
+.admin-note {
+  color: var(--nid-text-muted);
+  font-size: var(--nid-text-sm);
+  margin: 0 0 12px;
+}
+
+.admin-error {
+  color: var(--nid-danger);
+  margin: 0 0 12px;
+}
+
+.admin-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.admin-filter {
+  display: flex;
+  flex-direction: column;
+  font-size: 0.8rem;
+  color: var(--nid-text-muted);
+  gap: 4px;
+}
+
+.admin-filter select {
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 6px 8px;
+  border: 1px solid var(--nid-border-strong);
+  border-radius: var(--nid-radius-sm);
+  background: var(--nid-surface);
+  color: var(--nid-text);
+}
+
+.admin-table-wrap {
+  overflow-x: auto;
+}
+
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.admin-table th,
+.admin-table td {
+  text-align: left;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--nid-border);
+  white-space: nowrap;
+}
+
+.admin-table thead th {
+  font-weight: 600;
+  color: var(--nid-text-muted);
+}
+
+.admin-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-table tbody tr {
+  cursor: pointer;
+}
+
+.admin-table tbody tr:hover,
+.admin-table tbody tr.is-selected {
+  background: var(--nid-primary-soft);
+}
+
+.admin-more {
+  margin-top: 12px;
+}
+
+.tag {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: var(--nid-radius-pill);
+  font-size: var(--nid-text-xs);
+  font-weight: 600;
+  color: var(--nid-text);
+  background: var(--nid-surface-sunken);
+  border: 1px solid var(--nid-border);
+}
+
+/* Durum etiketleri: iki temada da okunur durum renkleri */
+.tag-genuine,
+.action-ALLOW { color: var(--nid-success); background: var(--nid-success-soft); border-color: var(--nid-success-border); }
+.action-STEP_UP,
+.reason-RULE { color: var(--nid-warning); background: var(--nid-warning-soft); border-color: var(--nid-warning-border); }
+.tag-attacker,
+.action-BLOCK,
+.reason-PEAK { color: var(--nid-danger); background: var(--nid-danger-soft); border-color: var(--nid-danger-border); }
+.reason-FEATURE { color: var(--nid-primary); background: var(--nid-primary-soft); border-color: transparent; }
+
+.admin-detail-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.admin-detail h2 {
+  font-size: 1.05rem;
+  margin: 0 0 12px;
+  scroll-margin-top: 16px;
+}
+
+/* Programla odaklanan başlık (tabIndex -1): odak halkası gerekmez */
+.admin-detail h2:focus {
+  outline: none;
+}
+
+.admin-detail h3 {
+  font-size: 0.95rem;
+  margin: 16px 0 6px;
+}
+
+.admin-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  font-size: 0.875rem;
+  margin: 0 0 16px;
+}
+
+.admin-facts dt {
+  color: var(--nid-text-muted);
+}
+
+.admin-facts dd {
+  margin: 0;
+}
+
+.admin-reasons ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.875rem;
+}

@@ -1,0 +1,330 @@
+/* NeuralID ortak bileşenleri: kart, küçük başlık, rozet, uyarı kutusu, ilerleme, boş durum, marka, tema
+   düğmesi ve karşılama. Düğme ve form öğeleri index.css'te. Yalnızca styles/tokens.css değişkenleri. */
+
+/* ---------- Kart ---------- */
+.card {
+  background: var(--nid-surface);
+  border: 1px solid var(--nid-border);
+  border-radius: var(--nid-radius-lg);
+  box-shadow: var(--nid-shadow-md);
+}
+
+/* ---------- Küçük başlık ---------- */
+.eyebrow {
+  display: inline-block;
+  margin: 0 0 var(--nid-space-3);
+  padding: 3px 10px;
+  font-size: var(--nid-text-xs);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--nid-primary);
+  background: var(--nid-primary-soft);
+  border-radius: var(--nid-radius-pill);
+}
+
+/* ---------- Rozet ---------- */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  font-size: var(--nid-text-xs);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.2;
+  text-transform: uppercase;
+  border: 1px solid transparent;
+  border-radius: var(--nid-radius-pill);
+}
+
+/* DEMO: kararlar gösteriliyor. Vurgu renginde, iki temada da okunur */
+.badge-demo {
+  color: var(--nid-accent);
+  background: var(--nid-accent-soft);
+  border-color: color-mix(in srgb, var(--nid-accent) 30%, transparent);
+}
+
+/* ---------- Uyarı kutusu ---------- */
+.callout {
+  display: flex;
+  gap: var(--nid-space-3);
+  margin: 0 0 var(--nid-space-5);
+  padding: var(--nid-space-3) var(--nid-space-4);
+  font-size: var(--nid-text-sm);
+  border: 1px solid var(--nid-border);
+  border-radius: var(--nid-radius-md);
+}
+
+.callout p {
+  margin: 0;
+}
+
+.callout-icon {
+  flex-shrink: 0;
+  display: inline-flex;
+  margin-top: 2px;
+}
+
+.callout-info {
+  color: var(--nid-text);
+  background: var(--nid-primary-soft);
+  border-color: color-mix(in srgb, var(--nid-primary) 25%, transparent);
+}
+
+.callout-warning {
+  color: var(--nid-text);
+  background: var(--nid-warning-soft);
+  border-color: var(--nid-warning-border);
+}
+
+.callout-warning .callout-icon {
+  color: var(--nid-warning);
+}
+
+.callout-danger {
+  color: var(--nid-danger);
+  background: var(--nid-danger-soft);
+  border-color: var(--nid-danger-border);
+}
+
+/* ---------- İlerleme ---------- */
+.progress {
+  margin: 0 0 var(--nid-space-6);
+}
+
+.progress-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 0 0 var(--nid-space-2);
+  font-size: var(--nid-text-sm);
+}
+
+.progress-label {
+  color: var(--nid-text-muted);
+}
+
+.progress-count {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.progress-track {
+  height: 8px;
+  background: var(--nid-surface-sunken);
+  border: 1px solid var(--nid-border);
+  border-radius: var(--nid-radius-pill);
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--nid-primary), var(--nid-accent));
+  border-radius: inherit;
+  transition: width var(--nid-duration) var(--nid-ease);
+}
+
+/* ---------- Boş durum ---------- */
+.empty-state {
+  margin: 0 0 var(--nid-space-6);
+  padding: var(--nid-space-8) var(--nid-space-6);
+  text-align: center;
+  background: var(--nid-surface-sunken);
+  border: 1px dashed var(--nid-border-strong);
+  border-radius: var(--nid-radius-md);
+}
+
+.empty-state-art {
+  display: block;
+  margin: 0 auto var(--nid-space-4);
+}
+
+.empty-state-art .art-surface {
+  fill: var(--nid-surface);
+  stroke: var(--nid-border-strong);
+}
+
+.empty-state-art .art-line {
+  fill: var(--nid-border-strong);
+}
+
+.empty-state-art .art-line-soft {
+  fill: var(--nid-border);
+}
+
+.empty-state-art .art-accent {
+  fill: var(--nid-primary-soft);
+  stroke: var(--nid-primary);
+}
+
+.empty-state-art .art-check {
+  stroke: var(--nid-primary);
+}
+
+.empty-state-title {
+  margin: 0 0 var(--nid-space-1);
+  font-weight: 600;
+}
+
+.empty-state-text {
+  margin: 0;
+  font-size: var(--nid-text-sm);
+  color: var(--nid-text-muted);
+}
+
+/* ---------- Marka ---------- */
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: var(--nid-text-lg);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  color: var(--nid-text);
+}
+
+.brand-mark {
+  flex-shrink: 0;
+  display: block;
+}
+
+.brand-wordmark-id {
+  color: var(--nid-primary);
+}
+
+/* ---------- Tema düğmesi ---------- */
+.theme-toggle {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  color: var(--nid-text-muted);
+  background: var(--nid-surface);
+  border: 1px solid var(--nid-border);
+  border-radius: var(--nid-radius-pill);
+  cursor: pointer;
+  transition: color var(--nid-duration-fast) var(--nid-ease),
+    border-color var(--nid-duration-fast) var(--nid-ease),
+    background-color var(--nid-duration-fast) var(--nid-ease);
+}
+
+.theme-toggle:hover {
+  color: var(--nid-primary);
+  border-color: var(--nid-border-strong);
+  background: var(--nid-primary-soft);
+}
+
+.theme-toggle:focus-visible {
+  outline: none;
+  box-shadow: var(--nid-focus-ring);
+}
+
+/* ---------- Karşılama ---------- */
+.welcome {
+  display: flex;
+  justify-content: center;
+  padding: var(--nid-space-8) 0 var(--nid-space-12);
+}
+
+.welcome-card {
+  width: 100%;
+  max-width: var(--nid-width-card-wide);
+  padding: var(--nid-space-10) var(--nid-space-10) var(--nid-space-8);
+}
+
+.welcome-title {
+  margin: 0 0 var(--nid-space-4);
+  font-size: var(--nid-text-2xl);
+  font-weight: 700;
+  line-height: var(--nid-leading-tight);
+  letter-spacing: -0.02em;
+}
+
+.welcome-lead {
+  margin: 0 0 var(--nid-space-8);
+  font-size: var(--nid-text-lg);
+  color: var(--nid-text-muted);
+  max-width: 58ch;
+}
+
+.welcome-steps {
+  list-style: none;
+  margin: 0 0 var(--nid-space-8);
+  padding: 0;
+  border: 1px solid var(--nid-border);
+  border-radius: var(--nid-radius-md);
+  background: var(--nid-surface-sunken);
+}
+
+.welcome-step {
+  display: flex;
+  gap: var(--nid-space-4);
+  padding: var(--nid-space-4) var(--nid-space-5);
+}
+
+.welcome-step + .welcome-step {
+  border-top: 1px solid var(--nid-border);
+}
+
+.welcome-step-index {
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-top: 1px;
+  font-size: var(--nid-text-sm);
+  font-weight: 700;
+  color: var(--nid-primary);
+  background: var(--nid-primary-soft);
+  border-radius: var(--nid-radius-pill);
+}
+
+.welcome-step-title {
+  margin: 0 0 2px;
+  font-weight: 600;
+}
+
+.welcome-step-text {
+  margin: 0;
+  font-size: var(--nid-text-sm);
+  color: var(--nid-text-muted);
+}
+
+.welcome-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--nid-space-4) var(--nid-space-6);
+  flex-wrap: wrap;
+}
+
+.welcome-note {
+  margin: 0;
+  font-size: var(--nid-text-sm);
+  color: var(--nid-text-muted);
+}
+
+@media (max-width: 560px) {
+  .welcome {
+    padding-top: 0;
+  }
+
+  .welcome-card {
+    padding: var(--nid-space-6) var(--nid-space-5);
+  }
+
+  .welcome-title {
+    font-size: var(--nid-text-xl);
+  }
+
+  .welcome-lead {
+    font-size: var(--nid-text-md);
+  }
+
+  .welcome-actions .btn-lg {
+    width: 100%;
+  }
+}

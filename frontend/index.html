@@ -1,10 +1,22 @@
 <!doctype html>
-<html lang="en">
+<html lang="tr">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>frontend</title>
+    <meta name="color-scheme" content="light dark" />
+    <title>NeuralID</title>
+    <script>
+      // İlk boyamadan önce tema (src/theme.js ile aynı kural): saklanan seçim, yoksa sistem ayarı
+      (function () {
+        var theme = null;
+        try { theme = localStorage.getItem('neuralid-theme'); } catch (e) { theme = null; }
+        if (theme !== 'light' && theme !== 'dark') {
+          theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+        document.documentElement.setAttribute('data-theme', theme);
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

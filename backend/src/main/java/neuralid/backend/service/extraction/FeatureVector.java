@@ -10,17 +10,34 @@ public final class FeatureVector {
     /**
      * Değeri küçük bir tam sayı olan (sayım) özellikler. Doğrulamada bunların sapma tabanı
      * sürekli özelliklerden farklıdır: bkz. {@code ScaledManhattan}. Yeni bir sayım özelliği
-     * eklenirse buraya da eklenmeli.
+     * eklenirse buraya da eklenmeli. Adlar alan öneksizdir; denetim için {@link #isCountFeature}.
      */
     public static final Set<String> COUNT_FEATURES = Set.of(
             AbstractFeatureExtractor.PAUSE_COUNT,
             AbstractFeatureExtractor.NAVIGATION_COUNT,
-            LogicFeatureExtractor.ANSWER_REVISION_COUNT,
-            PuzzleFeatureExtractor.PUZZLE_CELL_CLICK_COUNT,
-            PuzzleFeatureExtractor.DISTINCT_PUZZLE_CELL_COUNT,
             MouseFeatureExtractor.OVERSHOOT_COUNT,
-            CodeEntryFeatureExtractor.CORRECTION_COUNT
+            CodeEntryFeatureExtractor.CORRECTION_COUNT,
+            SegmentFeatures.PASTE_COUNT,
+            SegmentFeatures.TAB_SWITCH_COUNT
     );
+
+    // Alan önekli adlar da sayılır: "pwd_pauseCount" → pauseCount
+    public static boolean isCountFeature(String name) {
+        return COUNT_FEATURES.contains(BankField.stripPrefix(name));
+    }
+
+    /**
+     * Değeri milisaniye cinsinden süre olan özellikler: adı "Ms" ile bitenler ve TYPING'in tuş
+     * başına (dwell_*) ve çift başına (flight_*) süreleri. Doğrulamada bunlara ms tabanı uygulanır:
+     * bkz. {@code ScaledManhattan}. Yeni bir süre özelliğine bu kurala uyan bir ad verilmeli.
+     * Alan öneki ({@link BankField}) yok sayılır: "desc_flight_a_r" de bir süredir.
+     */
+    public static boolean isMillisecondFeature(String name) {
+        String base = BankField.stripPrefix(name);
+        return base.endsWith("Ms")
+                || base.startsWith(TypingFeatureExtractor.DWELL_PREFIX)
+                || base.startsWith(TypingFeatureExtractor.FLIGHT_PREFIX);
+    }
 
     private final Map<String, Double> features;
 
