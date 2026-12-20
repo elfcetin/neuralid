@@ -52,8 +52,8 @@ LOGIN segmenti (kullanıcı adı + şifre, yalnızca kategori ve zamanlama, BCry
 | 5+ | Testlerin eklenmesi (her biri: enum + extractor + bileşen + ağırlık + migration + üreteçte segment fonksiyonu) | |
 | 5a | Tasarlanmış paragraf yazma testi (`PARAGRAPH`, aşağıda "Paragraf yazma testi") | ✅ 5ca2fc7 |
 | 5b-A | Fare testleri arayüzü (yalnızca `/onizleme`) | ✅ 774bc8a |
-| 5b-B1 | Fare testleri backend + bataryaya giriş (aşağıda "Fare testleri") | ✅ uygulandı, commit bekliyor |
-| 5b-B2 | Sentetik üreteçte fare segmentleri | |
+| 5b-B1 | Fare testleri backend + bataryaya giriş (aşağıda "Fare testleri") | ✅ 52859de |
+| 5b-B2 | Sentetik üreteçte fare segmentleri (aşağıda "Sentetik veri", fare tablosu) | ✅ uygulandı |
 
 ### Paragraf yazma testi (`PARAGRAPH`)
 
@@ -91,7 +91,7 @@ LOGIN segmenti (kullanıcı adı + şifre, yalnızca kategori ve zamanlama, BCry
 - **Skorlama:** fare segmentlerinde yalnızca testin kendi önekli özellikleri, klavye segmentlerinde fare özellikleri skora girmez (`ScaledManhattan`).
 - **BOT_MOUSE** (+400, `neuralbank.risk.rules.bot-mouse.*`): en az 3 hareketin medyanında yol hatası < 1 px **ve** hız CV'si < 0,1. İkisi birden gerekir; bilerek muhafazakâr (`BotMouseRuleTest`, `MouseSignals`).
 - **Admin:** segment adları "Hedef tıklama", "Slider", "Çizgi takibi"; her birine özet satırları (`AdminMetric`).
-- **Sentetik üreteç** fare segmentlerini henüz üretmiyor (Aşama B2). O zamana kadar varsayılan bataryaya karşı çalıştırılırsa "Bu testler için üretici yok" diyerek veri yazmadan durur.
+- **Sentetik üreteç** üç fare segmentini de üretir (Aşama B2, aşağıda "Sentetik veri"): kişiye özgü `MouseHabits`, Fitts yasasına uyan çan biçimli hareketler, tarayıcının isabet/slider/çizgi kurallarıyla aynı mantık; BOT_MOUSE'un Python karşılığı (`mouse_signals`) her segmenti denetler.
 
 ### Sentetik veri
 
@@ -147,6 +147,27 @@ Danışman onayıyla, gerçek katılımcı toplanana kadar sistem **simüle kull
 - Türkçe harfler (ç ğ ı ö ş ü) klavyenin sağ kenarında; Türkçe Q'ya alışık olmayan ya da İngilizce düzenden gelen kişide yavaşlama beklenir. Büyüklüğü için Türkçe'ye özgü bir ölçüm bulunmadı; aralık varsayımdır.
 
 > **Uyarı:** sentetik sonuçlar üretecin varsayımlarını yansıtır, gerçek insan sonucu değildir. Uzak/yakın farkı, Türkçe harf yavaşlığı ve hata oranı üretece biz koyduğumuz için ölçülür; bunların gerçek kişileri ayırıp ayırmadığını yalnızca gerçek veri gösterir.
+
+**Fare testleri** (`MouseHabits`, `target_events` / `slider_events` / `trace_events`; ayrı rastgele dizi `tohum:mouse:i`, LOGIN ve paragraf olayları değişmez)
+
+| Parametre | Aralık | Not |
+|---|---|---|
+| Cihaz | fare %60, trackpad %40 | `MOUSE_DEVICE` seçimi; trackpad daha yavaş (Fitts a/b yüksek), 60 Hz |
+| Örnek sıklığı | fare 60 / 125 / 250 Hz | pointermove aralığı ±%20 |
+| Fitts sabiti / eğimi | fare 80–220 ms + 90–190 ms/bit; trackpad 150–320 + 140–240 | süre = a + b·log2(D/W + 1), ±%8 |
+| Hız profili | minimum-jerk, tepe hareketin %35–50'sinde | çan biçimli; BOT_MOUSE'un hız CV ölçümü ≈ 0,6–1,0 |
+| Yay | mesafenin %2–9'u, kişiye göre yön | yol hatası > 1 px |
+| Varış saçılması | hedef yarıçapının %15–45'i | dışarı düşerse TARGET_MISS, ikinci deneme daha dar |
+| Hedefi aşma | hareket başına %5–35 | aşıp geri dönme: iki alt hareket |
+| Titreme | 0,2–0,9 px | el dururken olay yok (tarayıcı gibi), ara sıra tek küçük kayma |
+| Tıklama öncesi bekleme / basılı tutma | 60–220 ms / 70–150 ms | |
+| Slider | bırakma saçılması 1,5–6 px (6 px = 1 değer); kabul edilen fark 0–2 | fark büyükse yeniden tutup düzeltir; uzun sürüklemede %5–35 aşma |
+| Çizgi | hız 0,25–0,6 px/ms (trackpad 0,2–0,32), salınım 2–11 px, dönemeçte %15–60 yavaşlama | %0–35 bir kez yoldan çıkıp döner (uyarı), %0–25 erken bırakıp kaldığı yerden sürdürür |
+
+Üretilen olaylar backend'in kendi extractor'larından ve `MouseSignals`'tan geçirilerek denendi (40 kişi × 3 test): BOT_MOUSE hiç tetiklenmedi, özelliklerde boş ya da sonsuz değer yok; Fitts eğimi medyanı ≈ 180 ms/bit, tıklama öncesi duraksama medyanı ≈ 140 ms, slider tepe hıza varış oranı ≈ 0,31, çizgide dönemeç/düz hız oranı ≈ 0,87. Gürültülü kişilerde (ıskalayan, aşan) 15 hedefle Fitts eğimi az da olsa negatif çıkabilir (40'ta 1).
+
+- Literatür: Fitts (1954), MacKenzie (1992) fare için a ≈ 0–400 ms, b ≈ 100–250 ms/bit; Flash ve Hogan (1985) minimum-jerk yörünge; hızlı hamlelerde hız tepesi hareketin ilk yarısındadır. Aralıklar bu bölgede elle seçildi.
+- Testler (`test_synthetic_tools.py`): düzen `mouse.js` ile aynı; isabet/ıskalama, slider değeri ve çizgide ilerleme olaylardan tarayıcı kuralıyla yeniden hesaplanınca tutuyor; sabit hızlı düz hareket BOT_MOUSE sayılıyor.
 
 **Temizlik**: `analysis/synthetic/clear.py` yalnızca sentetik katılımcılara bağlı satırları (oturum, segment, olay, vektör, doğrulama, risk, SMS, profil, hesap, katılımcı) siler. Önce tablo başına sayıyı gösterir, `evet` bekler. Silme tek işlemdir; sayılar onaylananla aynı değilse ya da gerçek veri sayıları değişecekse geri alınır. Karışık oturum varsa hiçbir şey silmez.
 

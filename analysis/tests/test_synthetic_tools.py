@@ -4,6 +4,7 @@ Modüller dosya yolundan yüklenir: analysis/synthetic.py (sahte vektör verisi)
 """
 import importlib.util
 import dataclasses
+import math
 import random
 import statistics
 import sys
@@ -146,7 +147,7 @@ def test_preflight_accepts_only_a_server_that_knows_synthetic_participants():
 
 
 def test_unknown_test_segment_has_no_generator():
-    assert set(gen.SEGMENT_GENERATORS) == {"LOGIN", "PARAGRAPH"}
+    assert set(gen.SEGMENT_GENERATORS) == {"LOGIN", "PARAGRAPH", "MOUSE_TARGET", "MOUSE_SLIDER", "MOUSE_TRACE"}
 
 
 # Paragrafın sunucudaki kopyası (V9 migration'ı, task.content)
@@ -372,3 +373,210 @@ def test_clear_on_the_local_database_asks_only_once(monkeypatch, no_db_env):
     monkeypatch.setattr("builtins.input", lambda prompt: "evet")
     assert clear.main([]) == 0
     assert any(sql.startswith("BEGIN;") for sql in executed)
+
+
+# --------------------------------------------------------------------------- fare testleri
+
+MOUSE_JS = REPO / "frontend/src/bank/tests/mouse/mouse.js"
+MOUSE_GENERATORS = {"MOUSE_TARGET": "target_events", "MOUSE_SLIDER": "slider_events", "MOUSE_TRACE": "trace_events"}
+
+
+def mouse_session(name, seed=1, persona_seed=1, habits="sample"):
+    if habits == "sample":
+        habits = gen.MouseHabits.sample(random.Random(f"{persona_seed}:mouse"))
+    persona = dataclasses.replace(gen.Persona.sample(random.Random(persona_seed)), mouse=habits)
+    typist = gen.Typist(persona, random.Random(seed))
+    events = getattr(gen, MOUSE_GENERATORS[name])(typist, gen.Credentials("SYN01", "x", ()), 1_700_000_000_000)
+    return events, persona
+
+
+def px(event, size):
+    x, y = (float(v) for v in event["value"].split(","))
+    return x * size[0], y * size[1]
+
+
+def of(events, kind):
+    return [e for e in events if e["eventType"] == kind]
+
+
+def test_mouse_layout_matches_the_frontend():
+    """Hedefler, slider ve çizgi yolu herkes için aynı: üreteç mouse.js ile aynı düzeni kullanmalı."""
+    import re
+    js = MOUSE_JS.read_text(encoding="utf-8")
+    targets = [tuple(int(v) for v in m) for m in re.findall(r"\{ x: (\d+), y: (\d+), d: (\d+) \}", js)]
+    assert targets == gen.TARGETS
+    assert [int(v) for v in re.search(r"SLIDER_TARGETS = Object.freeze\(\[([^\]]+)\]", js).group(1).split(",")] \
+        == gen.SLIDER_TARGETS
+    slider = dict(re.findall(r"(min|max|trackLeft|trackRight|y|thumb): (\d+)", js.split("export const SLIDER =")[1].split("confirm:")[0]))
+    assert (int(slider["min"]), int(slider["max"]), int(slider["trackLeft"]), int(slider["trackRight"]),
+            int(slider["y"]), int(slider["thumb"])) == (gen.SLIDER_MIN, gen.SLIDER_MAX, gen.SLIDER_LEFT,
+                                                         gen.SLIDER_RIGHT, gen.SLIDER_Y, gen.SLIDER_THUMB)
+    confirm = re.search(r"confirm: Object.freeze\(\{ x: (\d+), y: (\d+), width: (\d+), height: (\d+)", js).groups()
+    assert tuple(int(v) for v in confirm) == gen.SLIDER_CONFIRM
+    control = js.split("TRACE_CONTROL = Object.freeze([")[1].split("]\n")[0]
+    assert [tuple(int(v) for v in m) for m in re.findall(r"\[(\d+), (\d+)\]", control)] == gen.TRACE_CONTROL
+    for key, value in (("band", None), ("startRadius", gen.TRACE_START_RADIUS), ("onPath", gen.TRACE_ON_PATH),
+                       ("offPath", gen.TRACE_OFF_PATH), ("lookAhead", gen.TRACE_LOOK_AHEAD),
+                       ("samplesPerSegment", gen.TRACE_PER_SEGMENT)):
+        if value is not None:
+            assert int(re.search(rf"{key}: (\d+)", js).group(1)) == value, key
+    assert len(gen.TRACE_PATH) == (len(gen.TRACE_CONTROL) - 1) * gen.TRACE_PER_SEGMENT + 1
+    assert gen.TRACE_PATH[0] == (70, 400) and gen.TRACE_PATH[-1] == (730, 110)
+
+
+def test_slider_value_rounds_like_javascript():
+    assert gen.slider_value(gen.slider_x(39.5)) == 40   # Math.round: yarım yukarı (Python round 40'a değil 40'a)
+    assert gen.slider_value(gen.slider_x(40.5)) == 41   # Python round(40.5) == 40 olurdu
+    assert gen.slider_value(0) == 0 and gen.slider_value(9999) == 100
+
+
+@pytest.mark.parametrize("name", sorted(MOUSE_GENERATORS))
+def test_mouse_events_look_like_the_browser(name):
+    size = gen.SLIDER_ARENA if name == "MOUSE_SLIDER" else gen.ARENA
+    for persona_seed in range(25):
+        events, persona = mouse_session(name, seed=persona_seed, persona_seed=persona_seed)
+        assert events[0]["eventType"] == "MOUSE_DEVICE"
+        device = dict(kv.split("=", 1) for kv in events[0]["value"].split(";"))
+        assert device["choice"] == persona.mouse.device and device["arena"] == f"{size[0]}x{size[1]}"
+        assert of(events, "POINTER_TYPE")[0]["value"] == "mouse"
+        assert [e["sequenceNo"] for e in events] == list(range(len(events)))
+        assert all(a["timestamp"] <= b["timestamp"] for a, b in zip(events, events[1:]))
+        for e in events:
+            if e["eventType"].startswith("POINTER_") and e["eventType"] != "POINTER_TYPE":
+                x, y = (float(v) for v in e["value"].split(","))
+                assert -0.1 <= x <= 1.1 and -0.1 <= y <= 1.1
+                assert len(e["value"].split(",")[0].split(".")[1]) == 4
+        gen.check_human(events)
+        n, error, cv = gen.mouse_signals(events)
+        assert n >= 3 and (error >= 1.0 or cv >= 0.1)
+        assert 2_000 <= events[-1]["timestamp"] - events[0]["timestamp"] <= 60_000
+
+
+def test_target_events_follow_the_test_rules():
+    """Her isabet hedefin içine, her ıskalama dışına basılmış; hedefler sırayla, hepsi bir kez."""
+    misses = 0
+    for persona_seed in range(25):
+        events, _ = mouse_session("MOUSE_TARGET", seed=persona_seed, persona_seed=persona_seed)
+        assert [e["value"] for e in of(events, "TARGET_SHOWN")] == [str(i) for i in range(15)]
+        assert [e["value"] for e in of(events, "TARGET_HIT")] == [str(i) for i in range(15)]
+        last_down = None
+        for e in events:
+            if e["eventType"] == "POINTER_DOWN":
+                last_down = px(e, gen.ARENA)
+            elif e["eventType"] in ("TARGET_HIT", "TARGET_MISS"):
+                x, y, d = gen.TARGETS[int(e["value"])]
+                inside = math.dist(last_down, (x, y)) <= d / 2
+                assert inside == (e["eventType"] == "TARGET_HIT")
+                misses += e["eventType"] == "TARGET_MISS"
+        assert len(of(events, "POINTER_DOWN")) == len(of(events, "POINTER_UP"))
+    assert 0 < misses < 25 * 15 * 0.2     # ıskalama olur ama az
+
+
+def test_slider_events_follow_the_test_rules():
+    """Bırakılan değer tarayıcıdaki gibi imleçten hesaplanır; "Tamam" son değeri ve hedefi yazar."""
+    corrections = 0
+    for persona_seed in range(25):
+        events, persona = mouse_session("MOUSE_SLIDER", seed=persona_seed, persona_seed=persona_seed)
+        assert [e["value"] for e in of(events, "SLIDER_TARGET")] == [f"{i}:{t}" for i, t in enumerate(gen.SLIDER_TARGETS)]
+        value, offset, down, last = 0, None, None, {}
+        for e in events:
+            kind = e["eventType"]
+            if kind == "SLIDER_TARGET":
+                value = 0
+            elif kind == "POINTER_DOWN":
+                down = px(e, gen.SLIDER_ARENA)
+            elif kind == "SLIDER_GRAB":
+                assert math.dist(down, (gen.slider_x(value), gen.SLIDER_Y)) <= gen.SLIDER_THUMB / 2 + 6
+                offset = down[0] - gen.slider_x(value)
+            elif kind == "POINTER_UP" and offset is not None:
+                value = gen.slider_value(px(e, gen.SLIDER_ARENA)[0] - offset)
+                offset = None
+            elif kind == "SLIDER_RELEASE":
+                trial, released, target = (int(v) for v in e["value"].split(":"))
+                assert released == value and target == gen.SLIDER_TARGETS[trial]
+                corrections += trial in last
+                last[trial] = released
+            elif kind == "SLIDER_CONFIRM":
+                trial, final, target = (int(v) for v in e["value"].split(":"))
+                x, y, w, h = gen.SLIDER_CONFIRM
+                assert x <= down[0] <= x + w and y <= down[1] <= y + h
+                assert final == last[trial] == value
+                assert abs(final - target) <= max(persona.mouse.slider_tolerance, 3)
+        assert len(of(events, "SLIDER_CONFIRM")) == 5
+    assert corrections > 0     # bazıları bırakıp yeniden tutar
+
+
+def test_trace_events_follow_the_test_rules():
+    """İlerleme ve uyarılar tarayıcının traceStep kuralıyla aynı: olaylardan yeniden hesaplanınca tutar."""
+    kinds = set()
+    for persona_seed in range(25):
+        events, _ = mouse_session("MOUSE_TRACE", seed=persona_seed, persona_seed=persona_seed)
+        progress, off, tracing = 0, False, False
+        last_down = None
+        for e in events:
+            kind = e["eventType"]
+            kinds.add(kind)
+            if kind == "POINTER_DOWN":
+                last_down = px(e, gen.ARENA)
+            elif kind == "TRACE_START":
+                anchor = gen.TRACE_PATH[progress]
+                reach = gen.TRACE_START_RADIUS if progress == 0 else gen.TRACE_ON_PATH + 10
+                assert math.dist(last_down, anchor) <= reach and int(e["value"]) == progress
+                tracing = True
+            elif kind == "POINTER_MOVE" and tracing:
+                progress_before = progress
+                progress, now_off = gen.trace_step(px(e, gen.ARENA), progress)
+                if now_off != off:
+                    off = now_off
+                    expected = ("TRACE_OFF_PATH" if off else "TRACE_BACK", str(progress_before))
+                    following = events[events.index(e) + 1]
+                    assert (following["eventType"], following["value"]) == expected
+            elif kind == "TRACE_RELEASE":
+                assert int(e["value"]) == progress
+                tracing, off = False, False
+            elif kind == "TRACE_END":
+                assert gen.trace_done(progress) and int(e["value"]) == progress
+                tracing = False
+        assert of(events, "TRACE_END")
+    assert {"TRACE_OFF_PATH", "TRACE_BACK", "TRACE_RELEASE"} <= kinds    # 25 kişide hepsi görülür
+
+
+def test_bot_check_catches_machine_mouse():
+    """Dümdüz ve sabit hızlı hareketler (betik) BOT_MOUSE sayılır; check_human durdurur."""
+    events = [{"eventType": "MOUSE_DEVICE", "value": "choice=mouse;arena=800x500", "timestamp": 0}]
+    t = 10
+    for (x0, y0, _), (x1, y1, _) in zip(gen.TARGETS, gen.TARGETS[1:]):
+        for k in range(1, 31):
+            f = k / 30
+            events.append({"eventType": "POINTER_MOVE", "value": f"{(x0 + f * (x1 - x0)) / 800:.4f},"
+                                                                f"{(y0 + f * (y1 - y0)) / 500:.4f}", "timestamp": t})
+            t += 10
+        events += [{"eventType": "POINTER_DOWN", "value": f"{x1 / 800:.4f},{y1 / 500:.4f}", "timestamp": t},
+                   {"eventType": "TARGET_HIT", "value": "0", "timestamp": t}]
+    assert gen.bot_like_mouse(events)
+    with pytest.raises(AssertionError, match="BOT_MOUSE"):
+        gen.check_human(events)
+
+
+def test_mouse_habits_shape_the_movements():
+    fast = dataclasses.replace(gen.MouseHabits.neutral(), fitts_a=80, fitts_b=90)
+    slow = dataclasses.replace(gen.MouseHabits.neutral(), fitts_a=300, fitts_b=230)
+    duration = lambda events: events[-1]["timestamp"] - events[0]["timestamp"]  # noqa: E731
+    assert duration(mouse_session("MOUSE_TARGET", habits=slow)[0]) > duration(mouse_session("MOUSE_TARGET", habits=fast)[0])
+    wobbly = dataclasses.replace(gen.MouseHabits.neutral(), trace_wobble_px=11, excursion_prob=0)
+    steady = dataclasses.replace(gen.MouseHabits.neutral(), trace_wobble_px=2, excursion_prob=0)
+    assert gen.mouse_signals(mouse_session("MOUSE_TRACE", habits=wobbly)[0])[1] > \
+        gen.mouse_signals(mouse_session("MOUSE_TRACE", habits=steady)[0])[1]
+
+
+def test_mouse_events_are_reproducible_and_keep_other_segments_unchanged():
+    for name in MOUSE_GENERATORS:
+        assert mouse_session(name, seed=3)[0] == mouse_session(name, seed=3)[0]
+    # Fare alışkanlıkları ayrı rastgele diziden: kişinin diğer alanları ve LOGIN olayları aynı kalır
+    rng_a, rng_b = random.Random(7), random.Random(7)
+    a = gen.Persona.sample(rng_a)
+    b = dataclasses.replace(gen.Persona.sample(rng_b), mouse=gen.MouseHabits.sample(random.Random("7:mouse:0")))
+    assert dataclasses.replace(b, mouse=None) == a
+    password, far = gen.make_password(random.Random(7))
+    creds = gen.Credentials("SYN01", password, far)
+    assert gen.login_events(gen.Typist(a, random.Random(1)), creds, 0) == gen.login_events(gen.Typist(b, random.Random(1)), creds, 0)
