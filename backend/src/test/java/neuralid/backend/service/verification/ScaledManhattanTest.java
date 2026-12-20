@@ -10,6 +10,8 @@ import neuralid.backend.service.extraction.TraceFeatureExtractor;
 import neuralid.backend.service.extraction.ParagraphFeatureExtractor;
 import neuralid.backend.service.extraction.SegmentFeatures;
 import neuralid.backend.service.extraction.CodeEntryFeatureExtractor;
+import neuralid.backend.service.extraction.DigitCodeFeatureExtractor;
+import neuralid.backend.service.extraction.StroopFeatureExtractor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -211,6 +213,10 @@ class ScaledManhattanTest {
                 SliderFeatureExtractor.REVERSAL_COUNT,
                 SliderFeatureExtractor.POST_RELEASE_CORRECTION_COUNT,
                 TraceFeatureExtractor.CORRECTION_COUNT,
+                DigitCodeFeatureExtractor.WRONG_CODE_COUNT,
+                StroopFeatureExtractor.ERRORS_PER_100,
+                StroopFeatureExtractor.TIMEOUT_COUNT,
+                StroopFeatureExtractor.ANTICIPATION_COUNT,
                 SegmentFeatures.PASTE_COUNT,
                 SegmentFeatures.TAB_SWITCH_COUNT), FeatureVector.COUNT_FEATURES);
     }
