@@ -38,5 +38,11 @@ public enum EventType {
     TRACE_OFF_PATH,
     TRACE_BACK,
     TRACE_RELEASE,
-    TRACE_END
+    TRACE_END,
+    // V12: Stroop (frontend bank/tests/stroop). Tuşlar KEYSTROKE / KEY_UP ile, değer KeyboardEvent.code (ör. "KeyD").
+    // STROOP_STIMULUS "aşama:deneme:kelime:renk" (aşama P alıştırma, T asıl; renkler R G B Y),
+    // STROOP_RESPONSE "aşama:deneme:cevap:doğru" (doğru 1/0), STROOP_TIMEOUT "aşama:deneme"
+    STROOP_STIMULUS,
+    STROOP_RESPONSE,
+    STROOP_TIMEOUT
 }

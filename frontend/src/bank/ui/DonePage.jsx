@@ -1,4 +1,4 @@
-import { ACTION_LABELS } from '../flow';
+import { ACTION_LABELS, segmentLabel } from '../flow';
 import { AlertIcon, CheckIcon, CrossIcon } from '../../ui/icons';
 import ResultButton from './ResultButton';
 
@@ -9,9 +9,13 @@ const TONES = Object.freeze({
   BLOCK: { tone: 'danger', Icon: CrossIcon, text: 'Toplam risk ret eşiğini aştı; gerçek bir sistemde erişim reddedilirdi.' },
 });
 
-// Bitiş. Demo modunda oturumun sonucu (son segmentin kararı) renkli ama sakin bir kartta; veri toplama
-// modunda sonuç gösterilmez, yalnızca teşekkür.
-function DonePage({ verdict, reasons = [], onRestart }) {
+// Profil durumu: profil henüz oluşmadıysa (ilk oturumlar) test puanlanmaz
+const PROFILE_LABELS = Object.freeze({ SCORED: 'Profille karşılaştırıldı', ENROLLING: 'Profil oluşuyor' });
+
+// Bitiş. Demo modunda oturumun sonucu (son segmentin kararı) renkli ama sakin bir kartta, altında test
+// test sonuç tablosu (GET …/risk segments); veri toplama modunda sonuç gösterilmez, yalnızca teşekkür ve
+// tamamlanan testlerin listesi.
+function DonePage({ verdict, reasons = [], segments = [], completed = [], onRestart }) {
   const label = verdict ? ACTION_LABELS[verdict] : null;
   const result = label ? TONES[verdict] : null;
   const Icon = result?.Icon ?? CheckIcon;
@@ -28,6 +32,15 @@ function DonePage({ verdict, reasons = [], onRestart }) {
           </>
         )
         : <p className="result-text">Katılımınız için teşekkürler. Verileriniz kaydedildi; bu pencereyi kapatabilirsiniz.</p>}
+      {label && segments.length > 0 && <SegmentTable segments={segments} />}
+      {!label && completed.length > 0 && (
+        <div className="result-reasons">
+          <p className="result-reasons-title">Tamamlanan testler</p>
+          <ul className="result-completed">
+            {completed.map((t) => <li key={t}><CheckIcon size={14} /> {segmentLabel(t)}</li>)}
+          </ul>
+        </div>
+      )}
       {label && reasons.length > 0 && (
         <div className="result-reasons">
           <p className="result-reasons-title">Karar nedenleri</p>
@@ -38,6 +51,37 @@ function DonePage({ verdict, reasons = [], onRestart }) {
       )}
       <ResultButton onClick={onRestart}>Yeni oturum başlat</ResultButton>
     </section>
+  );
+}
+
+// Her segmentin (giriş ve testler) davranış skoru, riski ve eşiklerin verdiği karar
+function SegmentTable({ segments }) {
+  return (
+    <div className="result-segments-wrap">
+      <table className="result-segments">
+        <caption>Test sonuçları</caption>
+        <thead>
+          <tr>
+            <th scope="col">Test</th>
+            <th scope="col">Profil</th>
+            <th scope="col">Davranış skoru</th>
+            <th scope="col">Risk</th>
+            <th scope="col">Karar</th>
+          </tr>
+        </thead>
+        <tbody>
+          {segments.map((s) => (
+            <tr key={s.segment}>
+              <th scope="row">{segmentLabel(s.segment)}</th>
+              <td>{PROFILE_LABELS[s.profileStatus] ?? s.profileStatus ?? '—'}</td>
+              <td>{typeof s.behaviorScore === 'number' ? s.behaviorScore.toFixed(2).replace('.', ',') : '—'}</td>
+              <td>{s.segmentRisk ?? '—'}</td>
+              <td data-action={s.action}>{ACTION_LABELS[s.action] ?? '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

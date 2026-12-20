@@ -62,6 +62,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "neuralbank.risk.weights.MOUSE_TARGET=0",
         "neuralbank.risk.weights.MOUSE_SLIDER=0",
         "neuralbank.risk.weights.MOUSE_TRACE=0",
+        "neuralbank.risk.weights.DIGIT_CODE=0",
+        "neuralbank.risk.weights.STROOP=0",
         "neuralbank.step-up.enabled=true"
 })
 @AutoConfigureMockMvc

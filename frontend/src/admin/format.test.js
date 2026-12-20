@@ -32,4 +32,6 @@ test('fare testlerinin segment adları', () => {
   expect(segmentLabel('MOUSE_TARGET')).toBe('Hedef tıklama');
   expect(segmentLabel('MOUSE_SLIDER')).toBe('Slider');
   expect(segmentLabel('MOUSE_TRACE')).toBe('Çizgi takibi');
+  expect(segmentLabel('DIGIT_CODE')).toBe('Kod girişi');
+  expect(segmentLabel('STROOP')).toBe('Stroop');
 });

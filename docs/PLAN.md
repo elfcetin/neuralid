@@ -8,9 +8,9 @@ Durum: **1. adım (yapı dönüşümü) commit edildi (2e45884). 2. adım (görs
 
 ### Oturumun yapısı
 
-- **Oturum = LOGIN + sırayla N test.** Sıra `neuralbank.battery.tests` (virgülle TaskType adları; varsayılan `PARAGRAPH,MOUSE_TARGET,MOUSE_SLIDER,MOUSE_TRACE`: oturum = LOGIN → paragraf yazma → hedef tıklama → slider → çizgi takibi. Boş bırakılırsa oturum yalnızca LOGIN). Her test bir `TaskType` ve kendi `FeatureExtractor`'ı; segment = `task_session` modeli değişmedi.
+- **Oturum = LOGIN + sırayla N test.** Sıra `neuralbank.battery.tests` (virgülle TaskType adları; varsayılan `PARAGRAPH,DIGIT_CODE,MOUSE_TARGET,MOUSE_SLIDER,MOUSE_TRACE,STROOP`: oturum = LOGIN → paragraf yazma → kod girişi → hedef tıklama → slider → çizgi takibi → Stroop. Boş bırakılırsa oturum yalnızca LOGIN). Her test bir `TaskType` ve kendi `FeatureExtractor`'ı; segment = `task_session` modeli değişmedi.
 - **Yeni test eklemek:** `TaskType` değeri + `FeatureExtractor` @Component + frontend bileşeni (`frontend/src/bank/tests.js`, adı `flow.js`'teki `SEGMENT_LABELS`) + `neuralbank.risk.weights.<TEST>` + task satırı ve CHECK değeri için yeni bir Flyway migration.
-- **Risk ağırlıkları** config'den (`neuralbank.risk.weights.<SEGMENT>`): LOGIN ve listedeki her test için tanımlı olmalı, bataryadakiler pozitif, toplamları 1 (±1e-6). `BatteryPlan` açılışta denetler; tutmazsa uygulama başlamaz. Varsayılan `LOGIN=0.25`, `PARAGRAPH=0.30`, `MOUSE_TARGET=0.15`, `MOUSE_SLIDER=0.15`, `MOUSE_TRACE=0.15`. Test eklenince LOGIN'in payı yeniden dağıtılmalı. Bataryada olmayan bir segmentin ağırlığı ancak 0 olabilir: varsayılan ayarlardan gelen anahtar silinemediği için başka bataryalı bir yapılandırma (ör. `BankApiIntegrationTest`) onu 0'lar.
+- **Risk ağırlıkları** config'den (`neuralbank.risk.weights.<SEGMENT>`): LOGIN ve listedeki her test için tanımlı olmalı, bataryadakiler pozitif, toplamları 1 (±1e-6). `BatteryPlan` açılışta denetler; tutmazsa uygulama başlamaz. Varsayılan `LOGIN=0.20`, `PARAGRAPH=0.25`, `DIGIT_CODE=0.15`, `MOUSE_TARGET=0.10`, `MOUSE_SLIDER=0.10`, `MOUSE_TRACE=0.10`, `STROOP=0.10` (`ConfigDefaultsTest`). `MouseBatteryIntegrationTest` eski dört testlik bataryayı kendi ağırlıklarıyla sabitler. Test eklenince LOGIN'in payı yeniden dağıtılmalı. Bataryada olmayan bir segmentin ağırlığı ancak 0 olabilir: varsayılan ayarlardan gelen anahtar silinemediği için başka bataryalı bir yapılandırma (ör. `BankApiIntegrationTest`) onu 0'lar.
 - **Segment sırası** artık enum sırası değil, açılış sırası (`task_session.started_at`): risk motorundaki "önceki segmentler" ve admin sorguları buna göre. Eski 47 oturumda son karar iki sıralamada da aynı çıktı.
 - **Oturumun bitişi:** sıradaki son segment kapanınca oturum `COMPLETED` (varsayılan bataryada MOUSE_TRACE'ten, boş bataryada LOGIN'den sonra). `complete` cevabında `nextSegment` ve `sessionCompleted`. Arayüzdeki "Bitir" ayrıca `POST …/finish` çağırır (tekrarı sorun değil; segment kaldıysa 409 `SESSION_NOT_FINISHED`). Yarım bırakılmış (ABANDONED) segmenti olan oturum tamamlanmış sayılmaz.
 - **Profil** oturumun COMPLETED olmasına bağlı değil: hesap sahibinin COLLECTION modundaki PROCESSED segmentlerinden kurulur (`BehaviorVectorRepository.findForParticipant`).
@@ -53,7 +53,9 @@ LOGIN segmenti (kullanıcı adı + şifre, yalnızca kategori ve zamanlama, BCry
 | 5a | Tasarlanmış paragraf yazma testi (`PARAGRAPH`, aşağıda "Paragraf yazma testi") | ✅ 5ca2fc7 |
 | 5b-A | Fare testleri arayüzü (yalnızca `/onizleme`) | ✅ 774bc8a |
 | 5b-B1 | Fare testleri backend + bataryaya giriş (aşağıda "Fare testleri") | ✅ 52859de |
-| 5b-B2 | Sentetik üreteçte fare segmentleri (aşağıda "Sentetik veri", fare tablosu) | ✅ uygulandı |
+| 5b-B2 | Sentetik üreteçte fare segmentleri (aşağıda "Sentetik veri", fare tablosu) | ✅ 776c0e0 |
+| 5c | Kod girişi (`DIGIT_CODE`) ve Stroop (`STROOP`): backend, arayüz, üreteç (aşağıda) | ✅ uygulandı |
+| 6 | Sonuç ekranı: demo modunda test test tablo (profil durumu, davranış skoru, risk, karar), veri toplamada tamamlanan testler; admin yeni testleri `AdminMetric` ile özetler | ✅ uygulandı |
 
 ### Paragraf yazma testi (`PARAGRAPH`)
 
@@ -92,6 +94,27 @@ LOGIN segmenti (kullanıcı adı + şifre, yalnızca kategori ve zamanlama, BCry
 - **BOT_MOUSE** (+400, `neuralbank.risk.rules.bot-mouse.*`): en az 3 hareketin medyanında yol hatası < 1 px **ve** hız CV'si < 0,1. İkisi birden gerekir; bilerek muhafazakâr (`BotMouseRuleTest`, `MouseSignals`).
 - **Admin:** segment adları "Hedef tıklama", "Slider", "Çizgi takibi"; her birine özet satırları (`AdminMetric`).
 - **Sentetik üreteç** üç fare segmentini de üretir (Aşama B2, aşağıda "Sentetik veri"): kişiye özgü `MouseHabits`, Fitts yasasına uyan çan biçimli hareketler, tarayıcının isabet/slider/çizgi kurallarıyla aynı mantık; BOT_MOUSE'un Python karşılığı (`mouse_signals`) her segmenti denetler.
+
+### Kod girişi testi (`DIGIT_CODE`)
+
+- **Görev:** ekrandaki 6 haneli kodu alana yazıp Enter. Altı kod, herkes için aynı: `736431 215208 544060 983744 281287 989645` (V12 task.content; `DigitCodeFeatureExtractor.CODES` ile aynı, test denetler). Sabit tohumla (20261220) seçildi: her rakam en az 3 kez; rakam satırında yakın (1 tuş) 9, orta (2–3) 8, uzak (≥4) 11, tekrar 2 geçiş.
+- **Arayüz** (`frontend/src/bank/tests/code/`): alan `data-nid-field="code"`, yalnızca rakam, en çok 6, yapıştırma/bırakma kapalı. Yanlış kod: "Kod eşleşmedi", alan temizlenir, aynı kod yeniden; 3 yanlıştan sonra sıradakine geçilir. Sabit metin olduğu için alan hassas değil: tuşlar ham (`Logger`).
+- **Özellikler** (önek `code_`; alan özellikleri `CodeEntryFeatureExtractor` ve `TypingFeatureExtractor` ile): rakam başına basılı tutma (`code_dwell_0..9`), bas→bas geçişler rakam satırı uzaklığına göre (`digraphNearMs/MidMs/FarMs/RepeatMs`), son rakamdan Enter'a (`enterLatencyMs`), kod arası (`interCodeMs`), kod başına süre (`codeTimeMs`), yanlış kod sayısı (`wrongCodeCount`, sayım tabanı). Sunucu girişi `Entry.replay` ile tarayıcının kuralıyla yeniden oynatır. Yalnızca alan önekli özellikler skorlanır (LOGIN ve paragraf gibi); `BOT_TYPING` uygulanır.
+- **Admin:** kod başına süre, yakın/uzak geçiş, Enter gecikmesi, yanlış kod.
+
+### Stroop (`STROOP`)
+
+- **Görev:** renk adı (KIRMIZI, YEŞİL, MAVİ, SARI) aynı ya da başka renkte yazılır; yazının **rengine** göre tuş: D kırmızı, F yeşil, J mavi, K sarı (`KeyboardEvent.code`: klavye düzeninden bağımsız). Uyaran temadan bağımsız sabit koyu zeminde.
+- **Akış:** 8 alıştırma (doğru/yanlış 600 ms gösterilir), ara ekran, 40 asıl deneme. Deneme: 400 ms "+", uyaran (çizildiği karede kaydedilir), 2500 ms içinde cevap yoksa süre doldu, ardından dizideki bekleme (300–700 ms). Basılı tutulan tuşun tekrarı yok sayılır.
+- **Dizi** herkes için aynı (`stroop.js`, tohum 20261220; biçim kelime-renk-bekleme×100 ms):
+  - Alıştırma: `RB3 YY3 GR5 RY6 GG3 RR4 BB3 RG4`
+  - Asıl: `GG3 YB7 RG4 GY5 RR3 BB6 RR3 BG4 YY4 GG4 BB6 YG3 RY4 BR6 YY4 GB3 RR7 GG7 BB7 RY4 GG6 YR7 RB5 GR7 YY5 RR6 BY4 RB6 YY3 GR3 BB6 GG5 YY3 BR4 GY7 RG7 BB3 RR5 BG3 GB3`
+  - 20 uyumlu; her renk 10 kez (5'i uyumlu); art arda aynı renk ya da kelime yok; 4 uyumlu/uyumsuz art arda yok.
+- **Gönderim:** fare testleri gibi kendi kaydı (`RECORDS_OWN_EVENTS`): `STROOP_STIMULUS` "aşama:deneme:kelime:renk", `STROOP_RESPONSE` "aşama:deneme:cevap:doğru(1/0)", `STROOP_TIMEOUT` "aşama:deneme", tuşlar `KEYSTROKE`/`KEY_UP` (değer `KeyboardEvent.code`).
+- **Özellikler** (önek `strp_`, yalnızca asıl denemeler; doğru ve ≥150 ms cevaplar): uyumlu/uyumsuz ortalama tepki, Stroop etkisi (`interferenceMs`), medyan, CV, hata sonrası yavaşlama, yorulma (ikinci yarı − ilk yarı), basılı tutma medyanı, 100 cevapta hata, süre dolan, 150 ms'den kısa (önceden basma). Yalnızca kendi önekli özellikleri skorlanır.
+- **Sınırlama:** renk körlüğü olan katılımcı için test anlamlı değil (onam metninde ve analizde not edilmeli); renk/kelime eşlemesi Türkçe okuma gerektirir.
+- **Admin:** uyumlu/uyumsuz tepki, Stroop etkisi, hata oranı %, süre dolan.
+- **Sentetik üreteç:** `code_events` (`CodeHabits`: rakam uzaklığı, tekrar kazancı, Enter öncesi kontrol, yanlış rakam/yanlış kod) ve `stroop_events` (`StroopHabits`: log-normal tepki, kişiye özgü Stroop etkisi, hata, hata sonrası yavaşlama, yorulma). Üretilen oturumlar Java çıkarıcılarından geçirilerek denetlendi. Neon'daki mevcut sentetik veri bu iki testten önce üretildi: yeni bataryayla profil için üreteç yeniden çalıştırılmalı (eski SYN'ler `clear.py` ile).
 
 ### Sentetik veri
 

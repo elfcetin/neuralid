@@ -12,5 +12,7 @@ public enum TaskType {
     // V9: davranışsal test bataryası testleri
     PARAGRAPH,
     // V11: fare testleri (hedef tıklama, slider, çizgi takibi)
-    MOUSE_TARGET, MOUSE_SLIDER, MOUSE_TRACE
+    MOUSE_TARGET, MOUSE_SLIDER, MOUSE_TRACE,
+    // V12: kod girişi (6 haneli kodlar; eski CODE_ENTRY'den ayrı, onun profilleriyle karışmasın) ve Stroop
+    DIGIT_CODE, STROOP
 }

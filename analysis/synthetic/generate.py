@@ -128,6 +128,8 @@ class Persona:
     think_ms: float           # alana geçince ilk tuşa kadar ortalama bekleme
     paragraph: "ParagraphHabits | None" = None   # paragraf testine özgü alışkanlıklar (yoksa nötr)
     mouse: "MouseHabits | None" = None           # fare testlerine özgü alışkanlıklar (yoksa nötr)
+    code: "CodeHabits | None" = None             # kod girişine özgü alışkanlıklar (yoksa nötr)
+    stroop: "StroopHabits | None" = None         # Stroop'a özgü alışkanlıklar (yoksa nötr)
 
     @staticmethod
     def sample(rng: random.Random) -> "Persona":
@@ -183,6 +185,48 @@ class ParagraphHabits:
     def neutral() -> "ParagraphHabits":
         return ParagraphHabits(distance_ms=8, alternation_ms=25, same_finger_ms=40, turkish_ms=30,
                                turkish_hold=0.05, error_prob=0.03, correct_share=0.8, notice_ms=300)
+
+
+@dataclass(frozen=True)
+class CodeHabits:
+    """Kod girişinde (rakam satırı) kişiye özgü alışkanlıklar. Ayrı rastgele diziden çekilir."""
+    row_ms: float             # rakam satırında tuş başına uzaklık etkisi (geçiş += row_ms × |i - j|)
+    repeat_gain: float        # aynı rakamı tekrar basarken kazanç (ms, geçişten düşülür)
+    enter_ms: float           # son rakamdan Enter'a ek bekleme (kodu kontrol etme)
+    read_ms: float            # sıradaki koda bakıp ilk rakama kadar bekleme
+    error_prob: float         # rakam başına yanlış rakam olasılığı
+    correct_share: float      # yanlışın Enter'dan önce fark edilip silinme payı (gerisi yanlış kod olur)
+
+    @staticmethod
+    def sample(rng: random.Random) -> "CodeHabits":
+        return CodeHabits(row_ms=rng.uniform(6, 30), repeat_gain=rng.uniform(10, 60), enter_ms=rng.uniform(80, 450),
+                          read_ms=rng.uniform(500, 1400), error_prob=rng.uniform(0.005, 0.04),
+                          correct_share=rng.uniform(0.5, 0.95))
+
+    @staticmethod
+    def neutral() -> "CodeHabits":
+        return CodeHabits(row_ms=15, repeat_gain=30, enter_ms=200, read_ms=800, error_prob=0.02, correct_share=0.8)
+
+
+@dataclass(frozen=True)
+class StroopHabits:
+    """Stroop'ta kişiye özgü tepki alışkanlıkları (ms). Ayrı rastgele diziden çekilir."""
+    rt_mean: float            # uyumlu denemede ortalama tepki süresi
+    rt_cv: float              # tepki süresinin değişkenlik katsayısı
+    interference: float       # uyumsuz denemede ek süre (Stroop etkisi)
+    error_prob: float         # uyumsuz denemede hata olasılığı (uyumluda bunun üçte biri)
+    post_error_ms: float      # hatadan sonraki denemede yavaşlama
+    fatigue_ms: float         # 40 deneme boyunca toplam yavaşlama (ikinci yarı ≈ bunun yarısı kadar yavaş)
+
+    @staticmethod
+    def sample(rng: random.Random) -> "StroopHabits":
+        return StroopHabits(rt_mean=rng.uniform(480, 760), rt_cv=rng.uniform(0.15, 0.28),
+                            interference=rng.uniform(35, 150), error_prob=rng.uniform(0.02, 0.10),
+                            post_error_ms=rng.uniform(20, 120), fatigue_ms=rng.uniform(-30, 90))
+
+    @staticmethod
+    def neutral() -> "StroopHabits":
+        return StroopHabits(rt_mean=600, rt_cv=0.2, interference=80, error_prob=0.05, post_error_ms=60, fatigue_ms=30)
 
 
 @dataclass(frozen=True)
@@ -525,6 +569,143 @@ def paragraph_events(typist: Typist, creds: Credentials, start_ms: float, conten
     log.wait(lognormal(rng, 900, 300))
     move_mouse(log, typist, PARAGRAPH_XY["start"], PARAGRAPH_XY["continue"])
     log.emit("MOUSE_CLICK", "BUTTON")
+    return log.ordered()
+
+
+# --------------------------------------------------------------------------- kod girişi
+
+# Düzen frontend/src/bank/tests/code (DigitCodeTest) ve backend DigitCodeFeatureExtractor ile aynı
+CODE_FIELD = "code"
+CODE_LENGTH = 6
+CODE_MAX_ATTEMPTS = 3
+DIGIT_ROW = "1234567890"
+CODE_XY = {"start": (120, 300), "continue": (120, 560)}
+
+
+def parse_codes(content: str | None) -> list[str]:
+    codes = (content or "").split()
+    return codes if codes and all(len(c) == CODE_LENGTH and c.isdigit() for c in codes) else []
+
+
+def code_flight(typist: Typist, habits: CodeHabits, prev: str, ch: str) -> float:
+    rng = typist.rng
+    base = lognormal(rng, typist.persona.flight_mean * typist.drift * typist.unfamiliar,
+                     typist.persona.flight_std * typist.unfamiliar)
+    if prev == ch:
+        base -= habits.repeat_gain * rng.uniform(0.6, 1.4)
+    else:
+        base += habits.row_ms * abs(DIGIT_ROW.index(prev) - DIGIT_ROW.index(ch)) * rng.uniform(0.7, 1.3)
+    return min(max(base, 40.0), MAX_FLIGHT_MS - 100)
+
+
+def code_events(typist: Typist, creds: Credentials, start_ms: float, content: str | None = None) -> list[dict]:
+    """DIGIT_CODE segmenti: ekrandaki 6 haneli kodları sırayla yazıp Enter'a basma (DigitCodeTest.jsx).
+
+    Alan hassas değil: değerler tuşun kendisi. Geçişler rakam satırındaki uzaklıkla (CodeHabits). Ara sıra
+    yanlış rakam: çoğu Backspace ile silinir, kalanı yanlış kod olarak gönderilir; alan temizlenir, kod
+    yeniden yazılır (üç yanlıştan sonra sıradakine geçilir, sunucudaki Entry.replay ile aynı).
+    """
+    codes = parse_codes(content)
+    if not codes:
+        raise SystemExit("DIGIT_CODE segmentinin içeriği (kodlar) sunucudan gelmedi")
+    rng = typist.rng
+    habits = typist.persona.code or CodeHabits.neutral()
+    log = EventLog(clock=start_ms)
+    log.wait(lognormal(rng, 3000, 1000))
+    move_mouse(log, typist, (rng.uniform(80, 400), rng.uniform(80, 200)), CODE_XY["start"])
+    log.emit("MOUSE_CLICK", "BUTTON")
+    log.emit("FOCUS", CODE_FIELD, at=log.clock + 5)
+
+    for code in codes:
+        for _attempt in range(CODE_MAX_ATTEMPTS):
+            log.wait(lognormal(rng, habits.read_ms, habits.read_ms * 0.3))
+            typed_wrong = False
+            prev: str | None = None
+            for ch in code:
+                if prev is not None:
+                    log.wait(code_flight(typist, habits, prev, ch))
+                if rng.random() < habits.error_prob:
+                    wrong = rng.choice([d for d in DIGIT_ROW if d != ch])
+                    typist.press(log, wrong)
+                    if rng.random() >= habits.correct_share:
+                        typed_wrong = True                       # fark edilmedi: kod yanlış gider
+                        prev = ch
+                        continue
+                    log.wait(lognormal(rng, 300, 90))
+                    log.emit("DELETION", None)
+                    log.emit("KEY_UP", "Backspace", at=log.clock + typist.hold())
+                    log.wait(typist.hold_last(log))
+                    log.wait(typist.flight(None, None))
+                typist.press(log, ch)
+                prev = ch
+            log.wait(code_flight(typist, habits, prev, prev) + habits.enter_ms * rng.uniform(0.6, 1.4))
+            typist.press(log, "Enter")
+            if not typed_wrong:
+                break
+            log.wait(lognormal(rng, 700, 200))                   # "Kod eşleşmedi" uyarısını okuma
+
+    log.wait(lognormal(rng, 900, 300))
+    move_mouse(log, typist, CODE_XY["start"], CODE_XY["continue"])
+    log.emit("MOUSE_CLICK", "BUTTON")
+    return log.ordered()
+
+
+# --------------------------------------------------------------------------- Stroop
+
+# Dizi frontend/src/bank/tests/stroop/stroop.js ile aynı (test_synthetic_tools denetler). Biçim: kelime,
+# renk, deneme sonrası bekleme (×100 ms).
+STROOP_PRACTICE = "RB3 YY3 GR5 RY6 GG3 RR4 BB3 RG4".split()
+STROOP_TRIALS = ("GG3 YB7 RG4 GY5 RR3 BB6 RR3 BG4 YY4 GG4 BB6 YG3 RY4 BR6 YY4 GB3 RR7 GG7 BB7 RY4 "
+                 "GG6 YR7 RB5 GR7 YY5 RR6 BY4 RB6 YY3 GR3 BB6 GG5 YY3 BR4 GY7 RG7 BB3 RR5 BG3 GB3").split()
+STROOP_KEYS = {"R": "KeyD", "G": "KeyF", "B": "KeyJ", "Y": "KeyK"}
+STROOP_FIXATION_MS = 400
+STROOP_TIMEOUT_MS = 2500
+STROOP_FEEDBACK_MS = 600
+STROOP_FRAME_MS = 16
+
+
+def stroop_events(typist: Typist, creds: Credentials, start_ms: float, content: str | None = None) -> list[dict]:
+    """STROOP segmenti: tarayıcının kendi kaydı (StroopTest.jsx). Alıştırma (P) geri bildirimli, sonra 40
+    asıl deneme (T). Tepki süresi log-normal; uyumsuzda kişinin Stroop etkisi kadar uzun, hatalar çoğunlukla
+    uyumsuzda, hatadan sonra yavaşlama, test boyunca kişiye özgü yorulma. Fare tıklamaları bu kayıtta yok.
+    """
+    rng = typist.rng
+    h = typist.persona.stroop or StroopHabits.neutral()
+    log = EventLog(clock=start_ms)
+    log.wait(lognormal(rng, 6000, 2000))                         # talimat ve tuş açıklaması
+
+    def run(phase: str, trials: list[str]) -> None:
+        after_error = False
+        for i, t in enumerate(trials):
+            word, ink, iti = t[0], t[1], int(t[2]) * 100
+            congruent = word == ink
+            log.wait(STROOP_FIXATION_MS + rng.uniform(STROOP_FRAME_MS / 2, STROOP_FRAME_MS * 1.5))
+            log.emit("STROOP_STIMULUS", f"{phase}:{i}:{word}:{ink}")
+            mean = h.rt_mean * typist.drift + (0 if congruent else h.interference)
+            mean += h.fatigue_ms * i / max(1, len(trials) - 1) + (h.post_error_ms if after_error else 0)
+            if phase == "P":
+                mean *= 1.25                                     # alıştırmada daha yavaş
+            rt = lognormal(rng, mean, mean * h.rt_cv)
+            if rng.random() < 0.004 or rt >= STROOP_TIMEOUT_MS:  # dalgınlık: süre dolar
+                log.wait(STROOP_TIMEOUT_MS)
+                log.emit("STROOP_TIMEOUT", f"{phase}:{i}")
+                after_error = True
+            else:
+                log.wait(rt)
+                err = rng.random() < (h.error_prob if not congruent else h.error_prob / 3)
+                answer = (word if not congruent else rng.choice([c for c in STROOP_KEYS if c != ink])) if err else ink
+                key = STROOP_KEYS[answer]
+                log.emit("KEYSTROKE", key)
+                log.emit("STROOP_RESPONSE", f"{phase}:{i}:{answer}:{0 if err else 1}")
+                log.emit("KEY_UP", key, at=log.clock + typist.hold())
+                after_error = err
+            if phase == "P":
+                log.wait(STROOP_FEEDBACK_MS)
+            log.wait(iti)
+
+    run("P", STROOP_PRACTICE)
+    log.wait(lognormal(rng, 2500, 800))                          # "Asıl denemelere başla"
+    run("T", STROOP_TRIALS)
     return log.ordered()
 
 
@@ -1044,6 +1225,8 @@ SEGMENT_GENERATORS: dict[str, Callable[[Typist, Credentials, float, str | None],
     "MOUSE_TARGET": target_events,
     "MOUSE_SLIDER": slider_events,
     "MOUSE_TRACE": trace_events,
+    "DIGIT_CODE": code_events,
+    "STROOP": stroop_events,
 }
 
 
@@ -1268,7 +1451,9 @@ def main(argv: list[str] | None = None) -> int:
     # Paragraf ve fare alışkanlıkları ayrı dizilerden: LOGIN olaylarının rastgele dizisi değişmesin
     personas = [replace(Persona.sample(rng),
                         paragraph=ParagraphHabits.sample(random.Random(f"{args.seed}:paragraph:{i}")),
-                        mouse=MouseHabits.sample(random.Random(f"{args.seed}:mouse:{i}")))
+                        mouse=MouseHabits.sample(random.Random(f"{args.seed}:mouse:{i}")),
+                        code=CodeHabits.sample(random.Random(f"{args.seed}:code:{i}")),
+                        stroop=StroopHabits.sample(random.Random(f"{args.seed}:stroop:{i}")))
                 for i in range(args.users)]
     codes = [participant_code(i, args.users) for i in range(args.users)]
     structures = [make_password(rng) for _ in range(args.users)]
@@ -1291,6 +1476,15 @@ def main(argv: list[str] | None = None) -> int:
             moves, error, cv = mouse_signals(events)
             print(f"Örnek {name}: {len(events)} olay, {(events[-1]['timestamp'] - events[0]['timestamp']) / 1000:.1f} sn, "
                   f"yol hatası {error:.1f} px, hız CV {cv:.2f} ({personas[0].mouse.device})")
+        # Kodlar normalde segment açılış cevabından gelir; burada V12'deki kodlardan biri
+        events = code_events(Typist(personas[0], random.Random(args.seed)), creds[0], 0, "736431 215208")
+        check_human(events)
+        print(f"Örnek DIGIT_CODE: {len(events)} olay, {(events[-1]['timestamp'] - events[0]['timestamp']) / 1000:.1f} sn")
+        events = stroop_events(Typist(personas[0], random.Random(args.seed)), creds[0], 0)
+        check_human(events)
+        answers = [e for e in events if e["eventType"] == "STROOP_RESPONSE"]
+        print(f"Örnek STROOP: {len(events)} olay, {len(answers)} cevap, "
+              f"{sum(e['value'].endswith(':0') for e in answers)} yanlış")
         print("API'ye bir şey gönderilmedi.")
         return 0
 

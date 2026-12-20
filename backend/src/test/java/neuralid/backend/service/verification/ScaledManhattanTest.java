@@ -10,6 +10,8 @@ import neuralid.backend.service.extraction.TraceFeatureExtractor;
 import neuralid.backend.service.extraction.ParagraphFeatureExtractor;
 import neuralid.backend.service.extraction.SegmentFeatures;
 import neuralid.backend.service.extraction.CodeEntryFeatureExtractor;
+import neuralid.backend.service.extraction.DigitCodeFeatureExtractor;
+import neuralid.backend.service.extraction.StroopFeatureExtractor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -125,9 +127,10 @@ class ScaledManhattanTest {
         for (TaskType type : TaskType.values()) {
             assertFalse(ScaledManhattan.isScored(type, HESITATION), type.name());
             assertFalse(ScaledManhattan.isScored(type, AbstractFeatureExtractor.BACKTRACKING_FREQUENCY), type.name());
-            // LOGIN ve PARAGRAPH'ta yalnızca alan önekli, fare testlerinde yalnızca test önekli özellikler skorlanır
-            boolean prefixedOnly = type == TaskType.LOGIN || type == TaskType.PARAGRAPH
-                    || type.name().startsWith("MOUSE_");
+            // LOGIN, PARAGRAPH ve DIGIT_CODE'da yalnızca alan önekli; fare testleri ve Stroop'ta yalnızca test
+            // önekli özellikler skorlanır
+            boolean prefixedOnly = type == TaskType.LOGIN || type == TaskType.PARAGRAPH || type == TaskType.DIGIT_CODE
+                    || type == TaskType.STROOP || type.name().startsWith("MOUSE_");
             assertEquals(!prefixedOnly, ScaledManhattan.isScored(type, LATENCY), type.name());
         }
         // meanHesitationMs profilden çok uzak ama skora girmez: |1000-1000| / 100 = 0 → 0
@@ -210,6 +213,10 @@ class ScaledManhattanTest {
                 SliderFeatureExtractor.REVERSAL_COUNT,
                 SliderFeatureExtractor.POST_RELEASE_CORRECTION_COUNT,
                 TraceFeatureExtractor.CORRECTION_COUNT,
+                DigitCodeFeatureExtractor.WRONG_CODE_COUNT,
+                StroopFeatureExtractor.ERRORS_PER_100,
+                StroopFeatureExtractor.TIMEOUT_COUNT,
+                StroopFeatureExtractor.ANTICIPATION_COUNT,
                 SegmentFeatures.PASTE_COUNT,
                 SegmentFeatures.TAB_SWITCH_COUNT), FeatureVector.COUNT_FEATURES);
     }

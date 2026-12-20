@@ -303,6 +303,8 @@ function App() {
           <DonePage
             verdict={MODE === Mode.DEMO ? state.verdict : null}
             reasons={state.risk?.reasons}
+            segments={MODE === Mode.DEMO ? state.risk?.segments : undefined}
+            completed={state.tests.slice(0, state.completedTests)}
             onRestart={handleReset}
           />
         );

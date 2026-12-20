@@ -101,6 +101,8 @@ final class FeatureLabels {
             case MOUSE_TARGET -> "Hedef tıklama";
             case MOUSE_SLIDER -> "Slider";
             case MOUSE_TRACE -> "Çizgi takibi";
+            case DIGIT_CODE -> "Kod girişi";
+            case STROOP -> "Stroop";
             default -> segment.name();
         };
     }
@@ -114,6 +116,7 @@ final class FeatureLabels {
             case AMOUNT -> "Tutar";
             case DESCRIPTION -> "Açıklama";
             case PARAGRAPH -> "Paragraf";
+            case CODE -> "Kod";
         };
     }
 
