@@ -40,10 +40,12 @@ Kullanım:
 from __future__ import annotations
 
 import argparse
+import bisect
 import json
 import math
 import random
 import secrets
+import statistics
 import string
 import sys
 import time
@@ -125,6 +127,7 @@ class Persona:
     mouse_ms_per_px: float    # fare hızı (ters): hareket süresi ≈ mesafe × bu
     think_ms: float           # alana geçince ilk tuşa kadar ortalama bekleme
     paragraph: "ParagraphHabits | None" = None   # paragraf testine özgü alışkanlıklar (yoksa nötr)
+    mouse: "MouseHabits | None" = None           # fare testlerine özgü alışkanlıklar (yoksa nötr)
 
     @staticmethod
     def sample(rng: random.Random) -> "Persona":
@@ -180,6 +183,71 @@ class ParagraphHabits:
     def neutral() -> "ParagraphHabits":
         return ParagraphHabits(distance_ms=8, alternation_ms=25, same_finger_ms=40, turkish_ms=30,
                                turkish_hold=0.05, error_prob=0.03, correct_share=0.8, notice_ms=300)
+
+
+@dataclass(frozen=True)
+class MouseHabits:
+    """Fare testlerinde kişiye özgü alışkanlıklar (aralıklar docs/PLAN.md "Sentetik veri").
+
+    ParagraphHabits gibi ayrı bir rastgele diziden çekilir (main: tohum + kullanıcı sırası).
+    """
+    device: str               # MOUSE_DEVICE'taki seçim: "mouse" ya da "trackpad"
+    sample_hz: float          # pointermove örnek sıklığı (fare 60–250, trackpad 60)
+    fitts_a: float            # hareket süresi = a + b × log2(D/W + 1), ms
+    fitts_b: float            # ms/bit
+    peak_at: float            # hız tepesinin hareket içindeki yeri (0,5 simetrik; insanlarda genelde önde)
+    bow: float                # yanal yay: en büyük sapma / mesafe (işaret: yayın yönü)
+    aim_sd: float             # varış noktasının saçılması, hedef yarıçapına oranla
+    overshoot_prob: float     # hedefi aşıp geri dönme olasılığı (iki alt hareket)
+    tremor_px: float          # el titremesi (örnek başına, px)
+    click_wait_ms: float      # hedefe vardıktan sonra basmaya kadar
+    press_ms: float           # basılı tutma (pointerdown → pointerup)
+    slider_aim_px: float      # sürüklemede bırakma noktasının saçılması (6 px = 1 değer)
+    slider_tolerance: int     # hedeften bu kadar uzak değeri kabul eder; yoksa yeniden tutup düzeltir
+    trace_speed: float        # çizgi takibinde hız (px/ms)
+    trace_wobble_px: float    # çizgiden yavaş yanal salınım genliği
+    corner_slowdown: float    # dönemeçte yavaşlama payı (0–1)
+    excursion_prob: float     # çizgide bir kez yoldan çıkıp dönme olasılığı
+    release_prob: float       # çizgide bitişten önce bırakma olasılığı
+    screen: str               # MOUSE_DEVICE: ekran, pencere ve devicePixelRatio
+    window: str
+    dpr: float
+
+    @staticmethod
+    def sample(rng: random.Random) -> "MouseHabits":
+        trackpad = rng.random() < 0.4
+        screen, window, dpr = rng.choice([("1440x900", "1440x815", 2), ("1512x982", "1512x865", 2),
+                                          ("1920x1080", "1920x969", 1), ("2560x1440", "1680x1000", 1.5),
+                                          ("1536x864", "1536x730", 1.25)])
+        return MouseHabits(
+            device="trackpad" if trackpad else "mouse",
+            sample_hz=60.0 if trackpad else rng.choice([60.0, 125.0, 125.0, 250.0]),
+            fitts_a=rng.uniform(150, 320) if trackpad else rng.uniform(80, 220),
+            fitts_b=rng.uniform(140, 240) if trackpad else rng.uniform(90, 190),
+            peak_at=rng.uniform(0.35, 0.5),
+            bow=rng.uniform(0.02, 0.09) * rng.choice([-1, 1]),
+            aim_sd=rng.uniform(0.15, 0.45),
+            overshoot_prob=rng.uniform(0.05, 0.35),
+            tremor_px=rng.uniform(0.2, 0.9),
+            click_wait_ms=rng.uniform(60, 220),
+            press_ms=rng.uniform(70, 150),
+            slider_aim_px=rng.uniform(1.5, 6.0),
+            slider_tolerance=rng.choice([0, 0, 1, 1, 2]),
+            trace_speed=rng.uniform(0.2, 0.32) if trackpad else rng.uniform(0.25, 0.6),
+            trace_wobble_px=rng.uniform(2, 11),
+            corner_slowdown=rng.uniform(0.15, 0.6),
+            excursion_prob=rng.uniform(0.0, 0.35),
+            release_prob=rng.uniform(0.0, 0.25),
+            screen=screen, window=window, dpr=dpr,
+        )
+
+    @staticmethod
+    def neutral() -> "MouseHabits":
+        return MouseHabits(device="mouse", sample_hz=125.0, fitts_a=150, fitts_b=140, peak_at=0.43, bow=0.05,
+                           aim_sd=0.3, overshoot_prob=0.15, tremor_px=0.5, click_wait_ms=120, press_ms=100,
+                           slider_aim_px=3.0, slider_tolerance=1, trace_speed=0.35, trace_wobble_px=6,
+                           corner_slowdown=0.35, excursion_prob=0.1, release_prob=0.1,
+                           screen="1920x1080", window="1920x969", dpr=1)
 
 
 def lognormal(rng: random.Random, mean: float, std: float) -> float:
@@ -460,11 +528,522 @@ def paragraph_events(typist: Typist, creds: Credentials, start_ms: float, conten
     return log.ordered()
 
 
+# --------------------------------------------------------------------------- fare testleri
+
+# Düzen frontend/src/bank/tests/mouse/mouse.js ve backend MouseLayout ile aynı (test_synthetic_tools denetler).
+# Koordinatlar test alanının pikseli; olaylarda alana göre 0–1, 4 ondalık (recorder.js formatPoint).
+ARENA = (800, 500)
+SLIDER_ARENA = (800, 240)
+TARGETS = [  # x, y, çap
+    (400, 250, 48), (536, 217, 24), (344, 162, 30), (105, 458, 52), (459, 320, 72), (200, 342, 52),
+    (534, 161, 24), (673, 149, 72), (539, 190, 52), (736, 442, 44), (547, 264, 24), (197, 116, 36),
+    (393, 287, 36), (619, 415, 72), (757, 391, 36),
+]
+SLIDER_TARGETS = [79, 39, 60, 27, 75]
+SLIDER_MIN, SLIDER_MAX, SLIDER_LEFT, SLIDER_RIGHT, SLIDER_Y, SLIDER_THUMB = 0, 100, 100, 700, 140, 28
+SLIDER_CONFIRM = (620, 184, 140, 40)  # sol üst x, y, genişlik, yükseklik
+TRACE_CONTROL = [(70, 400), (180, 130), (320, 360), (450, 120), (590, 370), (730, 110)]
+TRACE_START_RADIUS, TRACE_ON_PATH, TRACE_OFF_PATH, TRACE_LOOK_AHEAD, TRACE_PER_SEGMENT = 26, 30, 45, 12, 40
+
+Point = tuple[float, float]
+
+
+def trace_path(control: list[Point] = TRACE_CONTROL, per_segment: int = TRACE_PER_SEGMENT) -> list[Point]:
+    """mouse.js tracePath: kontrol noktalarından geçen uniform Catmull-Rom eğrisi."""
+    pts = control
+    at = lambda i: pts[max(0, min(len(pts) - 1, i))]  # noqa: E731
+    out = []
+    for i in range(len(pts) - 1):
+        p0, p1, p2, p3 = at(i - 1), at(i), at(i + 1), at(i + 2)
+        for k in range(per_segment):
+            t = k / per_segment
+            t2, t3 = t * t, t * t * t
+            f = lambda a, b, c, d: 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2  # noqa: E731
+                                          + (-a + 3 * b - 3 * c + d) * t3)
+            out.append((f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])))
+    out.append(pts[-1])
+    return out
+
+
+TRACE_PATH = trace_path()
+
+
+def js_round(v: float) -> int:
+    """JavaScript Math.round (yarımlar yukarı); Python round bankacı yuvarlaması yapar."""
+    return math.floor(v + 0.5)
+
+
+def slider_value(x: float) -> int:
+    ratio = min(1.0, max(0.0, (x - SLIDER_LEFT) / (SLIDER_RIGHT - SLIDER_LEFT)))
+    return js_round(SLIDER_MIN + ratio * (SLIDER_MAX - SLIDER_MIN))
+
+
+def slider_x(value: float) -> float:
+    return SLIDER_LEFT + (value - SLIDER_MIN) / (SLIDER_MAX - SLIDER_MIN) * (SLIDER_RIGHT - SLIDER_LEFT)
+
+
+def distance_to_path(p: Point, path: list[Point] = TRACE_PATH) -> float:
+    best = math.inf
+    for (ax, ay), (bx, by) in zip(path, path[1:]):
+        dx, dy = bx - ax, by - ay
+        len2 = dx * dx + dy * dy
+        t = 0.0 if len2 == 0 else max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / len2))
+        best = min(best, math.hypot(p[0] - (ax + t * dx), p[1] - (ay + t * dy)))
+    return best
+
+
+def trace_step(p: Point, progress: int, path: list[Point] = TRACE_PATH) -> tuple[int, bool]:
+    """mouse.js traceStep: yeni ilerleme ve yoldan çıkılmış mı (uyarı)."""
+    d = distance_to_path(p, path)
+    near_i, near_d = progress, math.inf
+    for i in range(max(0, progress), min(len(path) - 1, progress + TRACE_LOOK_AHEAD) + 1):
+        di = math.dist(p, path[i])
+        if di < near_d:
+            near_i, near_d = i, di
+    nxt = max(progress, near_i) if d <= TRACE_ON_PATH and near_d <= TRACE_ON_PATH else progress
+    return nxt, d > TRACE_OFF_PATH
+
+
+def trace_done(progress: int, path: list[Point] = TRACE_PATH) -> bool:
+    return progress >= len(path) - 2
+
+
+class Pointer:
+    """Alandaki işaretçi: MouseArena'nın kaydettiği olaylar (POINTER_*), alan pikselinde konum ve zaman.
+
+    Konum olaya 4 ondalıkla normalize yazılır; testin mantığı (isabet, slider değeri, çizgide ilerleme)
+    tarayıcıdaki gibi işaretçinin konumuyla, sunucunun okuyacağı değerden yürütülür.
+    """
+
+    def __init__(self, log: EventLog, typist: Typist, size: tuple[int, int], start: Point):
+        self.log, self.rng, self.size, self.pos = log, typist.rng, size, start
+        self.habits = typist.persona.mouse or MouseHabits.neutral()
+        self.drift = typist.drift
+        self.typed = False  # POINTER_TYPE yazıldı mı (ilk işaretçi olayında)
+
+    def _value(self, p: Point) -> tuple[str, Point]:
+        w, h = self.size
+        x, y = min(max(p[0], -40.0), w + 40.0), min(max(p[1], -40.0), h + 40.0)  # yakalama: alanın biraz dışı
+        text = f"{x / w:.4f},{y / h:.4f}"
+        nx, ny = (float(v) for v in text.split(","))
+        return text, (nx * w, ny * h)
+
+    def _emit(self, kind: str, p: Point) -> Point:
+        if not self.typed:
+            self.log.emit("POINTER_TYPE", "mouse")  # trackpad da tarayıcıya "mouse" olarak görünür
+            self.typed = True
+        text, seen = self._value(p)
+        self.log.emit(kind, text)
+        self.pos = seen
+        return seen
+
+    def interval(self) -> float:
+        return 1000.0 / self.habits.sample_hz * self.rng.uniform(0.8, 1.2)
+
+    def jitter(self) -> Point:
+        t = self.habits.tremor_px
+        return self.rng.gauss(0, t), self.rng.gauss(0, t)
+
+    def duration(self, distance: float, width: float) -> float:
+        """Fitts yasası: a + b × log2(D/W + 1), oturumun ritmi ve küçük bir rastgelelikle."""
+        h = self.habits
+        fid = math.log2(distance / max(width, 1.0) + 1)
+        return max(90.0, (h.fitts_a + h.fitts_b * fid) * self.drift * self.rng.uniform(0.92, 1.08))
+
+    def move(self, end: Point, duration: float, bow: float | None = None) -> Point:
+        """Çan biçimli hız profiliyle (minimum-jerk, tepe noktası kişiye göre önde) hafif yaylı hareket."""
+        h = self.habits
+        start = self.pos
+        dx, dy = end[0] - start[0], end[1] - start[1]
+        dist = math.hypot(dx, dy)
+        nx, ny = (-dy / dist, dx / dist) if dist else (0.0, 0.0)
+        bend = (h.bow if bow is None else bow) * dist * self.rng.uniform(0.6, 1.4)
+        warp = math.log(0.5) / math.log(h.peak_at)  # u = tau^warp: hız tepesi peak_at'e kayar
+        t = 0.0
+        while True:
+            t += self.interval()
+            tau = min(1.0, t / duration)
+            u = tau ** warp
+            s = 10 * u ** 3 - 15 * u ** 4 + 6 * u ** 5
+            lateral = math.sin(math.pi * s) * bend
+            jx, jy = self.jitter() if tau < 1.0 else (0.0, 0.0)
+            p = (start[0] + dx * s + nx * lateral + jx, start[1] + dy * s + ny * lateral + jy)
+            self._emit_at("POINTER_MOVE", p, t)
+            if tau >= 1.0:
+                break
+        self.log.wait(t)
+        return self.pos
+
+    def _emit_at(self, kind: str, p: Point, offset: float) -> Point:
+        saved = self.log.clock
+        self.log.clock = saved + offset
+        seen = self._emit(kind, p)
+        self.log.clock = saved
+        return seen
+
+    def hover(self, ms: float) -> None:
+        """Hedefin üstünde bekleme. El dururken fare olay göndermez; ara sıra tek, çok küçük bir kayma olur."""
+        if ms > 80 and self.rng.random() < 0.3:
+            base = self.pos
+            self._emit_at("POINTER_MOVE", (base[0] + self.rng.choice([-1, 1]) * 0.3, base[1]),
+                          self.rng.uniform(20, ms - 20))
+        self.log.wait(ms)
+
+    def down(self) -> Point:
+        return self._emit("POINTER_DOWN", self.pos)
+
+    def up(self) -> Point:
+        return self._emit("POINTER_UP", self.pos)
+
+    def device_event(self, choice_size: tuple[int, int]) -> None:
+        h = self.habits
+        w, ht = choice_size
+        dpr = f"{h.dpr:g}"
+        self.log.emit("MOUSE_DEVICE", f"choice={h.device};screen={h.screen};dpr={dpr};window={h.window};"
+                                      f"arena={w}x{ht};arenaPx={w}x{ht}")
+
+
+def _enter_point(rng: random.Random, size: tuple[int, int]) -> Point:
+    """İşaretçi alana "Başla" düğmesinin olduğu alttan girer."""
+    return rng.uniform(0.3, 0.7) * size[0], size[1] - rng.uniform(1, 6)
+
+
+def target_events(typist: Typist, creds: Credentials, start_ms: float, content: str | None = None) -> list[dict]:
+    """MOUSE_TARGET: 15 daireye sırayla basma (bank/tests/mouse/TargetTest.jsx).
+
+    Her hareketin süresi Fitts yasasıyla, varış noktası hedef yarıçapına göre saçılır; ara sıra hedef aşılıp
+    geri dönülür (iki alt hareket). Dairenin dışına basmak TARGET_MISS: daire yerinde kalır, yeniden basılır.
+    """
+    rng = typist.rng
+    log = EventLog(clock=start_ms)
+    log.wait(lognormal(rng, 3500, 1200))                                 # talimat, "Başla"
+    ptr = Pointer(log, typist, ARENA, _enter_point(rng, ARENA))
+    h = ptr.habits
+    ptr.device_event(ARENA)
+    log.emit("TARGET_SHOWN", "0")
+    log.wait(lognormal(rng, 450, 150))                                   # ilk daireyi görme
+    for index, (tx, ty, d) in enumerate(TARGETS):
+        spread = h.aim_sd
+        for attempt in range(5):
+            r = d / 2
+            aim = (tx + rng.gauss(0, spread * r), ty + rng.gauss(0, spread * r)) if attempt < 4 else (tx, ty)
+            dist = math.dist(ptr.pos, aim)
+            if attempt == 0 and dist > 2 * d and rng.random() < h.overshoot_prob:
+                ux, uy = (aim[0] - ptr.pos[0]) / dist, (aim[1] - ptr.pos[1]) / dist
+                beyond = rng.uniform(0.3, 0.9) * d
+                ptr.move((aim[0] + ux * beyond, aim[1] + uy * beyond), ptr.duration(dist + beyond, d))
+                log.wait(lognormal(rng, 90, 30))                         # aşmayı fark etme
+                ptr.move(aim, ptr.duration(beyond, d) * 0.8, bow=h.bow * 0.5)
+            else:
+                ptr.move(aim, ptr.duration(dist, d))
+            ptr.hover(lognormal(rng, h.click_wait_ms, h.click_wait_ms * 0.3))
+            seen = ptr.down()
+            hit = math.dist(seen, (tx, ty)) <= r
+            if hit:
+                log.emit("TARGET_HIT", str(index))
+                if index + 1 < len(TARGETS):
+                    log.emit("TARGET_SHOWN", str(index + 1))
+            else:
+                log.emit("TARGET_MISS", str(index))
+            ptr.hover(lognormal(rng, h.press_ms, h.press_ms * 0.25))
+            ptr.up()
+            if hit:
+                break
+            log.wait(lognormal(rng, 220, 70))                            # ıskalamayı fark etme
+            spread *= 0.5
+        log.wait(lognormal(rng, 160, 50))                                # sıradaki daireyi görme
+    return log.ordered()
+
+
+def slider_events(typist: Typist, creds: Credentials, start_ms: float, content: str | None = None) -> list[dict]:
+    """MOUSE_SLIDER: 5 denemede tutamacı hedef değere sürükleyip bırakma, "Tamam" (SliderTest.jsx).
+
+    Bırakma noktası saçılır; ara sıra hedef aşılıp aynı sürüklemede geri gelinir. Değer kişinin kabul ettiği
+    farktan uzaksa tutamaç yeniden tutulup düzeltilir (bırakma sonrası düzeltme). Değerler tarayıcıdaki gibi
+    imlecin konumundan hesaplanır.
+    """
+    rng = typist.rng
+    log = EventLog(clock=start_ms)
+    log.wait(lognormal(rng, 3500, 1200))
+    ptr = Pointer(log, typist, SLIDER_ARENA, _enter_point(rng, SLIDER_ARENA))
+    h = ptr.habits
+    ptr.device_event(SLIDER_ARENA)
+    log.emit("SLIDER_TARGET", f"0:{SLIDER_TARGETS[0]}")
+    for trial, target in enumerate(SLIDER_TARGETS):
+        log.wait(lognormal(rng, 600, 200))                               # hedef değeri okuma
+        value = SLIDER_MIN
+        for attempt in range(4):
+            thumb = (slider_x(value), float(SLIDER_Y))
+            grab = (thumb[0] + max(-9.0, min(9.0, rng.gauss(0, 4))), thumb[1] + max(-9.0, min(9.0, rng.gauss(0, 3))))
+            ptr.move(grab, ptr.duration(math.dist(ptr.pos, grab), SLIDER_THUMB))
+            ptr.hover(lognormal(rng, h.click_wait_ms, h.click_wait_ms * 0.3))
+            seen = ptr.down()
+            if math.dist(seen, thumb) > SLIDER_THUMB / 2 + 6:  # tutamacı ıskaladı: tarayıcı yok sayar
+                ptr.hover(lognormal(rng, h.press_ms, 25))
+                ptr.up()
+                continue
+            log.emit("SLIDER_GRAB", str(trial))
+            offset = seen[0] - slider_x(value)
+            goal_x = slider_x(target) + offset + rng.gauss(0, h.slider_aim_px if attempt == 0 else h.slider_aim_px / 2)
+            goal = (goal_x, SLIDER_Y + rng.gauss(0, 3))
+            dist = abs(goal_x - ptr.pos[0])
+            if attempt == 0 and dist > 120 and rng.random() < h.overshoot_prob:
+                sign = 1 if goal_x > ptr.pos[0] else -1
+                past = (goal_x + sign * rng.uniform(10, 36), goal[1] + rng.gauss(0, 2))
+                ptr.move(past, ptr.duration(dist, 12) * 1.1, bow=h.bow * 0.3)
+                log.wait(lognormal(rng, 110, 40))
+                ptr.move(goal, ptr.duration(abs(past[0] - goal_x), 12), bow=0.0)
+            else:
+                ptr.move(goal, ptr.duration(dist, 12) * 1.1, bow=h.bow * 0.3)
+            ptr.hover(lognormal(rng, 140, 50))                           # değeri okuma
+            seen = ptr.up()
+            value = slider_value(seen[0] - offset)
+            log.emit("SLIDER_RELEASE", f"{trial}:{value}:{target}")
+            if abs(value - target) <= h.slider_tolerance:
+                break
+            log.wait(lognormal(rng, 350, 120))                           # farkı görme
+        cx, cy, cw, chh = SLIDER_CONFIRM
+        press = (cx + cw * rng.uniform(0.25, 0.75), cy + chh * rng.uniform(0.3, 0.7))
+        ptr.move(press, ptr.duration(math.dist(ptr.pos, press), min(cw, chh)))
+        ptr.hover(lognormal(rng, h.click_wait_ms, h.click_wait_ms * 0.3))
+        ptr.down()
+        log.emit("SLIDER_CONFIRM", f"{trial}:{value}:{target}")
+        if trial + 1 < len(SLIDER_TARGETS):
+            log.emit("SLIDER_TARGET", f"{trial + 1}:{SLIDER_TARGETS[trial + 1]}")
+        ptr.hover(lognormal(rng, h.press_ms, h.press_ms * 0.25))
+        ptr.up()
+    return log.ordered()
+
+
+def _path_geometry(path: list[Point]) -> tuple[list[float], list[float]]:
+    """Yol boyunca birikimli uzunluk ve her örnekteki dönüş (0 düz – 1 keskin)."""
+    lengths = [0.0]
+    for a, b in zip(path, path[1:]):
+        lengths.append(lengths[-1] + math.dist(a, b))
+    turn = [0.0] * len(path)
+    for i in range(1, len(path) - 1):
+        a1 = math.atan2(path[i][1] - path[i - 1][1], path[i][0] - path[i - 1][0])
+        a2 = math.atan2(path[i + 1][1] - path[i][1], path[i + 1][0] - path[i][0])
+        turn[i] = abs((a2 - a1 + math.pi) % (2 * math.pi) - math.pi)
+    peak = max(turn) or 1.0
+    return lengths, [min(1.0, t / peak) for t in turn]
+
+
+TRACE_LENGTHS, TRACE_TURN = _path_geometry(TRACE_PATH)
+
+
+def _on_path(arc: float) -> tuple[Point, Point, float]:
+    """Yay uzunluğundaki nokta, normali ve dönüş miktarı."""
+    arc = max(0.0, min(TRACE_LENGTHS[-1], arc))
+    i = max(0, min(len(TRACE_PATH) - 2, bisect.bisect_right(TRACE_LENGTHS, arc) - 1))
+    a, b = TRACE_PATH[i], TRACE_PATH[i + 1]
+    seg = TRACE_LENGTHS[i + 1] - TRACE_LENGTHS[i] or 1.0
+    f = (arc - TRACE_LENGTHS[i]) / seg
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    n = math.hypot(dx, dy) or 1.0
+    turn = TRACE_TURN[i] * (1 - f) + TRACE_TURN[i + 1] * f
+    return (a[0] + dx * f, a[1] + dy * f), (-dy / n, dx / n), turn
+
+
+def trace_events(typist: Typist, creds: Credentials, start_ms: float, content: str | None = None) -> list[dict]:
+    """MOUSE_TRACE: "Başla"ya basılı tutup çizgiyi bitişe kadar izleme (TraceTest.jsx).
+
+    Hız kişiye göre; dönemeçlerde yavaşlar, başta hızlanır. Çizgiden yavaş bir salınımla ve titremeyle sapar;
+    bazı kişiler bir kez yoldan çıkıp (uyarı) döner, bazıları bitişten önce bırakıp kaldığı yerden sürdürür.
+    İlerleme ve uyarılar tarayıcıdaki traceStep ile aynı kuralla hesaplanır.
+    """
+    rng = typist.rng
+    log = EventLog(clock=start_ms)
+    log.wait(lognormal(rng, 3500, 1200))
+    ptr = Pointer(log, typist, ARENA, _enter_point(rng, ARENA))
+    h = ptr.habits
+    ptr.device_event(ARENA)
+    start = (TRACE_PATH[0][0] + rng.gauss(0, 5), TRACE_PATH[0][1] + rng.gauss(0, 5))
+    ptr.move(start, ptr.duration(math.dist(ptr.pos, start), 2 * TRACE_START_RADIUS))
+    ptr.hover(lognormal(rng, h.click_wait_ms, h.click_wait_ms * 0.3))
+    ptr.down()
+    log.emit("TRACE_START", "0")
+
+    total = TRACE_LENGTHS[-1]
+    waves = [(rng.uniform(0.4, 1.6) / 1000, rng.uniform(0, 2 * math.pi), rng.uniform(0.3, 1.0)) for _ in range(3)]
+    weight = sum(w for _, _, w in waves)
+    release_at = rng.uniform(0.3, 0.8) * total if rng.random() < h.release_prob else None
+    excursion_at = rng.uniform(0.2, 0.8) * total if rng.random() < h.excursion_prob else None
+    excursion_side = rng.choice([-1, 1])
+    progress, off, arc, t, since_start = 0, False, 0.0, 0.0, 0.0
+    speed = h.trace_speed * rng.uniform(0.9, 1.1) / typist.drift
+    while True:
+        dt = ptr.interval()
+        t += dt
+        since_start += dt
+        base, normal, turn = _on_path(arc)
+        ramp = min(1.0, 0.25 + since_start / 400)                        # başta hızlanma
+        bump = 0.0
+        if excursion_at is not None and arc >= excursion_at:
+            phase = (arc - excursion_at) / 60                            # ~60 px'lik yolda çık ve dön
+            if phase < 1:
+                bump = excursion_side * rng.uniform(52, 62) * math.sin(math.pi * phase)
+            else:
+                excursion_at = None
+        slow = 0.25 if bump else 1.0                                     # çıkınca yavaşlar, yolu bekletir
+        surge = 1 + 0.3 * math.sin(2 * math.pi * waves[0][0] * 1.7 * t + waves[1][1])  # hız dalgalanması
+        arc = min(total, arc + speed * surge * (1 - h.corner_slowdown * math.sqrt(turn)) * ramp * slow * dt)
+        sway = h.trace_wobble_px * sum(w * math.sin(2 * math.pi * f * t + ph) for f, ph, w in waves) / weight
+        jx, jy = ptr.jitter()
+        point = (base[0] + normal[0] * (sway + bump) + jx, base[1] + normal[1] * (sway + bump) + jy)
+        log.wait(dt)
+        seen = ptr._emit("POINTER_MOVE", point)
+        nxt, now_off = trace_step(seen, progress)
+        if now_off != off:
+            off = now_off
+            log.emit("TRACE_OFF_PATH" if off else "TRACE_BACK", str(progress))
+        progress = nxt
+        if trace_done(progress):
+            log.emit("TRACE_END", str(progress))
+            break
+        if release_at is not None and arc >= release_at and not off:
+            release_at = None
+            ptr.up()
+            log.emit("TRACE_RELEASE", str(progress))
+            log.wait(lognormal(rng, 600, 200))                           # bıraktığını fark edip dönme
+            anchor = TRACE_PATH[progress]
+            again = (anchor[0] + rng.gauss(0, 4), anchor[1] + rng.gauss(0, 4))
+            ptr.move(again, ptr.duration(math.dist(ptr.pos, again), TRACE_ON_PATH))
+            ptr.hover(lognormal(rng, h.click_wait_ms, h.click_wait_ms * 0.3))
+            ptr.down()
+            log.emit("TRACE_START", str(progress))
+            arc, since_start, off = TRACE_LENGTHS[progress], 0.0, False
+        if t > 60_000:
+            raise AssertionError("çizgi takibi bitmedi (üreteç hatası)")
+    ptr.hover(lognormal(rng, 180, 60))
+    ptr.up()
+    return log.ordered()
+
+
+# Fare testlerinde BOT_MOUSE kuralının karşılığı (backend MouseSignals): hareketlerin yol hatası medyanı
+# < 1 px VE hız değişkenliği medyanı < 0,1 ise bot sayılır. Hareket: hedefte iki isabet arası, slider'da bir
+# sürükleme, çizgide 500 ms'lik dilimler; 50 px'ten kısa yollar sayılmaz.
+BOT_MOUSE_MIN_MOVES = 3
+BOT_MOUSE_PATH_PX = 1.0
+BOT_MOUSE_CV = 0.1
+RESAMPLE_MS = 10
+REST_SPEED = 0.02
+
+
+def _arena_size(events: list[dict]) -> tuple[float, float]:
+    for e in events:
+        if e["eventType"] == "MOUSE_DEVICE":
+            w, h = dict(kv.split("=", 1) for kv in e["value"].split(";"))["arena"].split("x")
+            return float(w), float(h)
+    return ARENA
+
+
+def _resample(points: list[tuple[int, float, float]]) -> list[tuple[int, float, float]]:
+    clean: list[tuple[int, float, float]] = []
+    for p in points:
+        if clean and p[0] < clean[-1][0]:
+            continue
+        if clean and p[0] == clean[-1][0]:
+            clean[-1] = p
+        else:
+            clean.append(p)
+    if len(clean) < 2:
+        return clean
+    out, j = [], 0
+    for t in range(clean[0][0], clean[-1][0] + 1, RESAMPLE_MS):
+        while j < len(clean) - 2 and clean[j + 1][0] < t:
+            j += 1
+        a, b = clean[j], clean[j + 1]
+        f = 1.0 if b[0] == a[0] else max(0.0, min(1.0, (t - a[0]) / (b[0] - a[0])))
+        out.append((t, a[1] + f * (b[1] - a[1]), a[2] + f * (b[2] - a[2])))
+    return out
+
+
+def _length(points) -> float:
+    return sum(math.hypot(b[1] - a[1], b[2] - a[2]) for a, b in zip(points, points[1:]))
+
+
+def _moving_cv(resampled) -> float:
+    speeds = [math.hypot(b[1] - a[1], b[2] - a[2]) / max(1, b[0] - a[0]) for a, b in zip(resampled, resampled[1:])]
+    while speeds and speeds[0] < REST_SPEED:
+        speeds.pop(0)
+    while speeds and speeds[-1] < REST_SPEED:
+        speeds.pop()
+    if not speeds:
+        return 0.0
+    mean = sum(speeds) / len(speeds)
+    return 0.0 if mean == 0 else math.sqrt(sum((s - mean) ** 2 for s in speeds) / len(speeds)) / mean
+
+
+def _chord_rms(resampled) -> float:
+    if len(resampled) < 3:
+        return 0.0
+    (_, ax, ay), (_, bx, by) = resampled[0], resampled[-1]
+    dx, dy = bx - ax, by - ay
+    n = math.hypot(dx, dy)
+    ds = [math.hypot(x - ax, y - ay) if n == 0 else abs(dy * (x - ax) - dx * (y - ay)) / n for _, x, y in resampled]
+    return math.sqrt(sum(d * d for d in ds) / len(ds))
+
+
+def mouse_signals(events: list[dict]) -> tuple[int, float, float] | None:
+    """(hareket sayısı, yol hatası medyanı px, hız CV medyanı); fare testi değilse None."""
+    kinds = {e["eventType"] for e in events}
+    if not kinds & {"TARGET_HIT", "SLIDER_GRAB", "TRACE_START"}:
+        return None
+    w, h = _arena_size(events)
+    moves: list[list] = []
+    trace = "TRACE_START" in kinds
+    current: list | None = None
+    for e in events:
+        kind = e["eventType"]
+        if kind in ("POINTER_MOVE", "POINTER_DOWN", "POINTER_UP"):
+            x, y = (float(v) for v in e["value"].split(","))
+            if current is not None:
+                current.append((e["timestamp"], x * w, y * h))
+        if kind == "TARGET_HIT":
+            if current is not None:
+                moves.append(current)
+            current = [current[-1]] if current else []
+        elif kind in ("SLIDER_GRAB", "TRACE_START"):
+            current = []
+        elif kind in ("SLIDER_RELEASE", "TRACE_END", "TRACE_RELEASE") and current is not None:
+            moves.append(current)
+            current = None
+    errors, cvs = [], []
+    for points in moves:
+        resampled = _resample(points)
+        if trace:
+            per = 500 // RESAMPLE_MS
+            for i in range(0, len(resampled) - per + 1, per):
+                window = resampled[i:i + per]
+                if _length(window) < 50:
+                    continue
+                errors.append(math.sqrt(sum(distance_to_path((x, y)) ** 2 for _, x, y in window) / len(window)))
+                cvs.append(_moving_cv(window))
+        elif _length(points) >= 50:
+            errors.append(_chord_rms(resampled))
+            cvs.append(_moving_cv(resampled))
+    if not errors:
+        return 0, 0.0, 0.0
+    return len(errors), statistics.median(errors), statistics.median(cvs)
+
+
+def bot_like_mouse(events: list[dict]) -> bool:
+    signals = mouse_signals(events)
+    if signals is None:
+        return False
+    n, error, cv = signals
+    return n >= BOT_MOUSE_MIN_MOVES and error < BOT_MOUSE_PATH_PX and cv < BOT_MOUSE_CV
+
+
 # Segment adı → üretici. Yeni testler buraya eklenir; imza aynı kalır:
 # (typist, credentials, başlangıç zamanı ms, segment içeriği) → olay listesi
 SEGMENT_GENERATORS: dict[str, Callable[[Typist, Credentials, float, str | None], list[dict]]] = {
     "LOGIN": login_events,
     "PARAGRAPH": paragraph_events,
+    "MOUSE_TARGET": target_events,
+    "MOUSE_SLIDER": slider_events,
+    "MOUSE_TRACE": trace_events,
 }
 
 
@@ -512,6 +1091,8 @@ def password_hesitation(events: list[dict]) -> int | None:
 
 
 def check_human(events: list[dict]) -> None:
+    if bot_like_mouse(events):
+        raise AssertionError(f"üretilen oturum BOT_MOUSE kuralını tetikliyor: {mouse_signals(events)}")
     bots = bot_like_fields(events)
     if bots:
         raise AssertionError(f"üretilen oturum BOT_TYPING kuralını tetikliyor: {bots}")
@@ -684,8 +1265,10 @@ def main(argv: list[str] | None = None) -> int:
         p.error("--attacks negatif olamaz")
 
     rng = random.Random(args.seed)
-    # Paragraf alışkanlıkları ayrı diziden: LOGIN olaylarının rastgele dizisi değişmesin
-    personas = [replace(Persona.sample(rng), paragraph=ParagraphHabits.sample(random.Random(f"{args.seed}:paragraph:{i}")))
+    # Paragraf ve fare alışkanlıkları ayrı dizilerden: LOGIN olaylarının rastgele dizisi değişmesin
+    personas = [replace(Persona.sample(rng),
+                        paragraph=ParagraphHabits.sample(random.Random(f"{args.seed}:paragraph:{i}")),
+                        mouse=MouseHabits.sample(random.Random(f"{args.seed}:mouse:{i}")))
                 for i in range(args.users)]
     codes = [participant_code(i, args.users) for i in range(args.users)]
     structures = [make_password(rng) for _ in range(args.users)]
@@ -701,7 +1284,14 @@ def main(argv: list[str] | None = None) -> int:
         check_human(sample)
         flights = field_flights(sample)
         print(f"Örnek LOGIN ({codes[0]}): {len(sample)} olay, şifre geçişleri ort. "
-              f"{sum(flights['password']) / len(flights['password']):.0f} ms; API'ye bir şey gönderilmedi.")
+              f"{sum(flights['password']) / len(flights['password']):.0f} ms")
+        for name in ("MOUSE_TARGET", "MOUSE_SLIDER", "MOUSE_TRACE"):
+            events = SEGMENT_GENERATORS[name](Typist(personas[0], random.Random(args.seed)), creds[0], 0)
+            check_human(events)
+            moves, error, cv = mouse_signals(events)
+            print(f"Örnek {name}: {len(events)} olay, {(events[-1]['timestamp'] - events[0]['timestamp']) / 1000:.1f} sn, "
+                  f"yol hatası {error:.1f} px, hız CV {cv:.2f} ({personas[0].mouse.device})")
+        print("API'ye bir şey gönderilmedi.")
         return 0
 
     if envfile.get("DB_URL"):
