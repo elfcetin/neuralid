@@ -272,6 +272,32 @@ LOCAL_DB_PASSWORD=<yerel Docker şifresi>
 
 **Yerel Docker'a dönmek.** `.env`'de `DB_URL`, `DB_USER`, `DB_PASSWORD` satırlarının üçünü de `#` ile kapatın ve backend'i yeniden başlatın; açılışta `Veritabanı: yerel (localhost:5432/neuralid)` görünmeli. Yalnızca `DB_URL`'i kapatırsanız backend yerel Docker'a Neon kullanıcısıyla bağlanmaya çalışır ve açılmaz. Yerel container: `docker compose up -d` (`LOCAL_DB_*` ile).
 
+### Yayına alma (katılımcıların erişeceği sunucu)
+
+**Yapı: tek servis.** Kökteki `Dockerfile` frontend'i (Vite) derleyip backend jar'ının içine (`classpath:/static`) koyar; Spring Boot hem `/api/**`'yi hem sayfaları aynı adresten sunar. Frontend'in kendi yolları (`/test`, `/admin`) `SpaForwardController` ile `index.html`'e yönlenir; yenileme ve doğrudan bağlantı çalışır. Aynı origin olduğu için CORS gerekmez; HTTPS'i barındırma platformu verir (`server.forward-headers-strategy=framework`: gerçek adres ve şema vekilin başlıklarından). Veritabanı Neon'dur (ortak veritabanı); platformda ayrı veritabanı yok.
+
+**Platform: Render (ücretsiz web servisi), `render.yaml`.** Frankfurt bölgesi (Neon da orada). Ücretsiz planın sınırları: 512 MB bellek (JVM'e %75), 15 dakika istek gelmezse servis uyur ve ilk istek ~1 dakika bekler. Pilot ve veri toplama günlerinde katılımcıya bağlantı göndermeden birkaç dakika önce adres bir kez açılmalı. Alternatifler: Railway (deneme kredisi), Fly.io (kart ister), okul sunucusu (aynı imaj: `docker run -p 8080:8080 --env-file .env neuralid`).
+
+**Kurulum (bir kez, repo sahibi ya da yetkili):**
+1. https://render.com → GitHub ile giriş → New → Blueprint → `elfcetin/neuralid` reposu (özel repo için Render'ın GitHub uygulamasına bu repoya erişim verilir). Render `render.yaml`'ı okur, `neuralid` servisini önerir.
+2. Ortam değişkenleri: `DB_URL` (`jdbc:postgresql://<neon-host>/neondb?sslmode=require`, `-pooler`'sız adres), `DB_USER`, `DB_PASSWORD` (Neon). `NEURALBANK_ADMIN_TOKEN`'ı Render rastgele üretir: Environment sekmesinden okunur, ekiple güvenli kanaldan paylaşılır (`generate.py` ve admin paneli bunu ister). `NEURALID_STRICT_STARTUP=true`: varsayılan token ile ortak veritabanına açılmaz.
+3. Apply → ilk derleme 5–10 dakika. Adres `https://neuralid-xxxx.onrender.com`; sağlık: `/api/health` (veritabanına dokunmaz), katılımcı bağlantısı `/test`, demo `/test?demo=1`, panel `/admin`.
+4. `render.yaml`'daki `branch` yayınlanan daldır (şimdilik `feature/cognitive-battery`); her push otomatik yayınlanır. Dal `main`'e alınınca `branch: main` yapılmalı.
+
+**Dikkat:**
+- Yayındaki backend açılırken Flyway migration'ları **ortak veritabanına** uygular (yukarıdaki kural): yayınlanan dala yalnızca yerelde denenmiş migration girmeli.
+- Neon bağlantı havuzu boşta bağlantı tutmaz (`hikari.minimum-idle=0`): servis uyanıkken bile Neon kullanılmayınca uykuya geçer, ücretsiz işlem saati korunur.
+- Frontend ayrı bir yerde barındırılırsa (ör. statik site): derlemede `VITE_API_BASE=https://<backend-adresi>`, backend'de `CORS_ALLOWED_ORIGINS=https://<frontend-adresi>` (virgülle birden çok). Varsayılan ikisi de boş: aynı origin, CORS kapalı.
+- Yerelde imajı denemek: `docker build -t neuralid .` sonra `docker run --rm -p 8080:8080 --env-file .env neuralid` → http://localhost:8080 (`.env` imaja girmez, `.dockerignore`).
+
+**Yedek.** Neon ücretsiz planda geri alma penceresi 6 saat; zamanlanmış snapshot yok (denendi: plan izin vermiyor). Elle snapshot alınabilir (Neon panelinde Backup & Restore; 2026-12-20'de `manual-2026-12-20-before-new-battery` alındı). Düzenli yedek `pg_dump` ile (macOS: `brew install libpq && brew link --force libpq`), depo kökünde:
+
+```
+PGSSLMODE=require PGPASSWORD="$(grep '^DB_PASSWORD=' .env | cut -d= -f2-)" pg_dump -h <neon-host> -U <neon-kullanici> -d neondb --no-owner -Fc -f ~/neuralid-yedek-$(date +%F).dump
+```
+
+Veri toplama süresince her gün bir dosya; dosyalar ekibin ortak sürücüsüne. Geri yükleme: `pg_restore --no-owner -d <hedef-bağlantı> <dosya>`.
+
 ---
 
 # NeuralBank planı (arşiv, `v2-neuralbank`)
