@@ -31,10 +31,23 @@ export class EventBuffer {
   }
 }
 
-// Olayları oturuma ≤ MAX_BATCH_SIZE'lık parçalar hâlinde, sırayla gönderir.
+// Parça başına deneme hakkı (Logger ile aynı). Sunucu (session_id, sequence_no) üzerinden idempotent: aynı
+// parçanın tekrarı sorun değil.
+export const MAX_SEND_ATTEMPTS = 3;
+
+// Olayları oturuma ≤ MAX_BATCH_SIZE'lık parçalar hâlinde, sırayla gönderir. Bir parça MAX_SEND_ATTEMPTS
+// denemede gönderilemezse hata fırlatır (çağıran segmenti kapatmaz).
 // send: Logger'daki ile aynı gönderici, ({ sessionID, events }) => Promise
 export async function sendBufferedEvents(sessionId, events, send) {
   for (let i = 0; i < events.length; i += MAX_BATCH_SIZE) {
-    await send({ sessionID: sessionId, events: events.slice(i, i + MAX_BATCH_SIZE) });
+    const body = { sessionID: sessionId, events: events.slice(i, i + MAX_BATCH_SIZE) };
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await send(body);
+        break;
+      } catch (err) {
+        if (attempt >= MAX_SEND_ATTEMPTS) throw err;
+      }
+    }
   }
 }

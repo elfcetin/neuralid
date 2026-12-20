@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../services/apiClient.js';
 import * as adminApi from '../services/adminApi.js';
 import {
-  ACTION_LABELS, MODE_LABELS, PROFILE_LABELS, SEGMENT_STATUS_LABELS, STATUS_LABELS, segmentLabel,
+  ACTION_LABELS, MODE_LABELS, PROFILE_LABELS, SEGMENT_STATUS_LABELS, STATUS_LABELS, deviceLabel, segmentLabel,
   formatDateTime, formatScore, genuineLabel, shortId,
 } from './format.js';
 import Logo from '../brand/Logo';
@@ -317,11 +317,13 @@ function SessionDetail({ token, bankSessionId, listLoaded, onUnauthorized, onClo
   );
 }
 
-// Segment özeti değeri: ms tam sayı, "%" (100 karakterde) ve oranlar Türkçe ondalıkla
+// Segment özeti değeri: ms ve px/sn tam sayı, "%" (100 karakterde) ve oranlar Türkçe ondalıkla; diğer birimler
+// (px, ms/bit) sayının arkasında
 function formatMetric({ value, unit }) {
-  if (unit === 'ms') return `${Math.round(value).toLocaleString('tr-TR')} ms`;
+  if (unit === 'ms' || unit === 'px/sn') return `${Math.round(value).toLocaleString('tr-TR')} ${unit}`;
   const text = value.toLocaleString('tr-TR', { maximumFractionDigits: unit === '%' ? 1 : 2 });
-  return unit === '%' ? `%${text}` : text;
+  if (unit === '%') return `%${text}`;
+  return unit ? `${text} ${unit}` : text;
 }
 
 function DetailBody({ detail }) {
@@ -335,6 +337,7 @@ function DetailBody({ detail }) {
         <dt>Kişi</dt><dd>{genuineLabel(s.genuine)}</dd>
         <dt>Veri</dt><dd>{s.synthetic ? <SyntheticTag /> : 'Gerçek katılımcı'}</dd>
         <dt>Mod</dt><dd>{MODE_LABELS[s.mode] ?? s.mode}</dd>
+        <dt>Cihaz</dt><dd>{deviceLabel(s)}</dd>
         <dt>Durum</dt><dd>{STATUS_LABELS[s.status] ?? s.status}{s.transferStatus ? ` · eski transfer: ${s.transferStatus}` : ''}{s.stepUpPassed ? ' · SMS doğrulandı' : ''}</dd>
         <dt>Son risk</dt><dd>{s.finalRisk ?? '—'}{s.finalAction ? ` · ${ACTION_LABELS[s.finalAction]}` : ''}</dd>
       </dl>

@@ -2,6 +2,7 @@ package neuralid.backend.service.extraction;
 
 import neuralid.backend.db.EventType;
 import neuralid.backend.db.NewInteractionEvent;
+import neuralid.backend.db.TaskType;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -19,17 +20,24 @@ import java.util.Set;
  * @param passwordHesitationMs şifre alanına odaklanmadan ilk tuşa kadar geçen süre; ölçülemiyorsa null
  * @param pasteCount           segmentteki tüm yapıştırmalar, alan bilinmese de (testlerin alanları
  *                             {@link BankField}'ta yoktur)
+ * @param mouse                fare testinde hareketlerin kusursuzluğu (BOT_MOUSE); diğer segmentlerde null
  */
 public record SegmentSignals(Set<BankField> pastedFields, Map<BankField, Typing> typing, Long passwordHesitationMs,
-                             int pasteCount) {
+                             int pasteCount, MouseSignals mouse) {
+
+    // Fare ölçümü olmayan (klavye) segment
+    public SegmentSignals(Set<BankField> pastedFields, Map<BankField, Typing> typing, Long passwordHesitationMs,
+                          int pasteCount) {
+        this(pastedFields, typing, passwordHesitationMs, pasteCount, null);
+    }
 
     // Bir alandaki flight'ların sayısı, ortalaması ve değişim katsayısı (std / ortalama; ortalama 0 ise 0)
     public record Typing(int flights, double meanMs, double cv) {
     }
 
-    public static SegmentSignals of(List<NewInteractionEvent> events) {
+    public static SegmentSignals of(TaskType segment, List<NewInteractionEvent> events) {
         return new SegmentSignals(pastedFields(events), typing(events), passwordHesitation(events),
-                (int) SegmentFeatures.pasteCount(events));
+                (int) SegmentFeatures.pasteCount(events), MouseSignals.of(segment, events));
     }
 
     // PASTE.value = "<alan>:<karakter sayısı>"

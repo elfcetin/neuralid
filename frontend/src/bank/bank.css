@@ -727,6 +727,26 @@
   background: var(--nid-primary-soft);
 }
 
+.slider-confirm {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--nid-radius-sm);
+  background: var(--nid-primary);
+  color: var(--nid-on-primary);
+  font-weight: 600;
+  user-select: none;
+  cursor: pointer;
+}
+
+.slider-confirm[aria-disabled="true"] {
+  background: var(--nid-border-strong);
+  color: var(--nid-text-muted);
+  cursor: default;
+}
+
 .slider-value,
 .slider-end {
   position: absolute;

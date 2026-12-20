@@ -1,7 +1,7 @@
 // Fare testlerinin sabitleri ve saf geometrisi (DOM'suz test edilir).
 //
 // Düzen herkes için AYNIDIR: hedefler, slider değerleri ve çizgi yolu burada sabit listedir. Listeler bir kez
-// sabit tohumla (mulberry32, tohum 20261220) üretilip buraya yazıldı; backend (Aşama B) aynı listeyi kullanır.
+// sabit tohumla (mulberry32, tohum 20261220) üretilip buraya yazıldı; backend MouseLayout aynı listeyi kullanır (MouseLayoutTest denetler).
 // Koordinatlar test alanının piksel cinsinden (sol üst köşe 0,0); kayıtta alana göre 0–1 normalize edilir.
 
 // Hedef tıklama ve çizgi takibi alanı (CSS piksel). Pencere bundan darsa test açılmaz, uyarı gösterilir.
@@ -23,9 +23,19 @@ export const TARGETS = Object.freeze([
   { x: 393, y: 287, d: 36 }, { x: 619, y: 415, d: 72 }, { x: 757, y: 391, d: 36 },
 ].map(Object.freeze));
 
-// Slider (MOUSE_SLIDER): 5 deneme; her denemede tutamaç 0'dan başlar, hedef değere sürüklenip bırakılır
+// Slider (MOUSE_SLIDER): 5 deneme; her denemede tutamaç 0'dan başlar, hedef değere sürüklenip bırakılır.
+// Bıraktıktan sonra yeniden tutup düzeltilebilir; denemeyi alanın içindeki "Tamam" bitirir (confirm: sol üst
+// köşe ve boyut, alan pikseli).
 export const SLIDER_TARGETS = Object.freeze([79, 39, 60, 27, 75]);
-export const SLIDER = Object.freeze({ min: 0, max: 100, trackLeft: 100, trackRight: 700, y: 140, thumb: 28 });
+export const SLIDER = Object.freeze({
+  min: 0, max: 100, trackLeft: 100, trackRight: 700, y: 140, thumb: 28,
+  confirm: Object.freeze({ x: 620, y: 184, width: 140, height: 40 }),
+});
+
+export function inConfirm(point) {
+  const { x, y, width, height } = SLIDER.confirm;
+  return point.x >= x && point.x <= x + width && point.y >= y && point.y <= y + height;
+}
 
 // Çizgi takibi (MOUSE_TRACE): yol bu kontrol noktalarından geçen Catmull-Rom eğrisidir
 export const TRACE_CONTROL = Object.freeze([

@@ -8,11 +8,11 @@ Durum: **1. adım (yapı dönüşümü) commit edildi (2e45884). 2. adım (görs
 
 ### Oturumun yapısı
 
-- **Oturum = LOGIN + sırayla N test.** Sıra `neuralbank.battery.tests` (virgülle TaskType adları; varsayılan `PARAGRAPH`: oturum = LOGIN → paragraf yazma. Boş bırakılırsa oturum yalnızca LOGIN). Her test bir `TaskType` ve kendi `FeatureExtractor`'ı; segment = `task_session` modeli değişmedi.
+- **Oturum = LOGIN + sırayla N test.** Sıra `neuralbank.battery.tests` (virgülle TaskType adları; varsayılan `PARAGRAPH,MOUSE_TARGET,MOUSE_SLIDER,MOUSE_TRACE`: oturum = LOGIN → paragraf yazma → hedef tıklama → slider → çizgi takibi. Boş bırakılırsa oturum yalnızca LOGIN). Her test bir `TaskType` ve kendi `FeatureExtractor`'ı; segment = `task_session` modeli değişmedi.
 - **Yeni test eklemek:** `TaskType` değeri + `FeatureExtractor` @Component + frontend bileşeni (`frontend/src/bank/tests.js`, adı `flow.js`'teki `SEGMENT_LABELS`) + `neuralbank.risk.weights.<TEST>` + task satırı ve CHECK değeri için yeni bir Flyway migration.
-- **Risk ağırlıkları** config'den (`neuralbank.risk.weights.<SEGMENT>`): LOGIN ve listedeki her test için tanımlı olmalı, bataryadakiler pozitif, toplamları 1 (±1e-6). `BatteryPlan` açılışta denetler; tutmazsa uygulama başlamaz. Varsayılan `LOGIN=0.4`, `PARAGRAPH=0.6`. Test eklenince LOGIN'in payı yeniden dağıtılmalı. Bataryada olmayan bir segmentin ağırlığı ancak 0 olabilir: varsayılan ayarlardan gelen anahtar silinemediği için başka bataryalı bir yapılandırma (ör. `BankApiIntegrationTest`) onu 0'lar.
+- **Risk ağırlıkları** config'den (`neuralbank.risk.weights.<SEGMENT>`): LOGIN ve listedeki her test için tanımlı olmalı, bataryadakiler pozitif, toplamları 1 (±1e-6). `BatteryPlan` açılışta denetler; tutmazsa uygulama başlamaz. Varsayılan `LOGIN=0.25`, `PARAGRAPH=0.30`, `MOUSE_TARGET=0.15`, `MOUSE_SLIDER=0.15`, `MOUSE_TRACE=0.15`. Test eklenince LOGIN'in payı yeniden dağıtılmalı. Bataryada olmayan bir segmentin ağırlığı ancak 0 olabilir: varsayılan ayarlardan gelen anahtar silinemediği için başka bataryalı bir yapılandırma (ör. `BankApiIntegrationTest`) onu 0'lar.
 - **Segment sırası** artık enum sırası değil, açılış sırası (`task_session.started_at`): risk motorundaki "önceki segmentler" ve admin sorguları buna göre. Eski 47 oturumda son karar iki sıralamada da aynı çıktı.
-- **Oturumun bitişi:** sıradaki son segment kapanınca oturum `COMPLETED` (varsayılan bataryada PARAGRAPH'tan, boş bataryada LOGIN'den sonra). `complete` cevabında `nextSegment` ve `sessionCompleted`. Arayüzdeki "Bitir" ayrıca `POST …/finish` çağırır (tekrarı sorun değil; segment kaldıysa 409 `SESSION_NOT_FINISHED`). Yarım bırakılmış (ABANDONED) segmenti olan oturum tamamlanmış sayılmaz.
+- **Oturumun bitişi:** sıradaki son segment kapanınca oturum `COMPLETED` (varsayılan bataryada MOUSE_TRACE'ten, boş bataryada LOGIN'den sonra). `complete` cevabında `nextSegment` ve `sessionCompleted`. Arayüzdeki "Bitir" ayrıca `POST …/finish` çağırır (tekrarı sorun değil; segment kaldıysa 409 `SESSION_NOT_FINISHED`). Yarım bırakılmış (ABANDONED) segmenti olan oturum tamamlanmış sayılmaz.
 - **Profil** oturumun COMPLETED olmasına bağlı değil: hesap sahibinin COLLECTION modundaki PROCESSED segmentlerinden kurulur (`BehaviorVectorRepository.findForParticipant`).
 - **Demo sonucu:** son segmentin kararı. ALLOW "Kimlik doğrulandı", STEP_UP "Şüpheli", BLOCK "Reddedildi". Transfer olmadığı için BLOCK da yalnızca sonuçtur, akış kesilmez. COLLECTION'da sonuç gösterilmez.
 - **SMS step-up** silinmedi, `neuralbank.step-up.enabled=false` ile kapalı: uç noktalar 409 `STEP_UP_DISABLED`, giriş cevabında `stepUpEnabled=false`, arayüz SMS ekranına gitmez. Açılırsa DEMO'da sırada test varken STEP_UP/BLOCK'ta SMS istenir. SMS geçilince yalnızca STEP_UP `ALLOW`'a döner, BLOCK kalır (eskiden transferden önceki BLOCK da `ALLOW` oluyordu; o kural transfere bağlıydı).
@@ -38,7 +38,7 @@ LOGIN segmenti (kullanıcı adı + şifre, yalnızca kategori ve zamanlama, BCry
 ### Testler
 
 - `BankApiIntegrationTest` genel mekanizmayı `neuralbank.battery.tests=DASHBOARD,TRANSFER` ile sınar: gerçek test olmadığı için extractor'ı hazır eski iki tip test yerine geçer (yalnızca test şemasında yeniden aktif). SMS orada açılarak sınanır.
-- `BatteryDefaultsIntegrationTest` varsayılan ayarlarla: batarya LOGIN → PARAGRAPH, SMS kapalı, V10 sonrası görevler (etkin metin "balıkçı"). Paragraf akışı (giriş → paragraf → Bitir → `COMPLETED`) ve admin özeti, paragrafta yapıştırma (`PASTE_IN_TEST`), eski metnin profilinin yenisiyle değiştirilmesi ve 5 profil oturumundan sonra toplam riskin iki segmentin ağırlıklı ortalaması olduğu (0,4 / 0,6) burada sınanır. `BankApiIntegrationTest`, `PARAGRAPH` ağırlığını 0'layarak eski `DASHBOARD,TRANSFER` bataryasıyla çalışır.
+- `ParagraphBatteryIntegrationTest` (eski adı `BatteryDefaultsIntegrationTest`) bataryayı `PARAGRAPH` ile sınırlayıp (0,4 / 0,6; fare testlerinin ağırlığı 0): batarya LOGIN → PARAGRAPH, SMS kapalı, V10 sonrası görevler (etkin metin "balıkçı"). Paragraf akışı (giriş → paragraf → Bitir → `COMPLETED`) ve admin özeti, paragrafta yapıştırma (`PASTE_IN_TEST`), eski metnin profilinin yenisiyle değiştirilmesi ve 5 profil oturumundan sonra toplam riskin iki segmentin ağırlıklı ortalaması olduğu (0,4 / 0,6) burada sınanır. `MouseBatteryIntegrationTest` varsayılan ayarlarla tam bataryayı sınar (aşağıda "Fare testleri"). `BankApiIntegrationTest`, `PARAGRAPH` ve fare testlerinin ağırlığını 0'layarak eski `DASHBOARD,TRANSFER` bataryasıyla çalışır.
 - Bütün testler yerel Docker'daki ayrı `neuralid_test` veritabanında çalışır; geliştirme ve ortak veritabanına bağlanmaz (aşağıda "Ortak veritabanı"). Entegrasyon testleri bu veritabanında kendi şemalarını açıp siler.
 
 ### Sıradaki adımlar
@@ -50,7 +50,10 @@ LOGIN segmenti (kullanıcı adı + şifre, yalnızca kategori ve zamanlama, BCry
 | 3 | Tanıtım sitesi (`/`), uygulama `/test`'e, herkese açık `GET /public/stats` | ✅ f997fb7 |
 | 4 | Sentetik veri üreteci (aşağıda "Sentetik veri") | ✅ uygulandı |
 | 5+ | Testlerin eklenmesi (her biri: enum + extractor + bileşen + ağırlık + migration + üreteçte segment fonksiyonu) | |
-| 5a | Tasarlanmış paragraf yazma testi (`PARAGRAPH`, aşağıda "Paragraf yazma testi") | ✅ uygulandı; varsayılan olarak açık (LOGIN 0,4 / PARAGRAPH 0,6) |
+| 5a | Tasarlanmış paragraf yazma testi (`PARAGRAPH`, aşağıda "Paragraf yazma testi") | ✅ 5ca2fc7 |
+| 5b-A | Fare testleri arayüzü (yalnızca `/onizleme`) | ✅ 774bc8a |
+| 5b-B1 | Fare testleri backend + bataryaya giriş (aşağıda "Fare testleri") | ✅ uygulandı, commit bekliyor |
+| 5b-B2 | Sentetik üreteçte fare segmentleri | |
 
 ### Paragraf yazma testi (`PARAGRAPH`)
 
@@ -73,8 +76,22 @@ LOGIN segmenti (kullanıcı adı + şifre, yalnızca kategori ve zamanlama, BCry
   - `para_pausesPer100`, `para_pauseTotalMs`: 500 ms'yi aşan aralıkların 100 basışta sıklığı ve toplamı (aralık başına en çok 10 sn).
   Taban kuralları: `…Ms` 20 ms; `errorsPer100`, `pausesPer100` sayım tabanı 1 (`FeatureVector.COUNT_FEATURES`); oran 1e-3. LOGIN gibi yalnızca alan özellikleri skorlanır. `BOT_TYPING` paragraf alanına da uygulanır.
 - **Admin:** segment adı "Paragraf yazma"; oturum detayında özet: yakın / orta / uzak ortalama geçiş, uzak/yakın oranı, hata oranı (`segments[].summary`).
-- **Varsayılan olarak açık:** `neuralbank.battery.tests=PARAGRAPH`, ağırlıklar `LOGIN=0.4`, `PARAGRAPH=0.6`. Kapatmak için listeyi boşaltıp `LOGIN=1.0` yapın.
+- **Varsayılan olarak açık**, fare testleriyle birlikte (ağırlıklar yukarıda "Oturumun yapısı"). Yalnızca paragraf için: `neuralbank.battery.tests=PARAGRAPH`, `LOGIN=0.4`, `PARAGRAPH=0.6`, fare testleri `0`.
 - **Açık:** `analysis/neuralbank_eval.py` segment listesine `PARAGRAPH` henüz eklenmedi.
+
+### Fare testleri (`MOUSE_TARGET`, `MOUSE_SLIDER`, `MOUSE_TRACE`)
+
+- **Arayüz** (Aşama A, `frontend/src/bank/tests/mouse/`): hedef tıklama (15 daire sırayla), slider (5 hedef değer; bıraktıktan sonra yeniden tutup düzeltilebilir, denemeyi alandaki "Tamam" bitirir), çizgi takibi (basılı tutup eğriyi izleme). Düzen herkes için aynı: `mouse.js` = backend `MouseLayout` (`MouseLayoutTest` denetler). Düzen değişirse yeni task satırı açılır (paragraf metni gibi).
+- **Cihaz:** ilk fare testinin talimatında "Fare mi, trackpad mi?" (sekme boyunca hatırlanır). Her fare testinin ilk olayı `MOUSE_DEVICE` (seçim, ekran, pencere, `devicePixelRatio`, alan boyutu); `InputDeviceService` ilk fare segmentinden `bank_session.input_device/screen_width/screen_height/device_pixel_ratio`'ya yazar (V11). Admin detayında "Cihaz".
+- **Gönderim:** fare testleri `Logger`'ı kullanmaz; olaylar `recorder.js`'te toplanır, "Devam"da App segmenti kapatmadan önce `/logs/sync` ile 500'lük parçalar hâlinde gönderir (tam sayı ms, kayıt sırasıyla `sequenceNo`; parça başına 3 deneme, olmazsa segment kapanmaz). Konumlar alana göre 0–1, sunucuda alan pikseline çevrilir.
+- **Özellikler** (önekler `tgt_`, `sld_`, `trc_`; ortak hareket ölçümleri `MouseTrack`, hız 10 ms'lik yeniden örneklenmiş yoldan):
+  - Hedef: hareket süresi, Fitts eğimi/sabiti (ID = log2(D/W+1)), yol verimliliği, tepe hız, hedefi aşma, alt hareket, tıklama öncesi duraksama, basılı tutma, ıskalama.
+  - Slider: aşma, geri düzeltme, bırakma sonrası düzeltme, sürükleme hız profili (tepe, ortalama, tepeye varış oranı), son ayara kadar süre, son değerin hedefe uzaklığı.
+  - Çizgi: sapma RMS/en büyük (px), hız ve değişkenliği, düzeltme (yoldan çıkıp dönme), köşe/düz hız oranı, süre.
+- **Skorlama:** fare segmentlerinde yalnızca testin kendi önekli özellikleri, klavye segmentlerinde fare özellikleri skora girmez (`ScaledManhattan`).
+- **BOT_MOUSE** (+400, `neuralbank.risk.rules.bot-mouse.*`): en az 3 hareketin medyanında yol hatası < 1 px **ve** hız CV'si < 0,1. İkisi birden gerekir; bilerek muhafazakâr (`BotMouseRuleTest`, `MouseSignals`).
+- **Admin:** segment adları "Hedef tıklama", "Slider", "Çizgi takibi"; her birine özet satırları (`AdminMetric`).
+- **Sentetik üreteç** fare segmentlerini henüz üretmiyor (Aşama B2). O zamana kadar varsayılan bataryaya karşı çalıştırılırsa "Bu testler için üretici yok" diyerek veri yazmadan durur.
 
 ### Sentetik veri
 

@@ -10,5 +10,7 @@ public enum TaskType {
     // V6: NeuralBank segmentleri. Her sayfa bir segment; profil segment başına tutulur.
     LOGIN, DASHBOARD, TRANSFER,
     // V9: davranışsal test bataryası testleri
-    PARAGRAPH
+    PARAGRAPH,
+    // V11: fare testleri (hedef tıklama, slider, çizgi takibi)
+    MOUSE_TARGET, MOUSE_SLIDER, MOUSE_TRACE
 }

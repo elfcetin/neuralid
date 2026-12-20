@@ -47,3 +47,14 @@ export const PROFILE_LABELS = Object.freeze({
 export function genuineLabel(genuine) {
   return genuine ? 'Gerçek kullanıcı' : 'Saldırgan';
 }
+
+export const INPUT_DEVICE_LABELS = Object.freeze({ mouse: 'Fare', trackpad: 'Trackpad', unknown: 'Bilinmiyor' });
+
+// Oturumun cihaz bilgisi (ilk fare testinden): "Trackpad · ekran 1440×900 · DPR 2"; fare testi yoksa "—"
+export function deviceLabel({ inputDevice, screenWidth, screenHeight, devicePixelRatio } = {}) {
+  if (!inputDevice) return '—';
+  const parts = [INPUT_DEVICE_LABELS[inputDevice] ?? inputDevice];
+  if (screenWidth && screenHeight) parts.push(`ekran ${screenWidth}×${screenHeight}`);
+  if (devicePixelRatio) parts.push(`DPR ${devicePixelRatio.toLocaleString('tr-TR')}`);
+  return parts.join(' · ');
+}

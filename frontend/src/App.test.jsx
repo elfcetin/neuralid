@@ -40,7 +40,22 @@ function mockTests(names) {
         </div>
       );
     }
-    return { TEST_COMPONENTS: Object.fromEntries(names.map((n) => [n, SampleTest])) };
+    // Fare testi gibi kendi kaydını tutan örnek: Logger'ı kullanmaz, kaydı onComplete'e verir
+    function RecordingTest({ busy, onComplete }) {
+      const events = [
+        { eventType: 'MOUSE_DEVICE', timestamp: 1000.37, value: 'choice=trackpad;screen=1440x900;dpr=2' },
+        ...Array.from({ length: 501 }, (_, i) => ({ eventType: 'POINTER_MOVE', timestamp: 1001.6 + i, value: '0.5000,0.5000' })),
+      ];
+      return (
+        <button type="button" id="test-done" disabled={busy}
+          onClick={() => onComplete({ task: 'MOUSE_TARGET', events })}>Tamam</button>
+      );
+    }
+    const own = names.filter((n) => n.startsWith('MOUSE_'));
+    return {
+      TEST_COMPONENTS: Object.fromEntries(names.map((n) => [n, own.includes(n) ? RecordingTest : SampleTest])),
+      RECORDS_OWN_EVENTS: new Set(own),
+    };
   });
 }
 
@@ -212,6 +227,29 @@ test('testler sırayla: her biri segment açar, olaylar kapanıştan önce gönd
   const first = syncsOf('SAMPLE_A-2').flatMap((b) => b.events);
   expect(first.filter((e) => e.eventType === 'PASTE').map((e) => e.value)).toEqual(['answer:3']);
   expect(first.some((e) => e.eventType === 'MOUSE_CLICK' && e.value === 'test-done')).toBe(true);
+});
+
+test('fare testi: kendi kaydı parçalar hâlinde, tam sayı ms ve sıra numarasıyla kapanıştan önce gönderilir', async () => {
+  const server = installFakeServer({ password: PASSWORD, tests: ['MOUSE_TARGET'] });
+  await open('', { tests: ['MOUSE_TARGET'] });
+  await logIn();
+  await click('Teste başla');
+  await waitFor(() => $('test-done'));
+  await act(async () => $('test-done').click());
+  await waitFor(() => $('tests-title'));
+
+  const id = 'MOUSE_TARGET-2';
+  const batches = server.syncs().filter((b) => b.sessionID === id);
+  expect(batches.map((b) => b.events.length)).toEqual([500, 2]);   // 502 olay, 500'lük parçalar
+  const events = batches.flatMap((b) => b.events);
+  expect(events.map((e) => e.sequenceNo)).toEqual(events.map((_, i) => i));
+  expect(events[0]).toEqual({ eventType: 'MOUSE_DEVICE', timestamp: 1000, value: 'choice=trackpad;screen=1440x900;dpr=2', sequenceNo: 0 });
+  expect(events.every((e) => Number.isInteger(e.timestamp))).toBe(true);
+  // Logger bu segmentte oturum açmaz: sunucuya giden her olay kayıttan gelir
+  expect(events.every((e) => e.eventType === 'MOUSE_DEVICE' || e.eventType === 'POINTER_MOVE')).toBe(true);
+  const paths = server.paths();
+  const complete = paths.indexOf(`/api/v1/bank-sessions/b1/segments/${id}/complete`);
+  expect(complete).toBeGreaterThan(paths.lastIndexOf('/api/v1/logs/sync'));
 });
 
 test('eski backend (giriş cevabında test listesi yok): boş batarya sanılmaz, hata gösterilir', async () => {

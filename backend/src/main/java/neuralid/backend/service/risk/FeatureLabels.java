@@ -9,6 +9,9 @@ import neuralid.backend.service.extraction.KeyCategories;
 import neuralid.backend.service.extraction.MouseFeatureExtractor;
 import neuralid.backend.service.extraction.ParagraphFeatureExtractor;
 import neuralid.backend.service.extraction.SegmentFeatures;
+import neuralid.backend.service.extraction.SliderFeatureExtractor;
+import neuralid.backend.service.extraction.TargetFeatureExtractor;
+import neuralid.backend.service.extraction.TraceFeatureExtractor;
 import neuralid.backend.service.extraction.TurkishQKeyboard.DigraphClass;
 import neuralid.backend.service.extraction.TypingFeatureExtractor;
 
@@ -39,7 +42,33 @@ final class FeatureLabels {
             Map.entry(ParagraphFeatureExtractor.FAR_NEAR_RATIO, "uzak / yakın tuş geçişi oranı"),
             Map.entry(ParagraphFeatureExtractor.ERRORS_PER_100, "hata oranı (100 karakterde)"),
             Map.entry(ParagraphFeatureExtractor.PAUSES_PER_100, "yarım saniyeyi aşan duraksama (100 tuşta)"),
-            Map.entry(ParagraphFeatureExtractor.PAUSE_TOTAL_MS, "yarım saniyeyi aşan duraksamaların toplam süresi"));
+            Map.entry(ParagraphFeatureExtractor.PAUSE_TOTAL_MS, "yarım saniyeyi aşan duraksamaların toplam süresi"),
+            // Fare testleri (adın kendisi test önekli)
+            Map.entry(TargetFeatureExtractor.MOVE_TIME_MEAN_MS, "hedefe hareket süresi"),
+            Map.entry(TargetFeatureExtractor.FITTS_SLOPE_MS, "hedef zorluğuna göre yavaşlama (Fitts eğimi)"),
+            Map.entry(TargetFeatureExtractor.FITTS_INTERCEPT_MS, "hedefe başlama süresi (Fitts sabiti)"),
+            Map.entry(TargetFeatureExtractor.PATH_EFFICIENCY_MEAN, "hedefe giden yolun düzlüğü"),
+            Map.entry(TargetFeatureExtractor.PEAK_SPEED_MEAN, "hedefe hareketin tepe hızı"),
+            Map.entry(TargetFeatureExtractor.OVERSHOOT_COUNT, "hedefi aşma sayısı"),
+            Map.entry(TargetFeatureExtractor.SUBMOVEMENTS_MEAN, "hedef başına alt hareket sayısı"),
+            Map.entry(TargetFeatureExtractor.PRE_CLICK_PAUSE_MEDIAN_MS, "tıklamadan önceki duraksama"),
+            Map.entry(TargetFeatureExtractor.CLICK_HOLD_MEDIAN_MS, "tıklamada basılı tutma süresi"),
+            Map.entry(TargetFeatureExtractor.MISS_COUNT, "hedefi ıskalama sayısı"),
+            Map.entry(SliderFeatureExtractor.OVERSHOOT_COUNT, "slider'da hedefi aşma sayısı"),
+            Map.entry(SliderFeatureExtractor.REVERSAL_COUNT, "slider'da geri düzeltme sayısı"),
+            Map.entry(SliderFeatureExtractor.DRAG_PEAK_SPEED_MEAN, "sürüklemenin tepe hızı"),
+            Map.entry(SliderFeatureExtractor.DRAG_SPEED_MEAN, "sürükleme hızı"),
+            Map.entry(SliderFeatureExtractor.TIME_TO_PEAK_RATIO_MEAN, "sürüklemede tepe hıza varış anı"),
+            Map.entry(SliderFeatureExtractor.TIME_TO_FINAL_MEAN_MS, "slider'da son ayara kadar süre"),
+            Map.entry(SliderFeatureExtractor.POST_RELEASE_CORRECTION_COUNT, "bıraktıktan sonra düzeltme sayısı"),
+            Map.entry(SliderFeatureExtractor.FINAL_ERROR_MEAN, "slider'da hedefe kalan uzaklık"),
+            Map.entry(TraceFeatureExtractor.DEVIATION_RMS, "çizgiden ortalama sapma"),
+            Map.entry(TraceFeatureExtractor.DEVIATION_MAX, "çizgiden en büyük sapma"),
+            Map.entry(TraceFeatureExtractor.SPEED_MEAN, "çizgi takip hızı"),
+            Map.entry(TraceFeatureExtractor.SPEED_CV, "çizgi takip hızının değişkenliği"),
+            Map.entry(TraceFeatureExtractor.CORRECTION_COUNT, "çizgiye dönüş (düzeltme) sayısı"),
+            Map.entry(TraceFeatureExtractor.CORNER_SPEED_RATIO, "köşelerde yavaşlama (köşe / düz hız)"),
+            Map.entry(TraceFeatureExtractor.DURATION_MS, "çizgi takip süresi"));
 
     // Türkçe Q klavye harf çifti kategorileri (ParagraphFeatureExtractor.digraphMean/Median)
     private static final Map<DigraphClass, String> DIGRAPH_CLASSES = Map.of(
@@ -69,6 +98,9 @@ final class FeatureLabels {
             case DASHBOARD -> "Ana sayfa";
             case TRANSFER -> "Transfer";
             case PARAGRAPH -> "Paragraf yazma";
+            case MOUSE_TARGET -> "Hedef tıklama";
+            case MOUSE_SLIDER -> "Slider";
+            case MOUSE_TRACE -> "Çizgi takibi";
             default -> segment.name();
         };
     }

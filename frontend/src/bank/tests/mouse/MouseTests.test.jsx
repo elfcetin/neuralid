@@ -99,12 +99,19 @@ test('pencere küçükse uyarı; büyütülünce alan açılır', async () => {
   expect(container.querySelector('[role="alert"]')).toBeNull();
 });
 
-test('slider: hedef değer yazar, tutamaç sürüklenip bırakılır; 5 denemede biter', async () => {
+test('slider: hedef değer yazar, tutamaç sürüklenip bırakılır, "Tamam" denemeyi bitirir; 5 denemede biter', async () => {
   const onComplete = vi.fn();
   await render(<SliderTest onComplete={onComplete} />);
   expect(text()).not.toContain('Fare mi, trackpad mi');           // yalnızca ilk fare testinde
   await act$(() => button('Başla').click());
   const thumbY = SLIDER.y;
+  const confirmAt = { x: SLIDER.confirm.x + SLIDER.confirm.width / 2, y: SLIDER.confirm.y + SLIDER.confirm.height / 2 };
+  const confirmEl = () => container.querySelector('[data-testid="slider-confirm"]');
+  const thumbValue = () => container.querySelector('[data-testid="slider-thumb"]').getAttribute('aria-valuenow');
+  const pressConfirm = async () => {
+    await act$(() => pointerDown(arena(), confirmAt.x, confirmAt.y));
+    await act$(() => pointerUp(arena(), confirmAt.x, confirmAt.y));
+  };
 
   // Tutamaç dışına basmak sürüklemez
   await act$(() => pointerDown(arena(), 400, thumbY));
@@ -112,29 +119,53 @@ test('slider: hedef değer yazar, tutamaç sürüklenip bırakılır; 5 denemede
   expect(container.querySelector('[data-testid="slider-value"]').textContent).toBe('0');
   await act$(() => pointerUp(arena(), 450, thumbY));
 
+  // Bırakmadan "Tamam" kapalı: basmak denemeyi bitirmez
+  expect(confirmEl().getAttribute('aria-disabled')).toBe('true');
+  await pressConfirm();
+  expect(text()).toContain('Deneme 1/5');
+
   const released = [];
+  const confirmed = [];
   for (const [i, target] of SLIDER_TARGETS.entries()) {
     expect(container.querySelector('[data-testid="slider-target"]').textContent).toBe(`Hedef değer: ${target}`);
     expect(text()).toContain(`Deneme ${i + 1}/5`);
+    const first = target + (i === 0 ? 2 : 0);                      // ilk denemede hedef aşılır
     const start = { x: sliderX(0) + 4, y: thumbY };                // tutamacın biraz sağından tutuldu
-    const end = { x: sliderX(target + (i === 0 ? 2 : 0)) + 4, y: thumbY + 3 };
+    const end = { x: sliderX(first) + 4, y: thumbY + 3 };
     await act$(() => pointerDown(arena(), start.x, start.y));
     await act$(() => moveAlong(arena(), start, end, 8));
-    expect(container.querySelector('[data-testid="slider-thumb"]').getAttribute('aria-valuenow'))
-      .toBe(String(target + (i === 0 ? 2 : 0)));
+    expect(thumbValue()).toBe(String(first));
     await act$(() => pointerUp(arena(), end.x, end.y));
-    released.push(target + (i === 0 ? 2 : 0));
+    released.push(first);
+    expect(confirmEl().getAttribute('aria-disabled')).toBe('false');
+    expect(thumbValue()).toBe(String(first));                      // bırakınca yerinde kalır
+
+    if (i === 0) {
+      // Bırakma sonrası düzeltme: yeniden tutup hedefe çekilir
+      const again = { x: sliderX(first), y: thumbY };
+      const fixed = { x: sliderX(target), y: thumbY };
+      await act$(() => pointerDown(arena(), again.x, again.y));
+      await act$(() => moveAlong(arena(), again, fixed, 4));
+      await act$(() => pointerUp(arena(), fixed.x, fixed.y));
+      released.push(target);
+      expect(thumbValue()).toBe(String(target));
+    }
+    await pressConfirm();
+    confirmed.push(target);
   }
   expect(text()).toContain('Tamamlandı');
   await act$(() => button('Devam').click());
 
   const rec = onComplete.mock.calls[0][0];
   expect(rec.task).toBe('MOUSE_SLIDER');
+  const trialOf = (i) => (i === 0 || i === 1 ? 0 : i - 1);
   expect(rec.events.filter((e) => e.eventType === 'SLIDER_RELEASE').map((e) => e.value))
-    .toEqual(released.map((v, i) => `${i}:${v}:${SLIDER_TARGETS[i]}`));
+    .toEqual(released.map((v, i) => `${trialOf(i)}:${v}:${SLIDER_TARGETS[trialOf(i)]}`));
+  expect(rec.events.filter((e) => e.eventType === 'SLIDER_CONFIRM').map((e) => e.value))
+    .toEqual(confirmed.map((v, i) => `${i}:${v}:${SLIDER_TARGETS[i]}`));
   expect(rec.events.filter((e) => e.eventType === 'SLIDER_TARGET').map((e) => e.value))
     .toEqual(SLIDER_TARGETS.map((t, i) => `${i}:${t}`));
-  expect(count(rec, 'SLIDER_GRAB')).toBe(5);
+  expect(count(rec, 'SLIDER_GRAB')).toBe(6);
 });
 
 test('çizgi takibi: başlangıçtan bitişe; sapınca nazik uyarı, erken bırakınca kaldığı yerden devam', async () => {

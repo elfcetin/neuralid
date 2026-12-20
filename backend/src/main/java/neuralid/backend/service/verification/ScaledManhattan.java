@@ -4,6 +4,9 @@ import neuralid.backend.db.TaskType;
 import neuralid.backend.service.extraction.AbstractFeatureExtractor;
 import neuralid.backend.service.extraction.BankField;
 import neuralid.backend.service.extraction.FeatureVector;
+import neuralid.backend.service.extraction.SliderFeatureExtractor;
+import neuralid.backend.service.extraction.TargetFeatureExtractor;
+import neuralid.backend.service.extraction.TraceFeatureExtractor;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -105,6 +108,15 @@ public final class ScaledManhattan {
     private static final Set<TaskType> FIELD_ONLY_TASKS = Set.of(TaskType.LOGIN, TaskType.PARAGRAPH);
 
     /**
+     * Fare testleri: yalnızca testin kendi önekli fare özellikleri skorlanır. Bu segmentlerde klavye
+     * kullanılmaz; vektöre başka bir özellik (ör. ileride eklenecek ortak bir klavye özelliği) girse de skora girmez.
+     */
+    private static final Map<TaskType, String> MOUSE_TEST_PREFIXES = Map.of(
+            TaskType.MOUSE_TARGET, TargetFeatureExtractor.PREFIX,
+            TaskType.MOUSE_SLIDER, SliderFeatureExtractor.PREFIX,
+            TaskType.MOUSE_TRACE, TraceFeatureExtractor.PREFIX);
+
+    /**
      * Bir özelliğin skora katkısının üst sınırı (MAD cinsinden). Eşik 3.0 civarındayken 10,
      * tek bir aşırı özelliğin ortalamayı belirgin yükseltmesine izin verir ama skoru tek başına
      * belirleyemez.
@@ -154,6 +166,14 @@ public final class ScaledManhattan {
 
     public static boolean isScored(TaskType taskType, String featureName) {
         if (UNSCORED_FEATURES.contains(featureName)) {
+            return false;
+        }
+        String mousePrefix = MOUSE_TEST_PREFIXES.get(taskType);
+        if (mousePrefix != null) {
+            return featureName.startsWith(mousePrefix);
+        }
+        // Klavye segmentlerinde fare testi özellikleri skora girmez
+        if (MOUSE_TEST_PREFIXES.values().stream().anyMatch(featureName::startsWith)) {
             return false;
         }
         // LOGIN (user_, pwd_) ve PARAGRAPH (para_): yalnızca alan özellikleri. Ortak özellikler (yapıştırma,

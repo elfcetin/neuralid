@@ -136,7 +136,7 @@ class ParagraphFeatureExtractorTest {
         for (int i = 0; i < 10; i++) {
             events.press(100 + i * 40L, "a", 130 + i * 40L); // 10 ms aralık
         }
-        SegmentSignals.Typing typing = SegmentSignals.of(events.list).typing().get(BankField.PARAGRAPH);
+        SegmentSignals.Typing typing = SegmentSignals.of(TaskType.PARAGRAPH, events.list).typing().get(BankField.PARAGRAPH);
         assertNotNull(typing);
         assertEquals(9, typing.flights());
         assertEquals(10, typing.meanMs(), EPS);

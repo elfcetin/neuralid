@@ -42,13 +42,15 @@ class SegmentCompletionServiceTest {
     private final BatteryPlan plan = plan(List.of(TaskType.TRANSFER),
             Map.of(TaskType.LOGIN, 0.4, TaskType.TRANSFER, 0.6));
     private final SegmentCompletionService service =
-            new SegmentCompletionService(sessions, extraction, verification, risk, plan);
+            new SegmentCompletionService(sessions, extraction, verification, risk, plan,
+                    mock(InputDeviceService.class));
 
     static BatteryPlan plan(List<TaskType> tests, Map<TaskType, Double> weights) {
         RiskProperties risk = new RiskProperties(500, 800, true, weights,
                 new RiskProperties.Rules(new RiskProperties.PastePassword(350), new RiskProperties.PasteInTest(150),
                         new RiskProperties.BotTyping(400, 8, 25, 0.08),
-                        new RiskProperties.PasswordHesitation(150, 5000)),
+                        new RiskProperties.PasswordHesitation(150, 5000),
+                        new RiskProperties.BotMouse(400, 3, 1.0, 0.1)),
                 new RiskProperties.Reasons(3, 2));
         return new BatteryPlan(new BatteryProperties(tests), risk);
     }
@@ -98,7 +100,7 @@ class SegmentCompletionServiceTest {
     @Test
     void loginIsLastWhenTheBatteryIsEmpty() {
         SegmentCompletionService loginOnly = new SegmentCompletionService(sessions, extraction, verification, risk,
-                plan(List.of(), Map.of(TaskType.LOGIN, 1.0)));
+                plan(List.of(), Map.of(TaskType.LOGIN, 1.0)), mock(InputDeviceService.class));
         when(sessions.completeIfFinished(bankSessionId)).thenReturn(true);
 
         SegmentResult result = loginOnly.complete(bankSessionId, sessionId);

@@ -47,6 +47,19 @@ public class BankSession {
     @Column(name = "ended_at")
     private OffsetDateTime endedAt;
 
+    // V11: ilk fare testinin cihaz bilgisi (InputDeviceService); fare testi yoksa null
+    @Column(name = "input_device")
+    private String inputDevice;
+
+    @Column(name = "screen_width")
+    private Integer screenWidth;
+
+    @Column(name = "screen_height")
+    private Integer screenHeight;
+
+    @Column(name = "device_pixel_ratio")
+    private Double devicePixelRatio;
+
     protected BankSession() {
         // JPA için gerekli boş constructor
     }
@@ -68,6 +81,19 @@ public class BankSession {
     public TransferStatus getTransferStatus() { return transferStatus; }
     public OffsetDateTime getStartedAt() { return startedAt; }
     public OffsetDateTime getEndedAt() { return endedAt; }
+
+    public String getInputDevice() { return inputDevice; }
+    public Integer getScreenWidth() { return screenWidth; }
+    public Integer getScreenHeight() { return screenHeight; }
+    public Double getDevicePixelRatio() { return devicePixelRatio; }
+
+    public void recordInputDevice(String inputDevice, Integer screenWidth, Integer screenHeight,
+                                  Double devicePixelRatio) {
+        this.inputDevice = inputDevice;
+        this.screenWidth = screenWidth;
+        this.screenHeight = screenHeight;
+        this.devicePixelRatio = devicePixelRatio;
+    }
 
     public void setTransferStatus(TransferStatus transferStatus) { this.transferStatus = transferStatus; }
 

@@ -61,6 +61,9 @@ export const ACTION_LABELS = Object.freeze({
 export const SEGMENT_LABELS = Object.freeze({
   LOGIN: 'Giriş',
   PARAGRAPH: 'Paragraf yazma',
+  MOUSE_TARGET: 'Hedef tıklama',
+  MOUSE_SLIDER: 'Slider',
+  MOUSE_TRACE: 'Çizgi takibi',
   DASHBOARD: 'Ana sayfa (eski)',
   TRANSFER: 'Transfer (eski)',
 });

@@ -33,20 +33,30 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * application.properties'teki ayarlarla (batarya: LOGIN → PARAGRAPH; SMS kapalı) ve V9 sonrası görevlerle. Ayrı {@value #SCHEMA} şemasında; geliştirme verisine dokunmaz.
+ * Paragraf testinin ayrıntıları, yalnızca paragraflı bir bataryayla (LOGIN → PARAGRAPH, ağırlıklar 0,4 / 0,6;
+ * fare testleri 0). Diğer ayarlar application.properties'teki gibi (SMS kapalı). Tam varsayılan batarya
+ * (paragraf + üç fare testi) MouseBatteryIntegrationTest'te. Ayrı {@value #SCHEMA} şemasında; geliştirme
+ * verisine dokunmaz.
  */
 @SpringBootTest(properties = {
-        "spring.datasource.url=${neuralid.test.jdbc-url}?currentSchema=" + BatteryDefaultsIntegrationTest.SCHEMA,
-        "spring.flyway.default-schema=" + BatteryDefaultsIntegrationTest.SCHEMA,
-        "spring.flyway.schemas=" + BatteryDefaultsIntegrationTest.SCHEMA,
-        "spring.flyway.clean-disabled=false"
+        "spring.datasource.url=${neuralid.test.jdbc-url}?currentSchema=" + ParagraphBatteryIntegrationTest.SCHEMA,
+        "spring.flyway.default-schema=" + ParagraphBatteryIntegrationTest.SCHEMA,
+        "spring.flyway.schemas=" + ParagraphBatteryIntegrationTest.SCHEMA,
+        "spring.flyway.clean-disabled=false",
+        "neuralbank.battery.tests=PARAGRAPH",
+        "neuralbank.risk.weights.LOGIN=0.4",
+        "neuralbank.risk.weights.PARAGRAPH=0.6",
+        // application.properties fare testlerine ağırlık verir; bu batarya onları içermez
+        "neuralbank.risk.weights.MOUSE_TARGET=0",
+        "neuralbank.risk.weights.MOUSE_SLIDER=0",
+        "neuralbank.risk.weights.MOUSE_TRACE=0"
 })
 @AutoConfigureMockMvc
 @DirtiesContext
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class BatteryDefaultsIntegrationTest {
+class ParagraphBatteryIntegrationTest {
 
-    static final String SCHEMA = "battery_defaults_test";
+    static final String SCHEMA = "paragraph_battery_test";
 
     private static final String PASSWORD = "demo-şifre-1";
     private static final AtomicInteger CODES = new AtomicInteger();
@@ -87,9 +97,9 @@ class BatteryDefaultsIntegrationTest {
                 "SELECT count(*) FROM flyway_schema_history WHERE version = '10' AND success", Integer.class));
     }
 
-    // Varsayılan batarya: LOGIN → PARAGRAPH. Paragraf metni segment açılışında gelir (tek kaynak task.content).
+    // Batarya: LOGIN → PARAGRAPH. Paragraf metni segment açılışında gelir (tek kaynak task.content).
     @Test
-    void defaultBatteryIsLoginThenParagraph() throws Exception {
+    void batteryIsLoginThenParagraph() throws Exception {
         JsonNode login = login(register(), "COLLECTION");
         assertEquals("[\"PARAGRAPH\"]", login.path("tests").toString());
         assertEquals(false, login.path("stepUpEnabled").asBoolean());

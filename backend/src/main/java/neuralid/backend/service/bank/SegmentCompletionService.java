@@ -11,6 +11,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.util.EnumSet;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -30,23 +32,42 @@ public class SegmentCompletionService {
     private final VerificationService verificationService;
     private final RiskService riskService;
     private final BatteryPlan plan;
+    private final InputDeviceService inputDeviceService;
 
     public SegmentCompletionService(BankSessionService bankSessionService,
                                     FeatureExtractionService extractionService,
                                     VerificationService verificationService,
                                     RiskService riskService,
-                                    BatteryPlan plan) {
+                                    BatteryPlan plan,
+                                    InputDeviceService inputDeviceService) {
         this.bankSessionService = bankSessionService;
         this.extractionService = extractionService;
         this.verificationService = verificationService;
         this.riskService = riskService;
         this.plan = plan;
+        this.inputDeviceService = inputDeviceService;
     }
+
+    // Fare testleri: cihaz bilgisi (MOUSE_DEVICE) oturuma yazılır
+    static final Set<TaskType> MOUSE_SEGMENTS = EnumSet.of(TaskType.MOUSE_TARGET, TaskType.MOUSE_SLIDER,
+            TaskType.MOUSE_TRACE);
 
     // Herhangi bir segmenti kapatır. Sıradaki son segmentse oturum da tamamlanır.
     public SegmentResult complete(UUID bankSessionId, UUID sessionId) {
         TaskType segment = bankSessionService.submitSegment(bankSessionId, sessionId);
+        if (MOUSE_SEGMENTS.contains(segment)) {
+            recordInputDevice(bankSessionId, sessionId);
+        }
         return process(bankSessionId, sessionId, segment);
+    }
+
+    // Cihaz bilgisi yazılamazsa akış kesilmez
+    private void recordInputDevice(UUID bankSessionId, UUID sessionId) {
+        try {
+            inputDeviceService.record(bankSessionId, sessionId);
+        } catch (Exception e) {
+            log.error("Input device could not be recorded for segment {}", sessionId, e);
+        }
     }
 
     private SegmentResult process(UUID bankSessionId, UUID sessionId, TaskType segment) {

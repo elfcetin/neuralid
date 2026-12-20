@@ -112,7 +112,7 @@ public class RiskService {
 
         // Yalnızca önceki segmentler: yeniden skorlamada sonrakilerin satırı da vardır
         List<RiskAssessment> previous = assessmentRepository.findBefore(session.getBankSessionId(), sessionId);
-        SegmentSignals signals = SegmentSignals.of(eventRepository.findBySessionIdOrdered(sessionId));
+        SegmentSignals signals = SegmentSignals.of(segment, eventRepository.findBySessionIdOrdered(sessionId));
         return RiskEngine.assess(segment, profileStatus, contributions, signals, previous, config);
     }
 }

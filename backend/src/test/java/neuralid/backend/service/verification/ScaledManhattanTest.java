@@ -4,6 +4,9 @@ import neuralid.backend.db.TaskType;
 import neuralid.backend.service.extraction.AbstractFeatureExtractor;
 import neuralid.backend.service.extraction.FeatureVector;
 import neuralid.backend.service.extraction.MouseFeatureExtractor;
+import neuralid.backend.service.extraction.SliderFeatureExtractor;
+import neuralid.backend.service.extraction.TargetFeatureExtractor;
+import neuralid.backend.service.extraction.TraceFeatureExtractor;
 import neuralid.backend.service.extraction.ParagraphFeatureExtractor;
 import neuralid.backend.service.extraction.SegmentFeatures;
 import neuralid.backend.service.extraction.CodeEntryFeatureExtractor;
@@ -122,9 +125,10 @@ class ScaledManhattanTest {
         for (TaskType type : TaskType.values()) {
             assertFalse(ScaledManhattan.isScored(type, HESITATION), type.name());
             assertFalse(ScaledManhattan.isScored(type, AbstractFeatureExtractor.BACKTRACKING_FREQUENCY), type.name());
-            // LOGIN ve PARAGRAPH'ta yalnızca alan önekli özellikler skorlanır
-            boolean fieldOnly = type == TaskType.LOGIN || type == TaskType.PARAGRAPH;
-            assertEquals(!fieldOnly, ScaledManhattan.isScored(type, LATENCY), type.name());
+            // LOGIN ve PARAGRAPH'ta yalnızca alan önekli, fare testlerinde yalnızca test önekli özellikler skorlanır
+            boolean prefixedOnly = type == TaskType.LOGIN || type == TaskType.PARAGRAPH
+                    || type.name().startsWith("MOUSE_");
+            assertEquals(!prefixedOnly, ScaledManhattan.isScored(type, LATENCY), type.name());
         }
         // meanHesitationMs profilden çok uzak ama skora girmez: |1000-1000| / 100 = 0 → 0
         String[] names = {LATENCY, HESITATION};
@@ -200,6 +204,12 @@ class ScaledManhattanTest {
                 CodeEntryFeatureExtractor.CORRECTION_COUNT,
                 ParagraphFeatureExtractor.ERRORS_PER_100,
                 ParagraphFeatureExtractor.PAUSES_PER_100,
+                TargetFeatureExtractor.OVERSHOOT_COUNT,
+                TargetFeatureExtractor.MISS_COUNT,
+                SliderFeatureExtractor.OVERSHOOT_COUNT,
+                SliderFeatureExtractor.REVERSAL_COUNT,
+                SliderFeatureExtractor.POST_RELEASE_CORRECTION_COUNT,
+                TraceFeatureExtractor.CORRECTION_COUNT,
                 SegmentFeatures.PASTE_COUNT,
                 SegmentFeatures.TAB_SWITCH_COUNT), FeatureVector.COUNT_FEATURES);
     }

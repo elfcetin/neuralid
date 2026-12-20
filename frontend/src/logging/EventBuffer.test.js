@@ -1,7 +1,9 @@
 // Çalıştırma: npm test
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { EventBuffer, MAX_BATCH_SIZE, MAX_EVENTS, MAX_EVENTS_WITH_MOVES, sendBufferedEvents } from './EventBuffer.js';
+import {
+  EventBuffer, MAX_BATCH_SIZE, MAX_EVENTS, MAX_EVENTS_WITH_MOVES, MAX_SEND_ATTEMPTS, sendBufferedEvents,
+} from './EventBuffer.js';
 import { createEvent } from './InteractionEvent.js';
 
 test('olaylara 0..n sequenceNo verilir', () => {
@@ -49,4 +51,21 @@ test('boş tamponda istek atılmaz', async () => {
   let called = false;
   await sendBufferedEvents('s1', [], async () => { called = true; });
   assert.equal(called, false);
+});
+
+test('başarısız parça yeniden denenir; hakkı bitince hata fırlatılır', async () => {
+  const events = Array.from({ length: MAX_BATCH_SIZE + 1 }, (_, i) => ({ sequenceNo: i }));
+  let calls = 0;
+  await sendBufferedEvents('s1', events, async () => {
+    calls += 1;
+    if (calls === 1) throw new Error('ağ');
+  });
+  assert.equal(calls, 3); // ilk parça 2 deneme, ikinci parça 1
+
+  let attempts = 0;
+  await assert.rejects(sendBufferedEvents('s1', events, async () => {
+    attempts += 1;
+    throw new Error('kapalı');
+  }), /kapalı/);
+  assert.equal(attempts, MAX_SEND_ATTEMPTS);
 });

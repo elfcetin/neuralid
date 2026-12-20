@@ -4,7 +4,8 @@ import { Logger } from './logging/Logger';
 import * as bankApi from './services/bankApi';
 import { errorMessage } from './bank/errors';
 import { Mode, Screen, modeFromSearch, nextTest, routeAfterSegment, segmentLabel } from './bank/flow';
-import { TEST_COMPONENTS } from './bank/tests';
+import { RECORDS_OWN_EVENTS, TEST_COMPONENTS } from './bank/tests';
+import { toLogEvents } from './bank/tests/mouse/recorder';
 import AppHeader from './bank/ui/AppHeader';
 import ConsentPage from './bank/ui/ConsentPage';
 import DonePage from './bank/ui/DonePage';
@@ -157,15 +158,23 @@ function App() {
     return run(async (isCurrent) => {
       const { sessionId, content } = await bankApi.startSegment(bankSessionId, test);
       if (!isCurrent()) return;
-      Logger.getInstance().startSession(sessionId, bankApi.syncEvents);
+      // Fare testleri olaylarını kendileri kaydeder; Logger'ın sıra numaraları onlarınkiyle çakışmasın
+      if (!RECORDS_OWN_EVENTS.has(test)) Logger.getInstance().startSession(sessionId, bankApi.syncEvents);
       update({ screen: Screen.TEST, segmentSessionId: sessionId, segmentContent: content ?? null });
     });
   }
 
-  function handleTestComplete() {
+  // recording: fare testlerinde { task, events } (kendi kayıtları); diğer testlerde yok, olaylar Logger'da.
+  // Olaylar segment kapanmadan gönderilir; gönderilemezse hata ekranı çıkar, segment kapanmaz.
+  function handleTestComplete(recording) {
     const { bankSessionId, segmentSessionId, tests, stepUpEnabled, completedTests } = state;
+    const test = nextTest(tests, completedTests);
     return run(async (isCurrent) => {
-      await Logger.getInstance().endSession();
+      if (RECORDS_OWN_EVENTS.has(test)) {
+        await sendBufferedEvents(segmentSessionId, toLogEvents(recording?.events ?? []), bankApi.syncEvents);
+      } else {
+        await Logger.getInstance().endSession();
+      }
       if (!isCurrent()) return;
       const assessment = await bankApi.completeSegment(bankSessionId, segmentSessionId);
       if (!isCurrent()) return;

@@ -30,7 +30,8 @@ public record RiskProperties(
     public record Rules(@DefaultValue PastePassword pastePassword,
                         @DefaultValue PasteInTest pasteInTest,
                         @DefaultValue BotTyping botTyping,
-                        @DefaultValue PasswordHesitation passwordHesitation) {
+                        @DefaultValue PasswordHesitation passwordHesitation,
+                        @DefaultValue BotMouse botMouse) {
     }
 
     public record PastePassword(@DefaultValue("350") int points) {
@@ -50,6 +51,17 @@ public record RiskProperties(
     public record PasswordHesitation(@DefaultValue("150") int points, @DefaultValue("5000") long minMs) {
     }
 
+    /**
+     * Fare testinde insan dışı hareket: en az minMovements hareket ölçülmüşken hareketlerin yol hatası medyanı
+     * &lt; maxPathErrorPx (neredeyse kusursuz düz yol ya da çizginin tam üstü) VE hız değişkenliği medyanı
+     * &lt; maxSpeedCv (sabit hız). İkisi birden gerekir; varsayılanlar bilerek muhafazakâr.
+     */
+    public record BotMouse(@DefaultValue("400") int points,
+                           @DefaultValue("3") int minMovements,
+                           @DefaultValue("1.0") double maxPathErrorPx,
+                           @DefaultValue("0.1") double maxSpeedCv) {
+    }
+
     // Nedenlerde en çok topFeatures özellik; her biri en az minContribution MAD uzakta
     public record Reasons(@DefaultValue("3") int topFeatures, @DefaultValue("2") double minContribution) {
     }
@@ -65,7 +77,7 @@ public record RiskProperties(
             throw new IllegalArgumentException("neuralbank.risk.weights must not be negative");
         }
         if (rules.pastePassword.points < 0 || rules.pasteInTest.points < 0 || rules.botTyping.points < 0
-                || rules.passwordHesitation.points < 0) {
+                || rules.passwordHesitation.points < 0 || rules.botMouse.points < 0) {
             throw new IllegalArgumentException("neuralbank.risk.rules.*.points must not be negative");
         }
     }

@@ -9,5 +9,7 @@ public enum RiskRule {
     // LOGIN dışındaki bir testte yapıştırma
     PASTE_IN_TEST,
     BOT_TYPING,
-    PASSWORD_HESITATION
+    PASSWORD_HESITATION,
+    // Fare testinde neredeyse kusursuz yol ve sabit hız (insan dışı hareket)
+    BOT_MOUSE
 }

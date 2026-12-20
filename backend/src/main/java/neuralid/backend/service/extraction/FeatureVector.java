@@ -21,7 +21,14 @@ public final class FeatureVector {
             SegmentFeatures.TAB_SWITCH_COUNT,
             // 100 karakter/basışta sayım: taban 1 = 100'de bir olay
             ParagraphFeatureExtractor.ERRORS_PER_100,
-            ParagraphFeatureExtractor.PAUSES_PER_100
+            ParagraphFeatureExtractor.PAUSES_PER_100,
+            // Fare testleri (adları test önekiyle: tgt_, sld_, trc_; BankField öneki değil)
+            TargetFeatureExtractor.OVERSHOOT_COUNT,
+            TargetFeatureExtractor.MISS_COUNT,
+            SliderFeatureExtractor.OVERSHOOT_COUNT,
+            SliderFeatureExtractor.REVERSAL_COUNT,
+            SliderFeatureExtractor.POST_RELEASE_CORRECTION_COUNT,
+            TraceFeatureExtractor.CORRECTION_COUNT
     );
 
     // Alan önekli adlar da sayılır: "pwd_pauseCount" → pauseCount

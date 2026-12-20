@@ -41,7 +41,7 @@ class PopulationRulesTest {
 
     private static List<RiskReason> evaluate(TaskType segment, List<NewInteractionEvent> events,
                                              RiskProperties.Rules rules) {
-        return PopulationRules.evaluate(segment, SegmentSignals.of(events), rules);
+        return PopulationRules.evaluate(segment, SegmentSignals.of(segment, events), rules);
     }
 
     private static List<RiskRule> fired(List<NewInteractionEvent> events) {
@@ -157,7 +157,8 @@ class PopulationRulesTest {
     @CsvSource({"8, 25, 5000, 1", "9, 25, 5000, 0", "8, 10, 5000, 0", "8, 25, 99, 2", "8, 25, 100, 1"})
     void limitsAreConfigurable(int minFlights, double maxMeanMs, long minMs, int expected) {
         var rules = new RiskProperties.Rules(new RiskProperties.PastePassword(1), new RiskProperties.PasteInTest(2),
-                new RiskProperties.BotTyping(3, minFlights, maxMeanMs, 0.0), new RiskProperties.PasswordHesitation(4, minMs));
+                new RiskProperties.BotTyping(3, minFlights, maxMeanMs, 0.0), new RiskProperties.PasswordHesitation(4, minMs),
+                new RiskProperties.BotMouse(5, 3, 1.0, 0.1));
         // 8 flight, ortalama 10 ms; ilk tuş odaktan 100 ms sonra
         assertEquals(expected, evaluate(typing("password", repeat(8, 5, 15)), rules).size(),
                 Arrays.toString(new Object[]{minFlights, maxMeanMs, minMs}));

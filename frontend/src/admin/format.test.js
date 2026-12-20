@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { formatDateTime, formatScore, genuineLabel, shortId } from './format.js';
+import { deviceLabel, formatDateTime, formatScore, genuineLabel, segmentLabel, shortId } from './format.js';
 
 test('kimlik ilk 8 karakterle kısaltılır', () => {
   expect(shortId('9b1e2f3a-0000-4000-8000-000000000001')).toBe('9b1e2f3a…');
@@ -18,4 +18,18 @@ test('tarih İstanbul saatiyle, skor sabit basamakla yazılır', () => {
 test('genuine etiketi', () => {
   expect(genuineLabel(true)).toBe('Gerçek kullanıcı');
   expect(genuineLabel(false)).toBe('Saldırgan');
+});
+
+test('cihaz: seçim, ekran ve DPR; fare testi yoksa çizgi', () => {
+  expect(deviceLabel({ inputDevice: 'trackpad', screenWidth: 1440, screenHeight: 900, devicePixelRatio: 2 }))
+    .toBe('Trackpad · ekran 1440×900 · DPR 2');
+  expect(deviceLabel({ inputDevice: 'mouse', devicePixelRatio: 1.25 })).toBe('Fare · DPR 1,25');
+  expect(deviceLabel({ inputDevice: null })).toBe('—');
+  expect(deviceLabel(undefined)).toBe('—');
+});
+
+test('fare testlerinin segment adları', () => {
+  expect(segmentLabel('MOUSE_TARGET')).toBe('Hedef tıklama');
+  expect(segmentLabel('MOUSE_SLIDER')).toBe('Slider');
+  expect(segmentLabel('MOUSE_TRACE')).toBe('Çizgi takibi');
 });

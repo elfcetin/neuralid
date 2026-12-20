@@ -19,10 +19,13 @@ import java.util.UUID;
  * @param rulesFired  oturumda tetiklenen kurallar (tekrarsız, sıralı)
  * @param transferStatus yalnızca eski NeuralBank oturumlarında dolu
  * @param synthetic   hesap sahibi ya da klavyedeki kişi simüle katılımcı (participant.synthetic)
+ * @param inputDevice fare testlerinde seçilen cihaz: mouse | trackpad | unknown; fare testi yoksa null
+ * @param screenWidth ekran boyutu (CSS px) ve devicePixelRatio: ilk fare testinden; yoksa null
  */
 public record AdminSessionSummary(UUID bankSessionId, UUID account, UUID actor, boolean genuine, BankMode mode,
                                   BankSessionStatus status, TransferStatus transferStatus, boolean stepUpPassed,
                                   OffsetDateTime startedAt, OffsetDateTime endedAt, Integer finalRisk,
                                   RiskAction finalAction, List<String> rulesFired,
-                                  boolean synthetic) {
+                                  boolean synthetic, String inputDevice, Integer screenWidth,
+                                  Integer screenHeight, Double devicePixelRatio) {
 }

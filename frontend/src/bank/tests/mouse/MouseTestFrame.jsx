@@ -10,7 +10,7 @@ import { useWindowFits } from './useWindowFits';
 /**
  * Üç fare testinin ortak çerçevesi: TestFrame (geniş), cihaz seçimi (askDevice: ilk fare testi), pencere
  * küçükse uyarı, olay kaydı. Test içeriği render prop'tur: children({ recorder, device, onDone }).
- * "Devam" test bitince (onDone) açılır ve onComplete'e kaydı verir: { task, events } (Aşama B'de sunucuya).
+ * "Devam" test bitince (onDone) açılır ve onComplete'e kaydı verir: { task, events }; App onu segment kapanmadan sunucuya gönderir.
  */
 function MouseTestFrame({ task, title, instructions, askDevice = false, index = 1, total = 1, busy, onComplete, children }) {
   const [recorder] = useState(() => createRecorder(task));
