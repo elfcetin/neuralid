@@ -5,6 +5,7 @@ import neuralid.backend.service.extraction.AbstractFeatureExtractor;
 import neuralid.backend.service.extraction.BankField;
 import neuralid.backend.service.extraction.FeatureVector;
 import neuralid.backend.service.extraction.SliderFeatureExtractor;
+import neuralid.backend.service.extraction.StroopFeatureExtractor;
 import neuralid.backend.service.extraction.TargetFeatureExtractor;
 import neuralid.backend.service.extraction.TraceFeatureExtractor;
 
@@ -102,19 +103,20 @@ public final class ScaledManhattan {
             AbstractFeatureExtractor.MOUSE_STRAIGHTNESS_MEAN);
 
     private static final Set<TaskType> TYPING_TASKS =
-            Set.of(TaskType.TYPING, TaskType.CODE_ENTRY, TaskType.LOGIN, TaskType.PARAGRAPH);
+            Set.of(TaskType.TYPING, TaskType.CODE_ENTRY, TaskType.LOGIN, TaskType.PARAGRAPH, TaskType.DIGIT_CODE);
 
-    // Yalnızca alan önekli özellikleri skorlanan segmentler (LOGIN: user_/pwd_, PARAGRAPH: para_)
-    private static final Set<TaskType> FIELD_ONLY_TASKS = Set.of(TaskType.LOGIN, TaskType.PARAGRAPH);
+    // Yalnızca alan önekli özellikleri skorlanan segmentler (LOGIN: user_/pwd_, PARAGRAPH: para_, DIGIT_CODE: code_)
+    private static final Set<TaskType> FIELD_ONLY_TASKS = Set.of(TaskType.LOGIN, TaskType.PARAGRAPH, TaskType.DIGIT_CODE);
 
     /**
-     * Fare testleri: yalnızca testin kendi önekli fare özellikleri skorlanır. Bu segmentlerde klavye
-     * kullanılmaz; vektöre başka bir özellik (ör. ileride eklenecek ortak bir klavye özelliği) girse de skora girmez.
+     * Kendi önekiyle ölçülen testler (fare testleri ve Stroop): yalnızca testin kendi önekli özellikleri
+     * skorlanır; vektöre başka bir özellik girse de skora girmez. Bu önekler başka segmentlerde de skora girmez.
      */
     private static final Map<TaskType, String> MOUSE_TEST_PREFIXES = Map.of(
             TaskType.MOUSE_TARGET, TargetFeatureExtractor.PREFIX,
             TaskType.MOUSE_SLIDER, SliderFeatureExtractor.PREFIX,
-            TaskType.MOUSE_TRACE, TraceFeatureExtractor.PREFIX);
+            TaskType.MOUSE_TRACE, TraceFeatureExtractor.PREFIX,
+            TaskType.STROOP, StroopFeatureExtractor.PREFIX);
 
     /**
      * Bir özelliğin skora katkısının üst sınırı (MAD cinsinden). Eşik 3.0 civarındayken 10,

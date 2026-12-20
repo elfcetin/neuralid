@@ -338,6 +338,8 @@ test('veri toplama: sunucu risk ve karar döndürse bile gösterilmez, akış ke
   await finish();
   expect($('done-title').textContent).toBe('Oturum tamamlandı');
   expect(pageText()).not.toMatch(/860|risk|Reddedildi|DEMO/i);
+  expect(document.querySelector('.result-segments')).toBeNull();
+  expect(document.querySelector('.result-completed').textContent).toContain('SAMPLE_A');
   expect(server.paths().filter((p) => /risk|step-up/.test(p))).toEqual([]);
 });
 
@@ -405,6 +407,13 @@ test.each([
   expect($('done-title').textContent).toBe(label);
   expect(document.querySelector('.verdict').dataset.verdict).toBe(action);
   expect(document.querySelector('.result-reasons').textContent).toContain('Testte yapıştırma yapıldı');
+  // Test test sonuç tablosu: segment, profil, davranış skoru, risk, karar
+  const rows = [...document.querySelectorAll('.result-segments tbody tr')]
+    .map((tr) => [...tr.children].map((c) => c.textContent));
+  expect(rows).toEqual([
+    ['Giriş', 'Profille karşılaştırıldı', '2,50', '417', 'Kimlik doğrulandı'],
+    ['SAMPLE_A', 'Profille karşılaştırıldı', '5,20', '867', 'Reddedildi'],
+  ]);
   await expectResultSurvivesSecondClick();
 });
 
@@ -525,6 +534,31 @@ test('kayıt: şifre en az 10 karakter, harf ve rakam içermeli; kurallar formda
   await waitFor(() => pageText().includes('Hesabınız oluşturuldu'));
   const request = server.requests.find((r) => r.path === '/api/v1/auth/register');
   expect(request.body).toMatchObject({ username: 'QXZ-91', password: NEW_PASSWORD, actorCode: 'QXZ-91' });
+});
+
+test('kod girişi testi: kodlar sunucudan gelir, rakamlar ham kaydedilir; bitişte tamamlanan testler listelenir', async () => {
+  const server = installFakeServer({ password: PASSWORD, tests: ['DIGIT_CODE'], contents: { DIGIT_CODE: '736431' } });
+  await open();
+  await logIn();
+  expect(listStates()).toEqual(['Kod girişi · Sırada']);
+  await click('Teste başla');
+  await waitFor(() => $('test-frame-title'));
+  await click('Başla');
+  expect(document.querySelector('[data-testid="code-target"]').textContent).toBe('736431');
+  await fill('code', '736431');
+  await act(async () => {
+    keyDown($('code'), 'Enter', { code: 'Enter' });
+    keyUp($('code'), 'Enter', { code: 'Enter' });
+  });
+  await click('Devam');
+  await waitFor(() => $('tests-title'));
+  expect(listStates()).toEqual(['Kod girişi · Tamamlandı']);
+
+  const events = server.syncs().filter((b) => b.sessionID === 'DIGIT_CODE-2').flatMap((b) => b.events);
+  expect(events.filter((e) => e.eventType === 'FOCUS').map((e) => e.value)).toEqual(['code']);
+  expect(events.filter((e) => e.eventType === 'KEYSTROKE').map((e) => e.value).join('')).toBe('736431Enter');
+  await finish();
+  expect([...document.querySelectorAll('.result-completed li')].map((li) => li.textContent.trim())).toEqual(['Kod girişi']);
 });
 
 test('paragraf yazma testi: listede adıyla görünür, metin sunucudan gelir, tuşlar ham kaydedilir; Bitir sonra açılır', async () => {

@@ -64,6 +64,8 @@ export const SEGMENT_LABELS = Object.freeze({
   MOUSE_TARGET: 'Hedef tıklama',
   MOUSE_SLIDER: 'Slider',
   MOUSE_TRACE: 'Çizgi takibi',
+  DIGIT_CODE: 'Kod girişi',
+  STROOP: 'Stroop',
   DASHBOARD: 'Ana sayfa (eski)',
   TRANSFER: 'Transfer (eski)',
 });

@@ -125,9 +125,10 @@ class ScaledManhattanTest {
         for (TaskType type : TaskType.values()) {
             assertFalse(ScaledManhattan.isScored(type, HESITATION), type.name());
             assertFalse(ScaledManhattan.isScored(type, AbstractFeatureExtractor.BACKTRACKING_FREQUENCY), type.name());
-            // LOGIN ve PARAGRAPH'ta yalnızca alan önekli, fare testlerinde yalnızca test önekli özellikler skorlanır
-            boolean prefixedOnly = type == TaskType.LOGIN || type == TaskType.PARAGRAPH
-                    || type.name().startsWith("MOUSE_");
+            // LOGIN, PARAGRAPH ve DIGIT_CODE'da yalnızca alan önekli; fare testleri ve Stroop'ta yalnızca test
+            // önekli özellikler skorlanır
+            boolean prefixedOnly = type == TaskType.LOGIN || type == TaskType.PARAGRAPH || type == TaskType.DIGIT_CODE
+                    || type == TaskType.STROOP || type.name().startsWith("MOUSE_");
             assertEquals(!prefixedOnly, ScaledManhattan.isScored(type, LATENCY), type.name());
         }
         // meanHesitationMs profilden çok uzak ama skora girmez: |1000-1000| / 100 = 0 → 0

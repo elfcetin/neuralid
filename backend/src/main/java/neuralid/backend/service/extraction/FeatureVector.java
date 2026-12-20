@@ -28,7 +28,12 @@ public final class FeatureVector {
             SliderFeatureExtractor.OVERSHOOT_COUNT,
             SliderFeatureExtractor.REVERSAL_COUNT,
             SliderFeatureExtractor.POST_RELEASE_CORRECTION_COUNT,
-            TraceFeatureExtractor.CORRECTION_COUNT
+            TraceFeatureExtractor.CORRECTION_COUNT,
+            // Kod girişi (code_ alan önekiyle) ve Stroop (strp_ test önekiyle)
+            DigitCodeFeatureExtractor.WRONG_CODE_COUNT,
+            StroopFeatureExtractor.ERRORS_PER_100,
+            StroopFeatureExtractor.TIMEOUT_COUNT,
+            StroopFeatureExtractor.ANTICIPATION_COUNT
     );
 
     // Alan önekli adlar da sayılır: "pwd_pauseCount" → pauseCount

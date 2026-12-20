@@ -13,7 +13,9 @@ public enum BankField {
     AMOUNT("amount", "amt_"),
     DESCRIPTION("description", "desc_"),
     // Paragraf yazma testinin metin alanı
-    PARAGRAPH("paragraph", "para_");
+    PARAGRAPH("paragraph", "para_"),
+    // Kod girişi testinin alanı (DIGIT_CODE)
+    CODE("code", "code_");
 
     private final String id;
     private final String prefix;

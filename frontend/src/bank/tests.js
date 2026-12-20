@@ -1,7 +1,9 @@
 import ParagraphTest from './tests/ParagraphTest';
+import DigitCodeTest from './tests/code/DigitCodeTest';
 import SliderTest from './tests/mouse/SliderTest';
 import TargetTest from './tests/mouse/TargetTest';
 import TraceTest from './tests/mouse/TraceTest';
+import StroopTest from './tests/stroop/StroopTest';
 
 // Test bileşenleri: TaskType adı → React bileşeni. Yeni test eklemek = backend'de enum + extractor +
 // risk ağırlığı, burada bir bileşen (ve flow.js'te SEGMENT_LABELS'a adı).
@@ -16,15 +18,17 @@ import TraceTest from './tests/mouse/TraceTest';
 // <TestFrame … busy={busy} onContinue={onComplete}>…</TestFrame>.
 
 //
-// Fare testleri (RECORDS_OWN_EVENTS) Logger'ı kullanmaz: olaylarını kendi kayıtlarında (mouse/recorder.js)
+// Fare testleri ve Stroop (RECORDS_OWN_EVENTS) Logger'ı kullanmaz: olaylarını kendi kayıtlarında (mouse/recorder.js)
 // toplar ve onComplete({ task, events }) ile verir; App segmenti kapatmadan önce bunları gönderir.
 // Cihaz seçimi (fare/trackpad) onay ekranında ve ilk fare testinin talimatında.
 
 export const TEST_COMPONENTS = Object.freeze({
   PARAGRAPH: ParagraphTest,
+  DIGIT_CODE: DigitCodeTest,
   MOUSE_TARGET: TargetTest,
   MOUSE_SLIDER: SliderTest,
   MOUSE_TRACE: TraceTest,
+  STROOP: StroopTest,
 });
 
-export const RECORDS_OWN_EVENTS = Object.freeze(new Set(['MOUSE_TARGET', 'MOUSE_SLIDER', 'MOUSE_TRACE']));
+export const RECORDS_OWN_EVENTS = Object.freeze(new Set(['MOUSE_TARGET', 'MOUSE_SLIDER', 'MOUSE_TRACE', 'STROOP']));

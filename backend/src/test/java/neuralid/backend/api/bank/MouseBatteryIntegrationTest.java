@@ -33,7 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Varsayılan batarya (application.properties): LOGIN → PARAGRAPH → MOUSE_TARGET → MOUSE_SLIDER → MOUSE_TRACE,
+ * Batarya (V12'den önceki varsayılan, burada sabit): LOGIN → PARAGRAPH → MOUSE_TARGET → MOUSE_SLIDER → MOUSE_TRACE,
  * ağırlıklar 0,25 / 0,30 / 0,15 / 0,15 / 0,15. Tam akış: giriş, paragraf, üç fare testi (olaylar istemcinin
  * gönderdiği biçimde /logs/sync ile), Bitir. Fare özellikleri, cihaz bilgisi (oturumda), admin özeti ve
  * BOT_MOUSE kuralı. Ayrı {@value #SCHEMA} şemasında, yerel test veritabanında.
@@ -42,7 +42,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.datasource.url=${neuralid.test.jdbc-url}?currentSchema=" + MouseBatteryIntegrationTest.SCHEMA,
         "spring.flyway.default-schema=" + MouseBatteryIntegrationTest.SCHEMA,
         "spring.flyway.schemas=" + MouseBatteryIntegrationTest.SCHEMA,
-        "spring.flyway.clean-disabled=false"
+        "spring.flyway.clean-disabled=false",
+        // Bu test paragraf + üç fare testi bataryası için yazıldı (V12'den önceki varsayılan) ve onu sabitler;
+        // kod girişi ile Stroop kendi birim testlerinde sınanır.
+        "neuralbank.battery.tests=PARAGRAPH,MOUSE_TARGET,MOUSE_SLIDER,MOUSE_TRACE",
+        "neuralbank.risk.weights.LOGIN=0.25",
+        "neuralbank.risk.weights.PARAGRAPH=0.30",
+        "neuralbank.risk.weights.MOUSE_TARGET=0.15",
+        "neuralbank.risk.weights.MOUSE_SLIDER=0.15",
+        "neuralbank.risk.weights.MOUSE_TRACE=0.15",
+        "neuralbank.risk.weights.DIGIT_CODE=0",
+        "neuralbank.risk.weights.STROOP=0"
 })
 @AutoConfigureMockMvc
 @DirtiesContext

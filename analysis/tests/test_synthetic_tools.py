@@ -147,7 +147,8 @@ def test_preflight_accepts_only_a_server_that_knows_synthetic_participants():
 
 
 def test_unknown_test_segment_has_no_generator():
-    assert set(gen.SEGMENT_GENERATORS) == {"LOGIN", "PARAGRAPH", "MOUSE_TARGET", "MOUSE_SLIDER", "MOUSE_TRACE"}
+    assert set(gen.SEGMENT_GENERATORS) == {"LOGIN", "PARAGRAPH", "MOUSE_TARGET", "MOUSE_SLIDER", "MOUSE_TRACE",
+                                           "DIGIT_CODE", "STROOP"}
 
 
 # Paragrafın sunucudaki kopyası (V9 migration'ı, task.content)
@@ -580,3 +581,161 @@ def test_mouse_events_are_reproducible_and_keep_other_segments_unchanged():
     password, far = gen.make_password(random.Random(7))
     creds = gen.Credentials("SYN01", password, far)
     assert gen.login_events(gen.Typist(a, random.Random(1)), creds, 0) == gen.login_events(gen.Typist(b, random.Random(1)), creds, 0)
+
+
+# --------------------------------------------------------------------------- kod girişi ve Stroop
+
+V12 = REPO / "backend/src/main/resources/db/migration/V12__code_and_stroop.sql"
+STROOP_JS = REPO / "frontend/src/bank/tests/stroop/stroop.js"
+CODES = V12.read_text(encoding="utf-8").split("'DIGIT_CODE', 1,")[1].split("'")[1]
+
+
+def persona_with(seed=1, **habits):
+    return dataclasses.replace(gen.Persona.sample(random.Random(seed)), **habits)
+
+
+def code_session(seed=1, persona_seed=1, habits="sample", content=CODES):
+    if habits == "sample":
+        habits = gen.CodeHabits.sample(random.Random(f"{persona_seed}:code"))
+    typist = gen.Typist(persona_with(persona_seed, code=habits), random.Random(seed))
+    return gen.code_events(typist, gen.Credentials("SYN01", "x", ()), 1_700_000_000_000, content)
+
+
+def stroop_session(seed=1, persona_seed=1, habits="sample"):
+    if habits == "sample":
+        habits = gen.StroopHabits.sample(random.Random(f"{persona_seed}:stroop"))
+    typist = gen.Typist(persona_with(persona_seed, stroop=habits), random.Random(seed))
+    return gen.stroop_events(typist, gen.Credentials("SYN01", "x", ()), 1_700_000_000_000), habits
+
+
+def replay_codes(events, codes):
+    """Sunucudaki Entry.replay: rakamlar 6'ya kadar eklenir, Backspace siler, Enter gönderir."""
+    typed, index, attempts, done = "", 0, 0, []
+    for e in events:
+        if e["eventType"] == "DELETION":
+            typed = typed[:-1]
+        elif e["eventType"] == "KEYSTROKE" and e["value"] and e["value"].isdigit() and len(typed) < 6:
+            typed += e["value"]
+        elif e["eventType"] == "KEYSTROKE" and e["value"] == "Enter" and typed:
+            if typed == codes[index]:
+                done.append(True); index += 1; attempts = 0
+            else:
+                attempts += 1
+                if attempts == gen.CODE_MAX_ATTEMPTS:
+                    done.append(False); index += 1; attempts = 0
+            typed = ""
+    return done
+
+
+def test_code_session_types_every_code_with_raw_keys_in_the_code_field():
+    codes = CODES.split()
+    assert len(codes) == 6
+    for seed in range(20):
+        events = code_session(seed=seed, persona_seed=seed)
+        assert [e["value"] for e in of(events, "FOCUS")] == [gen.CODE_FIELD]
+        assert len(replay_codes(events, codes)) == len(codes)          # her kod tamamlandı ya da geçildi
+        values = {e["value"] for e in of(events, "KEYSTROKE")}
+        assert values <= set(gen.DIGIT_ROW) | {"Enter"}
+        assert [e["sequenceNo"] for e in events] == list(range(len(events)))
+        gen.check_human(events)
+
+
+def test_code_session_wrong_codes_are_retried():
+    always_wrong = dataclasses.replace(gen.CodeHabits.neutral(), error_prob=0.5, correct_share=0.0)
+    events = code_session(habits=always_wrong)
+    enters = [e for e in of(events, "KEYSTROKE") if e["value"] == "Enter"]
+    assert len(enters) > len(CODES.split())                          # yanlış kodlar yeniden yazıldı
+    assert len(replay_codes(events, CODES.split())) == len(CODES.split())
+
+
+def test_code_session_needs_the_codes_from_the_server():
+    with pytest.raises(SystemExit, match="DIGIT_CODE"):
+        code_session(content=None)
+
+
+def test_code_digraphs_follow_the_persona_row_distance():
+    """Uzak rakamlar arası geçiş, kişinin row_ms'iyle orantılı yavaşlar."""
+    def far_minus_near(row_ms):
+        habits = dataclasses.replace(gen.CodeHabits.neutral(), row_ms=row_ms, error_prob=0.0)
+        diffs = []
+        for seed in range(30):
+            events = code_session(seed=seed, habits=habits)
+            downs = [e for e in of(events, "KEYSTROKE") if e["value"].isdigit()]
+            for a, b in zip(downs, downs[1:]):
+                d = abs(gen.DIGIT_ROW.index(a["value"]) - gen.DIGIT_ROW.index(b["value"]))
+                if d >= 4:
+                    diffs.append(("far", b["timestamp"] - a["timestamp"]))
+                elif d == 1:
+                    diffs.append(("near", b["timestamp"] - a["timestamp"]))
+        far = statistics.median(v for k, v in diffs if k == "far" and v < 1500)
+        near = statistics.median(v for k, v in diffs if k == "near" and v < 1500)
+        return far - near
+    assert far_minus_near(30) > far_minus_near(5) + 40
+
+
+def test_stroop_sequence_matches_the_frontend():
+    import re
+    js = STROOP_JS.read_text(encoding="utf-8")
+    practice = re.search(r"PRACTICE = decode\('([^']+)'\)", js).group(1).split()
+    trials = "".join(re.search(r"TRIALS = decode\(([^;]+)\);", js).group(1).split("'")[1::2]).split()
+    assert practice == gen.STROOP_PRACTICE
+    assert trials == gen.STROOP_TRIALS
+    keys = dict(re.findall(r"(\w): Object.freeze\(\{ word: '[^']+', name: '[^']+', ink: '[^']+', key: '(Key\w)'", js))
+    assert keys == gen.STROOP_KEYS
+    for name in ("FIXATION_MS", "TIMEOUT_MS", "FEEDBACK_MS"):
+        assert int(re.search(rf"{name} = (\d+)", js).group(1)) == getattr(gen, f"STROOP_{name}")
+
+
+def stroop_trials(events):
+    """Asıl denemeler: (uyumlu mu, tepki süresi ya da None, doğru mu)."""
+    shown, out = {}, {}
+    for e in events:
+        parts = (e["value"] or "").split(":")
+        if e["eventType"] == "STROOP_STIMULUS" and parts[0] == "T":
+            shown[parts[1]] = (e["timestamp"], parts[2] == parts[3])
+        elif e["eventType"] == "STROOP_RESPONSE" and parts[0] == "T":
+            at, congruent = shown[parts[1]]
+            out[parts[1]] = (congruent, e["timestamp"] - at, parts[3] == "1")
+        elif e["eventType"] == "STROOP_TIMEOUT" and parts[0] == "T":
+            out[parts[1]] = (shown[parts[1]][1], None, False)
+    return out
+
+
+def test_stroop_session_has_every_trial_in_the_backend_format():
+    for seed in range(10):
+        events, _ = stroop_session(seed=seed, persona_seed=seed)
+        stimuli = [e["value"] for e in of(events, "STROOP_STIMULUS")]
+        assert len(stimuli) == len(gen.STROOP_PRACTICE) + len(gen.STROOP_TRIALS)
+        assert stimuli[0] == "P:0:R:B" and stimuli[8] == "T:0:G:G"
+        assert len(stroop_trials(events)) == len(gen.STROOP_TRIALS)
+        # Her cevabın hemen önünde o tuşun basışı, ardından bırakışı (sunucu tutma süresini böyle bulur)
+        for i, e in enumerate(events):
+            if e["eventType"] == "STROOP_RESPONSE":
+                down = events[i - 1]
+                assert down["eventType"] == "KEYSTROKE"
+                assert down["value"] == gen.STROOP_KEYS[e["value"].split(":")[2]]
+                assert any(u["eventType"] == "KEY_UP" and u["value"] == down["value"]
+                           and u["timestamp"] >= down["timestamp"] for u in events[i:])
+        assert {e["value"] for e in of(events, "KEYSTROKE")} <= set(gen.STROOP_KEYS.values())
+        gen.check_human(events)
+
+
+def test_stroop_interference_follows_the_persona():
+    def effect(interference):
+        habits = dataclasses.replace(gen.StroopHabits.neutral(), interference=interference)
+        congruent, incongruent = [], []
+        for seed in range(15):
+            events, _ = stroop_session(seed=seed, habits=habits)
+            for c, rt, ok in stroop_trials(events).values():
+                if rt is not None and ok:
+                    (congruent if c else incongruent).append(rt)
+        return statistics.mean(incongruent) - statistics.mean(congruent)
+    assert effect(150) > effect(20) + 80
+    assert abs(effect(150) - 150) < 60
+
+
+def test_stroop_personas_differ():
+    a = gen.StroopHabits.sample(random.Random("1:stroop"))
+    b = gen.StroopHabits.sample(random.Random("2:stroop"))
+    assert a != b
+    assert gen.StroopHabits.sample(random.Random("1:stroop")) == a

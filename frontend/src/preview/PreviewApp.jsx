@@ -17,6 +17,8 @@ import ParagraphTest from '../bank/tests/ParagraphTest';
 import SliderTest from '../bank/tests/mouse/SliderTest';
 import TargetTest from '../bank/tests/mouse/TargetTest';
 import TraceTest from '../bank/tests/mouse/TraceTest';
+import DigitCodeTest from '../bank/tests/code/DigitCodeTest';
+import StroopTest from '../bank/tests/stroop/StroopTest';
 import WelcomePage from '../bank/ui/WelcomePage';
 import '../bank/bank.css';
 import './preview.css';
@@ -51,6 +53,9 @@ const RISK = {
   ],
   segments: [
     { segment: 'LOGIN', profileStatus: 'SCORED', behaviorScore: 3.4, segmentRisk: 567, rulePoints: 150, riskScore: 620, action: 'STEP_UP' },
+    { segment: 'PARAGRAPH', profileStatus: 'SCORED', behaviorScore: 1.2, segmentRisk: 140, rulePoints: 0, riskScore: 410, action: 'ALLOW' },
+    { segment: 'DIGIT_CODE', profileStatus: 'SCORED', behaviorScore: 1.8, segmentRisk: 260, rulePoints: 0, riskScore: 380, action: 'ALLOW' },
+    { segment: 'STROOP', profileStatus: 'ENROLLING', behaviorScore: null, segmentRisk: null, rulePoints: 0, riskScore: 350, action: 'ALLOW' },
   ],
 };
 
@@ -106,12 +111,18 @@ const SCREENS = [
         content="Sabah erkenden kalkıp pencereyi açtım. Hava serin, sokaklar henüz sessizdi." />
     ),
   },
+  {
+    key: 'kod', label: 'Test: kod girişi',
+    // Kodların asıl kaynağı backend (DigitCodeFeatureExtractor.CODES)
+    render: () => <DigitCodeTest index={2} total={7} onComplete={noop} content="736431 215208 544060" />,
+  },
   { key: 'fare-hedef', label: 'Test: hedef tıklama', render: () => <MousePreview Test={TargetTest} askDevice /> },
   { key: 'fare-slider', label: 'Test: kaydırıcı', render: () => <MousePreview Test={SliderTest} /> },
   { key: 'fare-cizgi', label: 'Test: çizgi takibi', render: () => <MousePreview Test={TraceTest} /> },
-  { key: 'bitis', label: 'Bitiş (veri toplama)', render: () => <DonePage onRestart={noop} /> },
-  { key: 'sonuc-allow', label: 'Sonuç: Kimlik doğrulandı', render: () => <DonePage verdict="ALLOW" reasons={[]} onRestart={noop} /> },
-  { key: 'sonuc-stepup', label: 'Sonuç: Şüpheli', render: () => <DonePage verdict="STEP_UP" reasons={RISK.reasons} onRestart={noop} /> },
+  { key: 'stroop', label: 'Test: Stroop', render: () => <MousePreview Test={StroopTest} /> },
+  { key: 'bitis', label: 'Bitiş (veri toplama)', render: () => <DonePage completed={['PARAGRAPH', 'DIGIT_CODE', 'MOUSE_TARGET', 'STROOP']} onRestart={noop} /> },
+  { key: 'sonuc-allow', label: 'Sonuç: Kimlik doğrulandı', render: () => <DonePage verdict="ALLOW" reasons={[]} segments={RISK.segments} onRestart={noop} /> },
+  { key: 'sonuc-stepup', label: 'Sonuç: Şüpheli', render: () => <DonePage verdict="STEP_UP" reasons={RISK.reasons} segments={RISK.segments} onRestart={noop} /> },
   {
     key: 'sonuc-block', label: 'Sonuç: Reddedildi',
     render: () => <DonePage verdict="BLOCK" reasons={[RISK.reasons[1], { ...RISK.reasons[0], kind: 'PEAK' }]} onRestart={noop} />,
