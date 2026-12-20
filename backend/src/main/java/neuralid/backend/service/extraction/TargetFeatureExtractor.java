@@ -11,7 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Hedef tıklama testi (MOUSE_TARGET; frontend TargetTest). {@link MouseLayout#TARGETS}'taki 15 daire sırayla
+ * Hedef tıklama testi (MOUSE_TARGET; frontend TargetTest). {@link MouseLayout#TARGETS}'taki 10 daire sırayla
  * belirir; her biri bir öncekine basılınca. {@link MouseFeatureExtractor} (eski MOUSE görevi) temel alındı:
  * klavye kullanılmadığı için ortak (klavye) özellikleri yoktur, {@link FeatureExtractor}'ı doğrudan uygular.
  *

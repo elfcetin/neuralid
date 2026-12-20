@@ -52,6 +52,7 @@ public record ExtractionContext(
         if (e.value() == null) {
             return e;
         }
-        return new NewInteractionEvent(e.eventType(), e.timestamp(), KeyCategories.categoryOf(e.value()), e.sequenceNo());
+        return new NewInteractionEvent(e.eventType(), e.timestamp(), KeyCategories.categoryOf(e.value()), e.sequenceNo(),
+                e.keyCode());
     }
 }

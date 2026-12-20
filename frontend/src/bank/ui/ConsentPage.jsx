@@ -8,9 +8,11 @@ import TextField from './TextField';
 // Onay ve klavyedeki kişinin kendi kodu (actor). Hesap sahibi giriş ekranında ayrıca yazılır;
 // ikisi farklıysa oturum saldırgan denemesi olarak etiketlenir. Onay, kayıt ve giriş isteğinde
 // consentGiven olarak sunucuya gider. Fare/trackpad seçimi isteğe bağlıdır (fare testleri henüz bataryada değil);
-// seçilirse sekme boyunca hatırlanır ve ilk fare testinde hazır gelir.
+// seçilirse sekme boyunca hatırlanır ve ilk fare testinde hazır gelir. "Renk görme güçlüğüm var" seçilirse
+// giriş isteği skipStroop ile gider: sunucu Stroop'u o oturumun sırasından çıkarır ve seçimi oturuma yazar.
 function ConsentPage({ onAccept }) {
   const [checked, setChecked] = useState(false);
+  const [skipStroop, setSkipStroop] = useState(false);
   const [code, setCode] = useState('');
   const [device, setDevice] = useState(loadInputDevice);
 
@@ -25,7 +27,7 @@ function ConsentPage({ onAccept }) {
   function handleSubmit(e) {
     e.preventDefault();
     if (!checked || !codeValid) return;
-    onAccept({ actorCode: normalizeParticipantCode(code), consentGiven: checked });
+    onAccept({ actorCode: normalizeParticipantCode(code), consentGiven: checked, skipStroop });
   }
 
   return (
@@ -88,6 +90,18 @@ function ConsentPage({ onAccept }) {
           hint="Araştırmacının size verdiği kod. Başka birinin hesabına giriş yapacak olsanız bile burada kendi kodunuzu yazın."
           error={showCodeError ? 'Kod 2–20 karakter olmalı; yalnızca harf (A–Z), rakam ve tire içerebilir.' : null}
         />
+
+        <div className="consent-option">
+          <label className="checkbox-row" htmlFor="consent-skip-stroop">
+            <input id="consent-skip-stroop" type="checkbox" checked={skipStroop}
+              onChange={(e) => setSkipStroop(e.target.checked)} aria-describedby="consent-skip-stroop-hint" />
+            <span>Renk görme güçlüğüm var, Stroop testini atla</span>
+          </label>
+          <p id="consent-skip-stroop-hint" className="field-hint">
+            Stroop testinde yazının rengine göre tuşa basılır. Renkleri ayırt etmekte güçlük çekiyorsanız bu
+            seçeneği işaretleyin; test gösterilmez ve seçiminiz yalnızca bu oturumun bilgisi olarak kaydedilir.
+          </p>
+        </div>
 
         <label className="checkbox-row" htmlFor="consent-checkbox">
           <input id="consent-checkbox" type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} />

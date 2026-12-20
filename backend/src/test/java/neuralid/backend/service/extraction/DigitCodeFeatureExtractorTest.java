@@ -28,6 +28,10 @@ class DigitCodeFeatureExtractorTest {
 
     private final DigitCodeFeatureExtractor extractor = new DigitCodeFeatureExtractor();
 
+    // V12'deki altı kod (eski sürüm); aşağıdaki olay dizileri bunları yazar
+    private static final List<String> V12 = List.of("736431", "215208", "544060", "983744", "281287", "989645");
+    private static final String V12_CONTENT = String.join(" ", V12);
+
     // --- Kodların tasarımı -------------------------------------------------------------
 
     @Test
@@ -35,7 +39,7 @@ class DigitCodeFeatureExtractorTest {
         String all = String.join("", DigitCodeFeatureExtractor.CODES);
         for (char d = '0'; d <= '9'; d++) {
             final char digit = d;
-            assertTrue(all.chars().filter(c -> c == digit).count() >= 3, "rakam " + d);
+            assertTrue(all.chars().filter(c -> c == digit).count() >= 2, "rakam " + d);
         }
         int[] counts = new int[DigitCodeFeatureExtractor.Distance.values().length];
         for (String code : DigitCodeFeatureExtractor.CODES) {
@@ -44,22 +48,39 @@ class DigitCodeFeatureExtractorTest {
                 counts[DigitCodeFeatureExtractor.distance(code.substring(i - 1, i), code.substring(i, i + 1)).ordinal()]++;
             }
         }
-        assertTrue(counts[DigitCodeFeatureExtractor.Distance.NEAR.ordinal()] >= 7);
-        assertTrue(counts[DigitCodeFeatureExtractor.Distance.MID.ordinal()] >= 7);
-        assertTrue(counts[DigitCodeFeatureExtractor.Distance.FAR.ordinal()] >= 7);
-        assertTrue(counts[DigitCodeFeatureExtractor.Distance.REPEAT.ordinal()] >= 2);
+        assertEquals(4, DigitCodeFeatureExtractor.CODES.size());
+        assertTrue(counts[DigitCodeFeatureExtractor.Distance.NEAR.ordinal()] >= 5);
+        assertTrue(counts[DigitCodeFeatureExtractor.Distance.MID.ordinal()] >= 5);
+        assertTrue(counts[DigitCodeFeatureExtractor.Distance.FAR.ordinal()] >= 5);
+        assertTrue(counts[DigitCodeFeatureExtractor.Distance.REPEAT.ordinal()] >= 1);
     }
 
-    // İstemciye verilen kopya (V12'deki task.content) koddakiyle aynı olmalı
+    // İstemciye verilen kopya (V13'teki task.content) koddakiyle aynı olmalı
     @Test
     void migrationCarriesTheSameCodes() throws IOException {
-        try (InputStream in = getClass().getResourceAsStream("/db/migration/V12__code_and_stroop.sql")) {
+        try (InputStream in = getClass().getResourceAsStream("/db/migration/V13__shorter_battery.sql")) {
             assertNotNull(in);
             String sql = new String(in.readAllBytes(), StandardCharsets.UTF_8);
             assertTrue(sql.contains("'DIGIT_CODE', 1, '" + DigitCodeFeatureExtractor.CONTENT + "'"));
         }
         assertEquals(DigitCodeFeatureExtractor.CODES, DigitCodeFeatureExtractor.codes(DigitCodeFeatureExtractor.CONTENT));
         assertEquals(DigitCodeFeatureExtractor.CODES, DigitCodeFeatureExtractor.codes("bozuk içerik"));
+        // Eski sürümün (V12, altı kod) oturumları kendi task.content'iyle çıkarılır
+        assertEquals(V12, DigitCodeFeatureExtractor.codes(V12_CONTENT));
+    }
+
+    // Engellenen sayı tuş takımı basışları (keyCode Numpad…) yazıma ve sürelere girmez
+    @Test
+    void blockedNumpadPressesAreIgnored() {
+        Events plain = new Events().focus(0).type(100, "736431").enter(1500);
+        Events withNumpad = new Events().focus(0).numpad(50, "7").type(100, "736431").numpad(1200, "Enter").enter(1500);
+        assertEquals(0, DigitCodeFeatureExtractor.Entry.replay(
+                DigitCodeFeatureExtractor.withoutNumpad(context(withNumpad.list)).events(), V12).wrong());
+        FeatureVector a = extract(plain.list);
+        FeatureVector b = extract(withNumpad.list);
+        assertArrayEquals(a.values(), b.values(), EPS);
+        // keyCode'u olmayan (eski) olaylar olduğu gibi
+        assertEquals(plain.list.size(), DigitCodeFeatureExtractor.withoutNumpad(context(plain.list)).events().size());
     }
 
     @Test
@@ -115,7 +136,7 @@ class DigitCodeFeatureExtractorTest {
         Events e = new Events().focus(0).type(100, "736432").enter(1500)
                 .type(2000, "736430").deletion(3500).type(3700, "1").enter(4000)
                 .type(4500, "215208").enter(6000);
-        DigitCodeFeatureExtractor.Entry entry = DigitCodeFeatureExtractor.Entry.replay(e.list, DigitCodeFeatureExtractor.CODES);
+        DigitCodeFeatureExtractor.Entry entry = DigitCodeFeatureExtractor.Entry.replay(e.list, V12);
         assertEquals(1, entry.wrong());
         assertEquals(3, entry.codeTimes().size());
         FeatureVector v = extract(e.list);
@@ -128,13 +149,13 @@ class DigitCodeFeatureExtractorTest {
         Events e = new Events().focus(0)
                 .type(100, "111111").enter(700).type(1000, "222222").enter(1600).type(2000, "333333").enter(2600)
                 .type(3000, "215208").enter(3600);   // artık ikinci kod bekleniyor: doğru
-        assertEquals(3, DigitCodeFeatureExtractor.Entry.replay(e.list, DigitCodeFeatureExtractor.CODES).wrong());
+        assertEquals(3, DigitCodeFeatureExtractor.Entry.replay(e.list, V12).wrong());
     }
 
     @Test
     void extraDigitsBeyondSixAreIgnoredLikeTheBrowser() {
         Events e = new Events().focus(0).type(100, "7364319").enter(1500);   // maxLength 6: 9 alana girmez
-        assertEquals(0, DigitCodeFeatureExtractor.Entry.replay(e.list, DigitCodeFeatureExtractor.CODES).wrong());
+        assertEquals(0, DigitCodeFeatureExtractor.Entry.replay(e.list, V12).wrong());
     }
 
     @Test
@@ -154,9 +175,13 @@ class DigitCodeFeatureExtractorTest {
         assertEquals(10, typing.meanMs(), EPS);
     }
 
+    // Olay dizileri V12'nin altı kodunu yazar: o sürümün task.content'iyle çıkarılır
     private FeatureVector extract(List<NewInteractionEvent> events) {
-        return extractor.extract(new ExtractionContext(UUID.randomUUID(), TaskType.DIGIT_CODE, START, START + 60_000,
-                events, DigitCodeFeatureExtractor.CONTENT));
+        return extractor.extract(context(events));
+    }
+
+    private static ExtractionContext context(List<NewInteractionEvent> events) {
+        return new ExtractionContext(UUID.randomUUID(), TaskType.DIGIT_CODE, START, START + 60_000, events, V12_CONTENT);
     }
 
     private static final class Events {
@@ -180,6 +205,14 @@ class DigitCodeFeatureExtractorTest {
                 press(t, String.valueOf(c), t + 70);
                 t += 180;
             }
+            return this;
+        }
+
+        // Sayı tuş takımı: tarayıcı engeller ama kaydeder (keyCode ile)
+        Events numpad(long t, String key) {
+            String code = "Enter".equals(key) ? "NumpadEnter" : "Numpad" + key;
+            list.add(new NewInteractionEvent(EventType.KEYSTROKE, START + t, key, list.size(), code));
+            list.add(new NewInteractionEvent(EventType.KEY_UP, START + t + 50, key, list.size(), code));
             return this;
         }
 

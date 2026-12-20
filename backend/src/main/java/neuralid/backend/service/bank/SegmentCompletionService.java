@@ -80,8 +80,9 @@ public class SegmentCompletionService {
             decision = RiskDecision.UNASSESSED;
         }
         // Segmentler sırayla açıldığından tipe bakmak yeterli; sırada olmayan (eski) tipte sıradaki yok
-        int index = plan.segments().indexOf(segment);
-        TaskType next = index < 0 ? null : plan.next(index + 1);
+        boolean stroopSkipped = bankSessionService.isStroopSkipped(bankSessionId);
+        int index = plan.segments(stroopSkipped).indexOf(segment);
+        TaskType next = index < 0 ? null : plan.next(index + 1, stroopSkipped);
         boolean completed = next == null && bankSessionService.completeIfFinished(bankSessionId);
         if (!extracted) {
             throw new BankException(BankError.EXTRACTION_FAILED, "Feature extraction failed");

@@ -21,6 +21,10 @@ public interface TaskSessionRepository extends JpaRepository<TaskSession, UUID> 
 
     int countByBankSessionId(UUID bankSessionId);
 
+    // Oturumun görev satırı (görevin sürümü); oturum yoksa boş
+    @Query("select s.task.taskId from TaskSession s where s.sessionId = :sessionId")
+    Optional<UUID> findTaskIdBySessionId(@Param("sessionId") UUID sessionId);
+
     int countByBankSessionIdAndStatusIn(UUID bankSessionId, Collection<SessionStatus> statuses);
 
     // Veri toplama modunda kapanmış, verilen tiplerdeki segmentler: oturumlar zaman sırasıyla, içinde

@@ -99,21 +99,29 @@ public class VerificationService {
                 .findById(new ParticipantProfile.Key(participantId, taskType))
                 .orElse(null);
 
-        // Eskimiş profil: görevin güncel sürümündeki (aktif task) oturumun özellik adları profilinkinden farklı
-        // (ör. paragraf metni değişti, V10). Profil kullanılmaz; yeni sürümün oturumlarıyla yeniden kayıt
-        // başlar; K oturumda eskisi silinip yeni profil yazılır (profil değişmez bir kayıttır, oturumlardan
-        // türetilir; eski sürümün oturumları yerinde kalır). Eski sürümün (pasif task) oturumları yeniden
-        // işlenirse profile dokunmaz, aşağıda atlanır.
+        // Eskimiş profil: görevin güncel sürümündeki (aktif task) oturum, profilin kurulduğu sürümden farklı bir
+        // task satırında (ör. paragraf metni değişti, V10; testler kısaldı, V13) ya da özellik adları farklı.
+        // Profil kullanılmaz; yeni sürümün oturumlarıyla yeniden kayıt başlar; K oturumda eskisi silinip yeni
+        // profil yazılır (profil değişmez bir kayıttır, oturumlardan türetilir; eski sürümün oturumları yerinde
+        // kalır). Eski sürümün (pasif task) oturumları yeniden işlenirse başka sürümün profiline göre
+        // skorlanmaz.
+        UUID taskId = session.getTask().getTaskId();
         ParticipantProfile stale = null;
-        if (profile != null && !Arrays.equals(profile.getFeatureNames(), names) && session.getTask().isActive()) {
-            log.info("Stale {} profile for participant {}: feature names changed, re-enrolling", taskType, participantId);
+        if (profile != null && session.getTask().isActive()
+                && (!Arrays.equals(profile.getFeatureNames(), names) || !builtOn(profile, taskId))) {
+            log.info("Stale {} profile for participant {}: task version or feature names changed, re-enrolling",
+                    taskType, participantId);
             stale = profile;
             profile = null;
+        }
+        if (profile != null && !session.getTask().isActive() && !builtOn(profile, taskId)) {
+            log.info("Skipping verification for session {}: older {} version than the profile", sessionId, taskType);
+            return;
         }
 
         if (profile == null) {
             List<BehaviorVector> enrolled = behaviorVectorRepository
-                    .findForParticipant(participantId, taskType, SessionStatus.PROCESSED).stream()
+                    .findForParticipant(participantId, taskId, SessionStatus.PROCESSED).stream()
                     .filter(v -> Arrays.equals(v.getFeatureNames(), names))
                     .toList();
 
@@ -190,6 +198,16 @@ public class VerificationService {
     public SessionVerification getVerification(UUID sessionId) {
         return verificationRepository.findById(sessionId)
                 .orElseThrow(() -> new VerificationNotFoundException(sessionId));
+    }
+
+    // Profil bu görev sürümünün (task satırı) oturumlarından mı kuruldu? İlk oturumunun task'ına bakılır
+    // (profilin oturumları hep aynı sürümdendir); bilinmiyorsa evet sayılır.
+    private boolean builtOn(ParticipantProfile profile, UUID taskId) {
+        UUID[] sessionIds = profile.getSessionIds();
+        if (taskId == null || sessionIds == null || sessionIds.length == 0) {
+            return true;
+        }
+        return taskSessionRepository.findTaskIdBySessionId(sessionIds[0]).map(taskId::equals).orElse(true);
     }
 
     private static ParticipantProfile buildProfile(UUID participantId, TaskType taskType, String[] names,

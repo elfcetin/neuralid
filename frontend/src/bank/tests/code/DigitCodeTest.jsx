@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { Logger } from '../../../logging/Logger';
 import { useEventCapture } from '../../../logging/useEventCapture';
 import TestFrame from '../../ui/TestFrame';
-import { CODE_FIELD, CODE_LENGTH, MAX_ATTEMPTS, digitsOnly, initialState, parseCodes, submit } from './code';
+import { CODE_FIELD, CODE_LENGTH, MAX_ATTEMPTS, digitsOnly, initialState, isNumpadKey, parseCodes, submit } from './code';
 
 const FEEDBACK = Object.freeze({
   correct: 'Doğru. Sıradaki kod:',
   wrong: 'Kod eşleşmedi, aynı kodu yeniden yazın.',
   skipped: `${MAX_ATTEMPTS} denemede eşleşmedi; sıradaki koda geçildi.`,
+  numpad: 'Sayı tuş takımı kapalı: üst sıradaki rakam tuşlarını kullanın.',
 });
 
 /**
@@ -18,7 +19,9 @@ const FEEDBACK = Object.freeze({
  * - Alana yalnızca rakam girer, en çok altı (maxLength). Yapıştırma engellenir ama PASTE kaydedilir.
  * - Yanlış kod temizlenir ve aynı kod yeniden istenir; üç yanlıştan sonra sıradakine geçilir. Kurallar
  *   backend'in yeniden kurduğu kurallarla aynıdır (code.js).
- * - Rakam satırını ya da sayı tuş takımını kullanmak serbest. Animasyon ya da gecikme yok.
+ * - Yalnızca üst sıradaki rakam tuşları: sayı tuş takımı (Numpad, NumpadEnter dahil) engellenir, uyarı
+ *   gösterilir. Engellenen basış kaydedilir (KeyboardEvent.code ile) ama sunucu yok sayar. Animasyon ya da
+ *   gecikme yok.
  */
 function DigitCodeTest({ content, index = 1, total = 1, busy, onComplete }) {
   const areaRef = useEventCapture(Logger.getInstance());
@@ -34,7 +37,7 @@ function DigitCodeTest({ content, index = 1, total = 1, busy, onComplete }) {
         Kodu kutuya yazıp <strong>Enter</strong>'a basın.
       </p>
       <ul>
-        <li>Her zamanki hızınızda yazın; klavyenin üstündeki rakamları ya da sayı tuş takımını kullanabilirsiniz.</li>
+        <li>Her zamanki hızınızda yazın. <strong>Üst sıradaki rakam tuşlarını kullanın</strong>; sayı tuş takımı (Numpad) bu testte kapalı.</li>
         <li>Yanlış yazarsanız Backspace ile düzeltebilirsiniz. Eşleşmeyen kod yeniden istenir.</li>
       </ul>
     </>
@@ -64,6 +67,11 @@ function CodeBoard({ codes, state, onState, done }) {
   }, []);
 
   function handleKeyDown(e) {
+    if (isNumpadKey(e.code)) {
+      e.preventDefault();
+      onState({ ...state, feedback: 'numpad' });
+      return;
+    }
     if (e.key !== 'Enter') return;
     e.preventDefault();
     const next = submit(state, codes, value);

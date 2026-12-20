@@ -59,6 +59,21 @@ test('hassas olmayan alanda ham tuş; silme ve Shift dahil', () => {
   ]);
 });
 
+test('fiziksel tuş (code) yalnızca hassas olmayan alanda kaydedilir', () => {
+  keyDown($('description'), '7', { code: 'Numpad7' });
+  keyUp($('description'), '7', { code: 'Numpad7' });
+  keyDown($('description'), 'Backspace', { code: 'Backspace' });
+  keyDown($('amount'), '7', { code: 'Digit7' });
+  keyUp($('amount'), '7', { code: 'Digit7' });
+
+  expect(events.map((e) => [e.eventType, e.code])).toEqual([
+    ['KEYSTROKE', 'Numpad7'], ['KEY_UP', 'Numpad7'], ['DELETION', 'Backspace'],
+    ['KEYSTROKE', undefined], ['KEY_UP', undefined],
+  ]);
+  // Hassas alandaki olayda code alanı hiç yok
+  expect(Object.keys(events[3])).not.toContain('code');
+});
+
 test('hassas alanda basılıp açıklamada bırakılan tuş ham olarak çıkmaz', () => {
   keyDown($('amount'), '7');
   keyDown($('amount'), 'Tab');

@@ -89,6 +89,33 @@ test('kod sırayla gösterilir; yanlış kod yeniden istenir, doğrusu sıradaki
   expect(onComplete).toHaveBeenCalledTimes(1);
 });
 
+test('sayı tuş takımı engellenir, uyarı gösterilir; basış code ile kaydedilir', async () => {
+  await render({ content: '736431', onComplete: vi.fn() });
+  expect(container.textContent).toContain('Üst sıradaki rakam tuşlarını kullanın');
+  await act(async () => button('Başla').click());
+
+  let blocked;
+  await act(async () => {
+    blocked = new KeyboardEvent('keydown', { key: '7', code: 'Numpad7', bubbles: true, cancelable: true });
+    input().dispatchEvent(blocked);
+    keyUp(input(), '7', { code: 'Numpad7' });
+  });
+  expect(blocked.defaultPrevented).toBe(true);
+  expect(container.querySelector('#code-feedback').dataset.feedback).toBe('numpad');
+  expect(container.textContent).toContain('Sayı tuş takımı kapalı');
+  expect(events).toContainEqual(expect.objectContaining({ eventType: 'KEYSTROKE', value: '7', code: 'Numpad7' }));
+
+  // NumpadEnter da gönderim yapmaz
+  await type('736431');
+  await act(async () => input().dispatchEvent(new KeyboardEvent('keydown',
+    { key: 'Enter', code: 'NumpadEnter', bubbles: true, cancelable: true })));
+  expect(target()).toBe('736431');
+  await enter();
+  expect(container.textContent).toContain('Tamamlandı');
+  // Üst sıradaki rakamlar Digit kodlarıyla
+  expect(events).toContainEqual(expect.objectContaining({ eventType: 'KEYSTROKE', value: '3', code: 'Digit3' }));
+});
+
 test('kodlar gelmezse akış kilitlenmez', async () => {
   await render({ content: null, onComplete: vi.fn() });
   await act(async () => button('Başla').click());

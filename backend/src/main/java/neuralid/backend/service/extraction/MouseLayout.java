@@ -24,15 +24,16 @@ public final class MouseLayout {
         }
     }
 
-    // mouse.js TARGETS: ilki alanın ortasındaki başlangıç hedefi
+    // mouse.js TARGETS: ilki alanın ortasındaki başlangıç hedefi. Düzen 2 (V13) = düzen 1'in (15 hedef) ilk 10'u:
+    // uzaklık 140–380 px, çap 24–72 px, Fitts ID ≈ 1,6–4,1 bit korunur. Düzen 1'le kaydedilmiş bir oturum yeniden
+    // çıkarılırsa yalnızca ilk 10 hedefi (9 hareket) sayılır.
     public static final List<Target> TARGETS = List.of(
             new Target(400, 250, 48), new Target(536, 217, 24), new Target(344, 162, 30), new Target(105, 458, 52),
             new Target(459, 320, 72), new Target(200, 342, 52), new Target(534, 161, 24), new Target(673, 149, 72),
-            new Target(539, 190, 52), new Target(736, 442, 44), new Target(547, 264, 24), new Target(197, 116, 36),
-            new Target(393, 287, 36), new Target(619, 415, 72), new Target(757, 391, 36));
+            new Target(539, 190, 52), new Target(736, 442, 44));
 
-    // mouse.js SLIDER_TARGETS ve SLIDER
-    public static final List<Integer> SLIDER_TARGETS = List.of(79, 39, 60, 27, 75);
+    // mouse.js SLIDER_TARGETS ve SLIDER. Düzen 2 (V13): düzen 1'in (79, 39, 60, 27, 75) ilk 3 değeri
+    public static final List<Integer> SLIDER_TARGETS = List.of(79, 39, 60);
     public static final int SLIDER_MIN = 0;
     public static final int SLIDER_MAX = 100;
     public static final double SLIDER_TRACK_LEFT = 100;

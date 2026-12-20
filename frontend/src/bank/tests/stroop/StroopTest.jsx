@@ -9,8 +9,9 @@ import {
 /**
  * Stroop (STROOP). Bir renk adı (KIRMIZI, YEŞİL, MAVİ, SARI) aynı ya da başka renkte yazılır; katılımcı
  * yazının RENGİNE göre tuşa basar: D kırmızı, F yeşil, J mavi, K sarı (KeyboardEvent.code: klavye düzeninden
- * bağımsız). Önce 8 alıştırma (geri bildirimli), sonra 40 asıl deneme. Dizi herkes için aynı (stroop.js).
+ * bağımsız). Önce 8 alıştırma (geri bildirimli), sonra 24 asıl deneme. Dizi herkes için aynı (stroop.js).
  *
+ * Yalnızca asıl denemeler kaydedilir: alıştırmanın uyaranları, cevapları ve tuşları sunucuya gitmez.
  * Olayları kendisi kaydeder (fare testleri gibi; App onları segment kapanmadan /logs/sync ile gönderir):
  * uyaran ekrana çizildiği karede (requestAnimationFrame zamanı), tuşlar KeyboardEvent.timeStamp ile. Tepki
  * süresi sunucuda uyaran ile cevap arasından hesaplanır. Basılı tutulan tuşun tekrarları yok sayılır.
@@ -28,7 +29,7 @@ function StroopTest({ index = 1, total = 1, busy, onComplete }) {
       <KeyLegend />
       <ul>
         <li>Örnek: <span className="stroop-inline" style={{ color: COLORS.B.ink }}>KIRMIZI</span> mavi yazılmışsa J'ye basın.</li>
-        <li>Önce kısa bir alıştırma var (doğru/yanlış gösterilir), sonra 40 deneme.</li>
+        <li>Önce kısa bir alıştırma var (doğru/yanlış gösterilir), sonra {TRIALS.length} deneme.</li>
         <li>Parmaklarınızı D, F, J ve K tuşlarının üstünde tutun.</li>
       </ul>
     </>
@@ -68,6 +69,8 @@ function StroopBoard({ recorder, onDone }) {
   const phaseCode = phase === 'practice' ? Phase.PRACTICE : Phase.TEST;
   const trial = trials[trialIndex];
   const running = phase === 'practice' || phase === 'test';
+  // Alıştırma kaydedilmez: yalnızca asıl denemelerin olayları sunucuya gider
+  const recording = phase === 'test';
 
   // Adım zamanlayıcıları
   useEffect(() => {
@@ -79,13 +82,13 @@ function StroopBoard({ recorder, onDone }) {
       timer = setTimeout(() => setStep('stimulus'), FIXATION_MS);
     } else if (step === 'stimulus') {
       frame = requestAnimationFrame((t) => {
-        recorder.add(StroopEventType.STIMULUS, stimulusValue(phaseCode, trialIndex, trial), t);
+        if (recording) recorder.add(StroopEventType.STIMULUS, stimulusValue(phaseCode, trialIndex, trial), t);
         live.current.shown = true;
       });
       timer = setTimeout(() => {
         if (live.current.answered) return;
         live.current.answered = true;
-        recorder.add(StroopEventType.TIMEOUT, `${phaseCode}:${trialIndex}`);
+        if (recording) recorder.add(StroopEventType.TIMEOUT, `${phaseCode}:${trialIndex}`);
         setLastCorrect(false);
         setStep(phase === 'practice' ? 'feedback' : 'iti');
       }, TIMEOUT_MS);
@@ -119,16 +122,16 @@ function StroopBoard({ recorder, onDone }) {
       if (!answer) return;
       e.preventDefault();
       if (e.repeat) return;
-      recorder.add(StroopEventType.KEYDOWN, e.code, e.timeStamp);
+      if (recording) recorder.add(StroopEventType.KEYDOWN, e.code, e.timeStamp);
       const s = live.current;
       if (!running || step !== 'stimulus' || !s.shown || s.answered) return;
       s.answered = true;
-      recorder.add(StroopEventType.RESPONSE, responseValue(phaseCode, trialIndex, trial, answer), e.timeStamp);
+      if (recording) recorder.add(StroopEventType.RESPONSE, responseValue(phaseCode, trialIndex, trial, answer), e.timeStamp);
       setLastCorrect(answer === trial.ink);
       setStep(phase === 'practice' ? 'feedback' : 'iti');
     }
     function handleUp(e) {
-      if (KEY_COLORS[e.code]) recorder.add(StroopEventType.KEYUP, e.code, e.timeStamp);
+      if (KEY_COLORS[e.code] && recording) recorder.add(StroopEventType.KEYUP, e.code, e.timeStamp);
     }
     window.addEventListener('keydown', handleDown);
     window.addEventListener('keyup', handleUp);
@@ -136,7 +139,7 @@ function StroopBoard({ recorder, onDone }) {
       window.removeEventListener('keydown', handleDown);
       window.removeEventListener('keyup', handleUp);
     };
-  }, [recorder, running, phase, phaseCode, trialIndex, trial, step]);
+  }, [recorder, running, recording, phase, phaseCode, trialIndex, trial, step]);
 
   function startTest() {
     setPhase('test');

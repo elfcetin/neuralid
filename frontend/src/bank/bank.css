@@ -188,6 +188,16 @@
   max-width: 260px;
 }
 
+/* İsteğe bağlı seçenek (Stroop'u atlama): onay kutusunun üstünde, açıklamasıyla */
+.consent-option {
+  margin: var(--nid-space-4) 0;
+}
+
+.consent-option .field-hint {
+  margin: var(--nid-space-1) 0 0;
+  padding-left: var(--nid-space-4);
+}
+
 /* ---------- Kayıt: anlık şifre kuralları ---------- */
 .password-rules {
   list-style: none;
@@ -951,7 +961,8 @@
 }
 
 .code-feedback[data-feedback="wrong"],
-.code-feedback[data-feedback="skipped"] {
+.code-feedback[data-feedback="skipped"],
+.code-feedback[data-feedback="numpad"] {
   color: var(--nid-danger);
 }
 

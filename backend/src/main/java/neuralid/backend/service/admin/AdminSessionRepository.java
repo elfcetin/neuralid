@@ -38,7 +38,7 @@ public class AdminSessionRepository {
     private static final String SUMMARY_SELECT = """
             SELECT b.bank_session_id, b.account_id, b.actor_id, b.genuine, b.mode, b.status, b.transfer_status,
                    b.step_up_passed, b.started_at, b.ended_at, b.input_device, b.screen_width, b.screen_height,
-                   b.device_pixel_ratio, last.risk_score AS final_risk,
+                   b.device_pixel_ratio, b.stroop_skipped, last.risk_score AS final_risk,
                    last.action AS final_action,
                    ARRAY(SELECT DISTINCT rule FROM risk_assessment r2, unnest(r2.rules_fired) AS rule
                          WHERE r2.bank_session_id = b.bank_session_id ORDER BY rule) AS rules_fired,
@@ -158,7 +158,8 @@ public class AdminSessionRepository {
                 rs.getString("input_device"),
                 rs.getObject("screen_width", Integer.class),
                 rs.getObject("screen_height", Integer.class),
-                rs.getObject("device_pixel_ratio", Double.class));
+                rs.getObject("device_pixel_ratio", Double.class),
+                rs.getBoolean("stroop_skipped"));
     }
 
     private static List<String> strings(Array array) throws SQLException {

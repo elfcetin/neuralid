@@ -48,7 +48,7 @@ async function untilStimulus() {
   expect(stage().dataset.step).toBe('stimulus');
 }
 
-test('alıştırma geri bildirimli, asıl denemeler değil; olaylar backend biçiminde kaydedilir', async () => {
+test('alıştırma geri bildirimli ve kaydedilmez; asıl denemeler backend biçiminde kaydedilir', async () => {
   const onComplete = vi.fn();
   await render({ onComplete });
   expect(container.textContent).toContain('D');
@@ -88,19 +88,20 @@ test('alıştırma geri bildirimli, asıl denemeler değil; olaylar backend biç
   const { task, events } = onComplete.mock.calls[0][0];
   expect(task).toBe('STROOP');
   const of = (type) => events.filter((e) => e.eventType === type).map((e) => e.value);
-  expect(of('STROOP_STIMULUS')).toHaveLength(PRACTICE.length + TRIALS.length);
-  expect(of('STROOP_STIMULUS')[PRACTICE.length]).toBe(`T:0:${TRIALS[0].word}:${TRIALS[0].ink}`);
+  // Alıştırma (P) hiç kaydedilmez: yalnızca asıl denemeler sunucuya gider
+  expect(events.some((e) => typeof e.value === 'string' && e.value.startsWith('P:'))).toBe(false);
+  expect(of('STROOP_STIMULUS')).toHaveLength(TRIALS.length);
+  expect(of('STROOP_STIMULUS')[0]).toBe(`T:0:${TRIALS[0].word}:${TRIALS[0].ink}`);
   expect(of('STROOP_TIMEOUT')).toEqual(['T:0']);
   const responses = of('STROOP_RESPONSE');
-  expect(responses).toHaveLength(PRACTICE.length + TRIALS.length - 1);
-  expect(responses[0]).toBe(`P:0:${PRACTICE[0].word}:0`);
-  expect(responses.filter((r) => r.startsWith('T:')).every((r) => r.endsWith(':1'))).toBe(true);
-  // Tekrarlanan tuş ne KEYSTROKE ne cevap; her basışın bırakışı var
-  expect(of('KEYSTROKE')).toHaveLength(PRACTICE.length + TRIALS.length - 1);
+  expect(responses).toHaveLength(TRIALS.length - 1);
+  expect(responses.every((r) => r.startsWith('T:') && r.endsWith(':1'))).toBe(true);
+  // Alıştırmanın tuşları da yok; tekrarlanan tuş ne KEYSTROKE ne cevap; her basışın bırakışı var
+  expect(of('KEYSTROKE')).toHaveLength(TRIALS.length - 1);
   expect(of('KEY_UP').length).toBeGreaterThanOrEqual(of('KEYSTROKE').length);
   // Her cevaptan hemen önce o tuşun basışı (sunucu cevap tuşunu böyle bulur)
   const idx = events.findIndex((e) => e.eventType === 'STROOP_RESPONSE');
-  expect(events[idx - 1]).toMatchObject({ eventType: 'KEYSTROKE', value: keyFor(PRACTICE[0].word) });
+  expect(events[idx - 1]).toMatchObject({ eventType: 'KEYSTROKE', value: keyFor(TRIALS[1].ink) });
 });
 
 test('uyaran çizilmeden basılan tuş cevap sayılmaz', async () => {

@@ -19,6 +19,8 @@ const NO_FILTERS = Object.freeze({ source: '', genuine: '', mode: '', action: ''
 // Simüle katılımcıların oturumları (participant.synthetic); gerçek veriyle karıştırılmasın diye rozetli
 const SOURCE_LABELS = { REAL: 'Gerçek', SYNTHETIC: 'Sentetik' };
 const SyntheticTag = () => <span className="tag tag-synthetic" title="Simüle kullanıcı (sentetik veri)">Sentetik</span>;
+// Katılımcı onay ekranında renk görme güçlüğü bildirdi: oturumda Stroop yok, ağırlığı diğer testlere dağıldı
+const StroopSkippedTag = () => <span className="tag tag-skipped" title="Renk görme güçlüğü bildirildi; Stroop gösterilmedi">Stroop atlandı</span>;
 
 function readToken() {
   try {
@@ -264,6 +266,7 @@ function SessionTable({ items, loaded, selectedId, onSelect }) {
                 <span className="admin-tags">
                   <span className={s.genuine ? 'tag tag-genuine' : 'tag tag-attacker'}>{genuineLabel(s.genuine)}</span>
                   {s.synthetic && <SyntheticTag />}
+                  {s.stroopSkipped && <StroopSkippedTag />}
                 </span>
               </td>
               <td>{MODE_LABELS[s.mode] ?? s.mode}</td>
@@ -338,6 +341,7 @@ function DetailBody({ detail }) {
         <dt>Veri</dt><dd>{s.synthetic ? <SyntheticTag /> : 'Gerçek katılımcı'}</dd>
         <dt>Mod</dt><dd>{MODE_LABELS[s.mode] ?? s.mode}</dd>
         <dt>Cihaz</dt><dd>{deviceLabel(s)}</dd>
+        <dt>Stroop</dt><dd>{s.stroopSkipped ? 'Atlandı (renk görme güçlüğü bildirildi)' : 'Atlanmadı'}</dd>
         <dt>Durum</dt><dd>{STATUS_LABELS[s.status] ?? s.status}{s.transferStatus ? ` · eski transfer: ${s.transferStatus}` : ''}{s.stepUpPassed ? ' · SMS doğrulandı' : ''}</dd>
         <dt>Son risk</dt><dd>{s.finalRisk ?? '—'}{s.finalAction ? ` · ${ACTION_LABELS[s.finalAction]}` : ''}</dd>
       </dl>

@@ -72,9 +72,9 @@ test('ilk fare testi: cihaz seçilmeden "Başla" kapalı; seçim hatırlanır ve
   expect(rec.events[0].value).toMatch(/^choice=trackpad;screen=\d+x\d+;dpr=[\d.]+;window=1280x800;arena=800x500/);
   expect(types(rec).slice(1, 4)).toEqual(['TARGET_SHOWN', 'POINTER_TYPE', 'POINTER_DOWN']);
   expect(count(rec, 'TARGET_MISS')).toBe(1);
-  expect(count(rec, 'TARGET_HIT')).toBe(15);
-  expect(count(rec, 'TARGET_SHOWN')).toBe(15);
-  expect(count(rec, 'POINTER_MOVE')).toBe(30);                    // birleştirilmiş örneklerin hepsi
+  expect(count(rec, 'TARGET_HIT')).toBe(TARGETS.length);
+  expect(count(rec, 'TARGET_SHOWN')).toBe(TARGETS.length);
+  expect(count(rec, 'POINTER_MOVE')).toBe(2 * TARGETS.length);     // birleştirilmiş örneklerin hepsi
   const down = rec.events.find((e) => e.eventType === 'POINTER_DOWN');
   expect(down.value).toBe('0.0125,0.0200');                       // alana göre normalize
 });
@@ -99,7 +99,7 @@ test('pencere küçükse uyarı; büyütülünce alan açılır', async () => {
   expect(container.querySelector('[role="alert"]')).toBeNull();
 });
 
-test('slider: hedef değer yazar, tutamaç sürüklenip bırakılır, "Tamam" denemeyi bitirir; 5 denemede biter', async () => {
+test('slider: hedef değer yazar, tutamaç sürüklenip bırakılır, "Tamam" denemeyi bitirir; 3 denemede biter', async () => {
   const onComplete = vi.fn();
   await render(<SliderTest onComplete={onComplete} />);
   expect(text()).not.toContain('Fare mi, trackpad mi');           // yalnızca ilk fare testinde
@@ -122,13 +122,13 @@ test('slider: hedef değer yazar, tutamaç sürüklenip bırakılır, "Tamam" de
   // Bırakmadan "Tamam" kapalı: basmak denemeyi bitirmez
   expect(confirmEl().getAttribute('aria-disabled')).toBe('true');
   await pressConfirm();
-  expect(text()).toContain('Deneme 1/5');
+  expect(text()).toContain(`Deneme 1/${SLIDER_TARGETS.length}`);
 
   const released = [];
   const confirmed = [];
   for (const [i, target] of SLIDER_TARGETS.entries()) {
     expect(container.querySelector('[data-testid="slider-target"]').textContent).toBe(`Hedef değer: ${target}`);
-    expect(text()).toContain(`Deneme ${i + 1}/5`);
+    expect(text()).toContain(`Deneme ${i + 1}/${SLIDER_TARGETS.length}`);
     const first = target + (i === 0 ? 2 : 0);                      // ilk denemede hedef aşılır
     const start = { x: sliderX(0) + 4, y: thumbY };                // tutamacın biraz sağından tutuldu
     const end = { x: sliderX(first) + 4, y: thumbY + 3 };
@@ -165,7 +165,7 @@ test('slider: hedef değer yazar, tutamaç sürüklenip bırakılır, "Tamam" de
     .toEqual(confirmed.map((v, i) => `${i}:${v}:${SLIDER_TARGETS[i]}`));
   expect(rec.events.filter((e) => e.eventType === 'SLIDER_TARGET').map((e) => e.value))
     .toEqual(SLIDER_TARGETS.map((t, i) => `${i}:${t}`));
-  expect(count(rec, 'SLIDER_GRAB')).toBe(6);
+  expect(count(rec, 'SLIDER_GRAB')).toBe(SLIDER_TARGETS.length + 1);   // ilk denemede bir kez yeniden tutuldu
 });
 
 test('çizgi takibi: başlangıçtan bitişe; sapınca nazik uyarı, erken bırakınca kaldığı yerden devam', async () => {

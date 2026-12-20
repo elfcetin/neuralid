@@ -97,6 +97,6 @@ class BotMouseRuleTest {
         assertEquals(List.of(), fired(TaskType.MOUSE_TARGET, List.of(
                 new NewInteractionEvent(EventType.TARGET_SHOWN, 0, "0", 0))));
         assertNull(new SegmentSignals(Set.of(), Map.of(), null, 0).mouse());
-        assertEquals(15, MouseLayout.TARGETS.size());
+        assertEquals(10, MouseLayout.TARGETS.size());   // düzen 2 (V13)
     }
 }

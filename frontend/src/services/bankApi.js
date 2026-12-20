@@ -23,8 +23,9 @@ export function register({ username, password, actorCode, consentGiven }) {
   return post(`${V1}/auth/register`, { username, password, actorCode, consentGiven });
 }
 
-export function login({ username, password, actorCode, consentGiven, mode }) {
-  return post(`${V1}/auth/login`, { username, password, actorCode, consentGiven, mode });
+// skipStroop: onay ekranında renk görme güçlüğü bildirildi; sunucu Stroop'u oturumun sırasından çıkarır
+export function login({ username, password, actorCode, consentGiven, mode, skipStroop = false }) {
+  return post(`${V1}/auth/login`, { username, password, actorCode, consentGiven, mode, skipStroop });
 }
 
 export function startSegment(bankSessionId, segment) {

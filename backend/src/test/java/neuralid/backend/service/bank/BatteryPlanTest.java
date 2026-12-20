@@ -67,4 +67,20 @@ class BatteryPlanTest {
         assertThrows(IllegalArgumentException.class,
                 () -> plan(List.of(TaskType.TRANSFER, TaskType.TRANSFER), weights));
     }
+
+    // Renk görme güçlüğü: oturumun sırasından yalnızca STROOP çıkar; diğer testlerin sırası aynı
+    @Test
+    void stroopCanBeSkippedPerSession() {
+        BatteryPlan p = plan(List.of(TaskType.PARAGRAPH, TaskType.STROOP, TaskType.MOUSE_TRACE),
+                Map.of(TaskType.LOGIN, 0.4, TaskType.PARAGRAPH, 0.3, TaskType.STROOP, 0.2, TaskType.MOUSE_TRACE, 0.1));
+        assertEquals(p.segments(), p.segments(false));
+        assertEquals(List.of(TaskType.LOGIN, TaskType.PARAGRAPH, TaskType.MOUSE_TRACE), p.segments(true));
+        assertEquals(List.of(TaskType.PARAGRAPH, TaskType.MOUSE_TRACE), p.tests(true));
+        assertEquals(TaskType.MOUSE_TRACE, p.next(2, true));
+        assertNull(p.next(3, true));
+        assertEquals(TaskType.STROOP, p.next(2, false));
+        // Bataryada Stroop yoksa atlama bir şey değiştirmez
+        BatteryPlan noStroop = plan(List.of(TaskType.TRANSFER), Map.of(TaskType.LOGIN, 0.5, TaskType.TRANSFER, 0.5));
+        assertEquals(noStroop.segments(), noStroop.segments(true));
+    }
 }

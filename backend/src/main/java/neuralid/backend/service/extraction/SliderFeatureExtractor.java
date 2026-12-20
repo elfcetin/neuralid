@@ -9,7 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Slider testi (MOUSE_SLIDER; frontend SliderTest). 5 deneme ({@link MouseLayout#SLIDER_TARGETS}); her
+ * Slider testi (MOUSE_SLIDER; frontend SliderTest). 3 deneme ({@link MouseLayout#SLIDER_TARGETS}); her
  * denemede tutamaç 0'dan başlar, katılımcı onu hedef değere sürükleyip bırakır. Bıraktıktan sonra yeniden
  * tutup düzeltebilir; denemeyi "Tamam" bitirir.
  *

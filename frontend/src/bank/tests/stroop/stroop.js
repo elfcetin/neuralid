@@ -25,8 +25,9 @@ export const FIXATION_MS = 400;   // "+" işareti
 export const TIMEOUT_MS = 2500;   // cevap için süre
 export const FEEDBACK_MS = 600;   // yalnızca alıştırmada
 
-// Dizi herkes için aynı. Bir kez sabit tohumla (20261220) üretildi: asıl denemelerde her renk 10 kez, yarısı
-// uyumlu; aynı renk ya da aynı kelime art arda gelmez; dört uyumlu ya da dört uyumsuz art arda gelmez.
+// Dizi herkes için aynı. Bir kez sabit tohumla (20261220) üretildi: 24 asıl deneme (dizi 2, V13; dizi 1'de 40),
+// her renk 6 kez, yarısı uyumlu; her kelime de 6 kez; aynı renk ya da aynı kelime art arda gelmez; dört uyumlu
+// ya da dört uyumsuz art arda gelmez.
 // Biçim: kelime, renk, deneme sonrası bekleme (×100 ms).
 function decode(text) {
   return Object.freeze(text.split(' ').map((t) => Object.freeze({
@@ -35,8 +36,8 @@ function decode(text) {
 }
 
 export const PRACTICE = decode('RB3 YY3 GR5 RY6 GG3 RR4 BB3 RG4');
-export const TRIALS = decode('GG3 YB7 RG4 GY5 RR3 BB6 RR3 BG4 YY4 GG4 BB6 YG3 RY4 BR6 YY4 GB3 RR7 GG7 BB7 RY4 '
-  + 'GG6 YR7 RB5 GR7 YY5 RR6 BY4 RB6 YY3 GR3 BB6 GG5 YY3 BR4 GY7 RG7 BB3 RR5 BG3 GB3');
+export const TRIALS = decode('YY3 GG4 RY4 YG7 RR6 BB6 RR4 BY6 GG7 YB6 GY6 RG6 '
+  + 'BB3 YR4 BG4 GB4 RR5 YY7 GR5 RB3 BR6 GG6 YY5 BB6');
 
 export const Phase = Object.freeze({ PRACTICE: 'P', TEST: 'T' });
 

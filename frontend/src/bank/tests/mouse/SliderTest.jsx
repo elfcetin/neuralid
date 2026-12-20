@@ -5,7 +5,7 @@ import { SLIDER, SLIDER_ARENA, SLIDER_TARGETS, distance, inConfirm, sliderValue,
 import { MouseEventType } from './recorder';
 
 /**
- * Slider (MOUSE_SLIDER): 5 deneme. Her denemede bir hedef değer yazar; tutamaç 0'dan başlar, katılımcı onu
+ * Slider (MOUSE_SLIDER): 3 deneme. Her denemede bir hedef değer yazar; tutamaç 0'dan başlar, katılımcı onu
  * sürükleyip bırakır. Bıraktıktan sonra yeniden tutup düzeltebilir (bırakma sonrası düzeltme ölçülür); denemeyi
  * alanın içindeki "Tamam" bitirir ve sıradaki hemen başlar (gecikme yok). "Tamam" ilk bırakıştan sonra açılır.
  * Hedefler herkes için aynı sırada (mouse.js SLIDER_TARGETS). Tutamaç ve "Tamam" tarayıcının kendi denetimleri

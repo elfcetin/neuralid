@@ -52,9 +52,10 @@ public class AuthController {
     @PostMapping("/login")
     @ResponseStatus(HttpStatus.CREATED)
     public LoginResponse login(@RequestBody LoginRequest request) {
-        TaskSession segment = authService.login(
-                request.username(), request.password(), request.actorCode(), request.consentGiven(), request.mode());
-        return new LoginResponse(segment.getBankSessionId(), SegmentResponse.of(segment), plan.tests(),
-                stepUp.enabled());
+        boolean skipStroop = Boolean.TRUE.equals(request.skipStroop());
+        TaskSession segment = authService.login(request.username(), request.password(), request.actorCode(),
+                request.consentGiven(), request.mode(), skipStroop);
+        return new LoginResponse(segment.getBankSessionId(), SegmentResponse.of(segment), plan.tests(skipStroop),
+                stepUp.enabled(), skipStroop);
     }
 }

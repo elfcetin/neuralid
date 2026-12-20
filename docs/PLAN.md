@@ -4,13 +4,14 @@
 
 Yön değişti: NeuralBank'in banka **senaryosu ve ekranları** kalktı, arka plandaki doğrulama mantığı **aynen** kaldı. Uygulama bir davranışsal test bataryasına dönüşüyor. NeuralBank hâli `v2-neuralbank` etiketinde; veritabanı yedeği `~/neuralid_neuralbank_yedek.sql` (pg_dump, 2026-12-19). Dal: `feature/cognitive-battery`.
 
-Durum: **1. adım (yapı dönüşümü) commit edildi (2e45884). 2. adım (görsel tasarım) uygulandı, commit bekliyor.** Yeni test eklenmedi.
+Durum: aşağıdaki "Sıradaki adımlar" tablosu. 7. adım (testlerin düzenlenmesi, V13) uygulandı, commit bekliyor.
 
 ### Oturumun yapısı
 
 - **Oturum = LOGIN + sırayla N test.** Sıra `neuralbank.battery.tests` (virgülle TaskType adları; varsayılan `PARAGRAPH,DIGIT_CODE,MOUSE_TARGET,MOUSE_SLIDER,MOUSE_TRACE,STROOP`: oturum = LOGIN → paragraf yazma → kod girişi → hedef tıklama → slider → çizgi takibi → Stroop. Boş bırakılırsa oturum yalnızca LOGIN). Her test bir `TaskType` ve kendi `FeatureExtractor`'ı; segment = `task_session` modeli değişmedi.
 - **Yeni test eklemek:** `TaskType` değeri + `FeatureExtractor` @Component + frontend bileşeni (`frontend/src/bank/tests.js`, adı `flow.js`'teki `SEGMENT_LABELS`) + `neuralbank.risk.weights.<TEST>` + task satırı ve CHECK değeri için yeni bir Flyway migration.
 - **Risk ağırlıkları** config'den (`neuralbank.risk.weights.<SEGMENT>`): LOGIN ve listedeki her test için tanımlı olmalı, bataryadakiler pozitif, toplamları 1 (±1e-6). `BatteryPlan` açılışta denetler; tutmazsa uygulama başlamaz. Varsayılan `LOGIN=0.20`, `PARAGRAPH=0.25`, `DIGIT_CODE=0.15`, `MOUSE_TARGET=0.10`, `MOUSE_SLIDER=0.10`, `MOUSE_TRACE=0.10`, `STROOP=0.10` (`ConfigDefaultsTest`). `MouseBatteryIntegrationTest` eski dört testlik bataryayı kendi ağırlıklarıyla sabitler. Test eklenince LOGIN'in payı yeniden dağıtılmalı. Bataryada olmayan bir segmentin ağırlığı ancak 0 olabilir: varsayılan ayarlardan gelen anahtar silinemediği için başka bataryalı bir yapılandırma (ör. `BankApiIntegrationTest`) onu 0'lar.
+- **Stroop'u atlama (V13):** onay ekranında isteğe bağlı "Renk görme güçlüğüm var, Stroop testini atla". Seçilirse giriş isteği `skipStroop: true` taşır; `BatteryPlan.segments(stroopSkipped)` o oturumun sırasından STROOP'u çıkarır: giriş cevabındaki `tests`'te yok, açılamaz (400), oturum onsuz `COMPLETED` olur, puanlanmaz. Ağırlıklar değişmez: risk motoru skorlanmış segmentlerin ağırlıklı ortalamasını aldığı için Stroop'un payı (0,10) kendiliğinden diğer segmentlere ağırlıklarıyla orantılı dağılır (ör. paragraf 0,25 / 0,90). Seçim `bank_session.stroop_skipped`'e yazılır; admin listesinde "Stroop atlandı" rozeti, detayda "Stroop: Atlandı". Seçim sağlık bilgisine yakın olduğu için yalnızca bu bayrak tutulur, gerekçe sorulmaz.
 - **Segment sırası** artık enum sırası değil, açılış sırası (`task_session.started_at`): risk motorundaki "önceki segmentler" ve admin sorguları buna göre. Eski 47 oturumda son karar iki sıralamada da aynı çıktı.
 - **Oturumun bitişi:** sıradaki son segment kapanınca oturum `COMPLETED` (varsayılan bataryada MOUSE_TRACE'ten, boş bataryada LOGIN'den sonra). `complete` cevabında `nextSegment` ve `sessionCompleted`. Arayüzdeki "Bitir" ayrıca `POST …/finish` çağırır (tekrarı sorun değil; segment kaldıysa 409 `SESSION_NOT_FINISHED`). Yarım bırakılmış (ABANDONED) segmenti olan oturum tamamlanmış sayılmaz.
 - **Profil** oturumun COMPLETED olmasına bağlı değil: hesap sahibinin COLLECTION modundaki PROCESSED segmentlerinden kurulur (`BehaviorVectorRepository.findForParticipant`).
@@ -56,6 +57,7 @@ LOGIN segmenti (kullanıcı adı + şifre, yalnızca kategori ve zamanlama, BCry
 | 5b-B2 | Sentetik üreteçte fare segmentleri (aşağıda "Sentetik veri", fare tablosu) | ✅ 776c0e0 |
 | 5c | Kod girişi (`DIGIT_CODE`) ve Stroop (`STROOP`): backend, arayüz, üreteç (aşağıda) | ✅ uygulandı |
 | 6 | Sonuç ekranı: demo modunda test test tablo (profil durumu, davranış skoru, risk, karar), veri toplamada tamamlanan testler; admin yeni testleri `AdminMetric` ile özetler | ✅ uygulandı |
+| 7 | Testlerin düzenlenmesi (V13): oturum ~6–7 dk (kod 4, hedef 10, slider 3, Stroop 24), Stroop'u atlama, Stroop alıştırması gönderilmez, kod girişinde `KeyboardEvent.code` ve numpad engeli, profilin görev sürümüne bağlanması, üreteçte toplu gönderim ve paralellik (aşağıda "Oturum süresi", "Görev sürümü ve profil") | ✅ uygulandı, commit bekliyor |
 
 ### Paragraf yazma testi (`PARAGRAPH`)
 
@@ -83,7 +85,7 @@ LOGIN segmenti (kullanıcı adı + şifre, yalnızca kategori ve zamanlama, BCry
 
 ### Fare testleri (`MOUSE_TARGET`, `MOUSE_SLIDER`, `MOUSE_TRACE`)
 
-- **Arayüz** (Aşama A, `frontend/src/bank/tests/mouse/`): hedef tıklama (15 daire sırayla), slider (5 hedef değer; bıraktıktan sonra yeniden tutup düzeltilebilir, denemeyi alandaki "Tamam" bitirir), çizgi takibi (basılı tutup eğriyi izleme). Düzen herkes için aynı: `mouse.js` = backend `MouseLayout` (`MouseLayoutTest` denetler). Düzen değişirse yeni task satırı açılır (paragraf metni gibi).
+- **Arayüz** (Aşama A, `frontend/src/bank/tests/mouse/`): hedef tıklama (10 daire sırayla), slider (3 hedef değer; bıraktıktan sonra yeniden tutup düzeltilebilir, denemeyi alandaki "Tamam" bitirir), çizgi takibi (basılı tutup eğriyi izleme). Düzen herkes için aynı: `mouse.js` = backend `MouseLayout` (`MouseLayoutTest` denetler). Düzen değişirse yeni task satırı açılır (paragraf metni gibi). **Düzen 2 (V13):** düzen 1'in ilk 10 hedefi (uzaklık 140–380 px, çap 24–72 px, Fitts ID 1,6–4,1 bit korunur) ve ilk 3 slider değeri (79, 39, 60); çizgi takibi değişmedi. Düzen 1'le kaydedilmiş bir oturum yeniden çıkarılırsa yalnızca ilk 10 hedefi sayılır (kayıtlı vektörlere dokunulmaz).
 - **Cihaz:** ilk fare testinin talimatında "Fare mi, trackpad mi?" (sekme boyunca hatırlanır). Her fare testinin ilk olayı `MOUSE_DEVICE` (seçim, ekran, pencere, `devicePixelRatio`, alan boyutu); `InputDeviceService` ilk fare segmentinden `bank_session.input_device/screen_width/screen_height/device_pixel_ratio`'ya yazar (V11). Admin detayında "Cihaz".
 - **Gönderim:** fare testleri `Logger`'ı kullanmaz; olaylar `recorder.js`'te toplanır, "Devam"da App segmenti kapatmadan önce `/logs/sync` ile 500'lük parçalar hâlinde gönderir (tam sayı ms, kayıt sırasıyla `sequenceNo`; parça başına 3 deneme, olmazsa segment kapanmaz). Konumlar alana göre 0–1, sunucuda alan pikseline çevrilir.
 - **Özellikler** (önekler `tgt_`, `sld_`, `trc_`; ortak hareket ölçümleri `MouseTrack`, hız 10 ms'lik yeniden örneklenmiş yoldan):
@@ -97,24 +99,52 @@ LOGIN segmenti (kullanıcı adı + şifre, yalnızca kategori ve zamanlama, BCry
 
 ### Kod girişi testi (`DIGIT_CODE`)
 
-- **Görev:** ekrandaki 6 haneli kodu alana yazıp Enter. Altı kod, herkes için aynı: `736431 215208 544060 983744 281287 989645` (V12 task.content; `DigitCodeFeatureExtractor.CODES` ile aynı, test denetler). Sabit tohumla (20261220) seçildi: her rakam en az 3 kez; rakam satırında yakın (1 tuş) 9, orta (2–3) 8, uzak (≥4) 11, tekrar 2 geçiş.
+- **Görev:** ekrandaki 6 haneli kodu alana yazıp Enter. **Dört kod (V13)**, herkes için aynı: `909235 018335 486254 126774` (V13 task.content; `DigitCodeFeatureExtractor.CODES` ile aynı, test denetler). Sabit tohumla (20261220) seçildi: her rakam en az 2 kez; rakam satırında yakın (1 tuş) 6, orta (2–3) 5, uzak (≥4) 7, tekrar 2 geçiş. V12'deki altı kodun (`736431 215208 544060 983744 281287 989645`) task satırı pasif; o oturumlar kendi `task.content`'iyle çıkarılır.
 - **Arayüz** (`frontend/src/bank/tests/code/`): alan `data-nid-field="code"`, yalnızca rakam, en çok 6, yapıştırma/bırakma kapalı. Yanlış kod: "Kod eşleşmedi", alan temizlenir, aynı kod yeniden; 3 yanlıştan sonra sıradakine geçilir. Sabit metin olduğu için alan hassas değil: tuşlar ham (`Logger`).
+- **Sayı tuş takımı kapalı (V13):** `KeyboardEvent.code` `Numpad…` olan her tuş (NumpadEnter dahil) engellenir, "Sayı tuş takımı kapalı: üst sıradaki rakam tuşlarını kullanın" uyarısı çıkar; talimatta "Üst sıradaki rakam tuşlarını kullanın". Rakam satırı uzaklığı özellikleri ancak böyle anlamlı. Engellenen basış kaydedilir ama sunucu yok sayar (`DigitCodeFeatureExtractor.withoutNumpad`): ne yazımın yeniden kurulmasına ne sürelere girer.
+- **`KeyboardEvent.code` (V13):** hassas olmayan alanlardaki tuş olayları (`KEYSTROKE`, `KEY_UP`, `DELETION`) fiziksel tuşu `code` alanında taşır → `interaction_event.key_code` (`captureEvents.js`). Şifre ve kullanıcı adında hiç gönderilmez: fiziksel tuş, kategoriye indirgenen değeri ele verirdi. Eski olaylarda `NULL`.
 - **Özellikler** (önek `code_`; alan özellikleri `CodeEntryFeatureExtractor` ve `TypingFeatureExtractor` ile): rakam başına basılı tutma (`code_dwell_0..9`), bas→bas geçişler rakam satırı uzaklığına göre (`digraphNearMs/MidMs/FarMs/RepeatMs`), son rakamdan Enter'a (`enterLatencyMs`), kod arası (`interCodeMs`), kod başına süre (`codeTimeMs`), yanlış kod sayısı (`wrongCodeCount`, sayım tabanı). Sunucu girişi `Entry.replay` ile tarayıcının kuralıyla yeniden oynatır. Yalnızca alan önekli özellikler skorlanır (LOGIN ve paragraf gibi); `BOT_TYPING` uygulanır.
 - **Admin:** kod başına süre, yakın/uzak geçiş, Enter gecikmesi, yanlış kod.
 
 ### Stroop (`STROOP`)
 
 - **Görev:** renk adı (KIRMIZI, YEŞİL, MAVİ, SARI) aynı ya da başka renkte yazılır; yazının **rengine** göre tuş: D kırmızı, F yeşil, J mavi, K sarı (`KeyboardEvent.code`: klavye düzeninden bağımsız). Uyaran temadan bağımsız sabit koyu zeminde.
-- **Akış:** 8 alıştırma (doğru/yanlış 600 ms gösterilir), ara ekran, 40 asıl deneme. Deneme: 400 ms "+", uyaran (çizildiği karede kaydedilir), 2500 ms içinde cevap yoksa süre doldu, ardından dizideki bekleme (300–700 ms). Basılı tutulan tuşun tekrarı yok sayılır.
+- **Akış:** 8 alıştırma (doğru/yanlış 600 ms gösterilir), ara ekran, **24 asıl deneme** (V13; önce 40). Deneme: 400 ms "+", uyaran (çizildiği karede kaydedilir), 2500 ms içinde cevap yoksa süre doldu, ardından dizideki bekleme (300–700 ms). Basılı tutulan tuşun tekrarı yok sayılır.
 - **Dizi** herkes için aynı (`stroop.js`, tohum 20261220; biçim kelime-renk-bekleme×100 ms):
   - Alıştırma: `RB3 YY3 GR5 RY6 GG3 RR4 BB3 RG4`
-  - Asıl: `GG3 YB7 RG4 GY5 RR3 BB6 RR3 BG4 YY4 GG4 BB6 YG3 RY4 BR6 YY4 GB3 RR7 GG7 BB7 RY4 GG6 YR7 RB5 GR7 YY5 RR6 BY4 RB6 YY3 GR3 BB6 GG5 YY3 BR4 GY7 RG7 BB3 RR5 BG3 GB3`
-  - 20 uyumlu; her renk 10 kez (5'i uyumlu); art arda aynı renk ya da kelime yok; 4 uyumlu/uyumsuz art arda yok.
-- **Gönderim:** fare testleri gibi kendi kaydı (`RECORDS_OWN_EVENTS`): `STROOP_STIMULUS` "aşama:deneme:kelime:renk", `STROOP_RESPONSE` "aşama:deneme:cevap:doğru(1/0)", `STROOP_TIMEOUT` "aşama:deneme", tuşlar `KEYSTROKE`/`KEY_UP` (değer `KeyboardEvent.code`).
+  - Asıl (dizi 2, V13): `YY3 GG4 RY4 YG7 RR6 BB6 RR4 BY6 GG7 YB6 GY6 RG6 BB3 YR4 BG4 GB4 RR5 YY7 GR5 RB3 BR6 GG6 YY5 BB6`
+  - 12 uyumlu; her renk 6 kez (3'ü uyumlu), her kelime de 6 kez; art arda aynı renk ya da kelime yok; 4 uyumlu/uyumsuz art arda yok.
+  - Dizi 1 (V12, 40 deneme) task satırı pasif: `GG3 YB7 RG4 GY5 RR3 BB6 RR3 BG4 YY4 GG4 BB6 YG3 RY4 BR6 YY4 GB3 RR7 GG7 BB7 RY4 GG6 YR7 RB5 GR7 YY5 RR6 BY4 RB6 YY3 GR3 BB6 GG5 YY3 BR4 GY7 RG7 BB3 RR5 BG3 GB3`.
+- **Gönderim:** fare testleri gibi kendi kaydı (`RECORDS_OWN_EVENTS`). **Yalnızca asıl denemeler** gönderilir (V13): alıştırmanın uyaranları, cevapları ve tuşları kaydedilmez (sunucu zaten yalnızca `T` aşamasını kullanıyordu). Eski oturumlarda `P:` olayları durur. `STROOP_STIMULUS` "aşama:deneme:kelime:renk", `STROOP_RESPONSE` "aşama:deneme:cevap:doğru(1/0)", `STROOP_TIMEOUT` "aşama:deneme", tuşlar `KEYSTROKE`/`KEY_UP` (değer `KeyboardEvent.code`).
 - **Özellikler** (önek `strp_`, yalnızca asıl denemeler; doğru ve ≥150 ms cevaplar): uyumlu/uyumsuz ortalama tepki, Stroop etkisi (`interferenceMs`), medyan, CV, hata sonrası yavaşlama, yorulma (ikinci yarı − ilk yarı), basılı tutma medyanı, 100 cevapta hata, süre dolan, 150 ms'den kısa (önceden basma). Yalnızca kendi önekli özellikleri skorlanır.
-- **Sınırlama:** renk körlüğü olan katılımcı için test anlamlı değil (onam metninde ve analizde not edilmeli); renk/kelime eşlemesi Türkçe okuma gerektirir.
+- **Sınırlama:** renk körlüğü olan katılımcı için test anlamlı değil: onay ekranındaki seçenekle atlanır (yukarıda "Oturumun yapısı"); analizde `stroop_skipped` oturumlarında STROOP segmenti yoktur. Renk/kelime eşlemesi Türkçe okuma gerektirir.
 - **Admin:** uyumlu/uyumsuz tepki, Stroop etkisi, hata oranı %, süre dolan.
-- **Sentetik üreteç:** `code_events` (`CodeHabits`: rakam uzaklığı, tekrar kazancı, Enter öncesi kontrol, yanlış rakam/yanlış kod) ve `stroop_events` (`StroopHabits`: log-normal tepki, kişiye özgü Stroop etkisi, hata, hata sonrası yavaşlama, yorulma). Üretilen oturumlar Java çıkarıcılarından geçirilerek denetlendi. Neon'daki mevcut sentetik veri bu iki testten önce üretildi: yeni bataryayla profil için üreteç yeniden çalıştırılmalı (eski SYN'ler `clear.py` ile).
+- **Sentetik üreteç:** `code_events` (`CodeHabits`: rakam uzaklığı, tekrar kazancı, Enter öncesi kontrol, yanlış rakam/yanlış kod) ve `stroop_events` (`StroopHabits`: log-normal tepki, kişiye özgü Stroop etkisi, hata, hata sonrası yavaşlama, yorulma). Üretilen oturumlar Java çıkarıcılarından geçirilerek denetlendi. Neon'daki mevcut sentetik veri bu iki testten önce üretildi: yeni bataryayla profil için üreteç yeniden çalıştırılmalı (eski SYN'ler `clear.py` ile). V13'ten sonra kısalan testlerin eski profilleri de kullanılmaz (aşağıda "Görev sürümü ve profil"): üreteci V13 merge edildikten sonra yeniden çalıştırmak gerekir.
+
+### Görev sürümü ve profil (V13)
+
+- Kısalan dört testin (kod girişi, hedef tıklama, slider, Stroop) eski task satırları pasif, yeni sürümler yeni satır (`…0011`–`…0014`). LOGIN, paragraf ve çizgi takibi aynı satırda.
+- Özellik adları değişmediği halde dağılımları değişir (ör. slider'da aşma sayısı, Stroop'ta yorulma 24 denemede). Bu yüzden profil artık görev **sürümüne** bağlı: `VerificationService` profili, ilk oturumunun task satırı güncel (aktif) task'tan farklıysa eskimiş sayar (V10'daki "özellik adları değişti" kuralının genellemesi). Kişi o testte yeniden ENROLLING olur; yeni sürümün 5 oturumunda eskisi silinip yeni profil yazılır. Profil kurmaya yalnızca aynı task satırının oturumları girer (`BehaviorVectorRepository.findForParticipant(participant, taskId, …)`). Eski sürümün oturumu yeniden işlenirse yeni sürümün profiline göre skorlanmaz.
+- Şema değişikliği yok: profilin sürümü kendi oturumlarından okunur.
+
+### Oturum süresi (V13)
+
+Hedef ~6–7 dk. Test süreleri sentetik üreteçten ölçüldü (160 oturum, tohum 42; olay zaman damgalarına göre segmentin ilk ve son olayı arası, ortalama ve %10–%90 aralığı). Talimat ekranı, "Başla"/"Devam" ve test listesi için test başına ~15 sn, onam + giriş için ~60 sn **varsayıldı** (ölçülmedi; gerçek katılımcıyla pilotta ölçülmeli).
+
+| Test | Önce (V12) | Sonra (V13) | Sonra + talimat |
+|---|---|---|---|
+| Onam + giriş (LOGIN) | 9 sn (6–11) | 9 sn (6–11) | ~1 dk 10 sn |
+| Paragraf yazma (değişmedi) | 130 sn (100–154) | 130 sn (100–154) | ~2 dk 25 sn |
+| Kod girişi (6 → 4 kod) | 23 sn (18–28) | 16 sn (13–20) | ~30 sn |
+| Hedef tıklama (15 → 10) | 17 sn (14–21) | 11 sn (9–14) | ~26 sn |
+| Slider (5 → 3) | 20 sn (15–25) | 12 sn (9–16) | ~27 sn |
+| Çizgi takibi (değişmedi) | 7 sn (4–9) | 7 sn (5–9) | ~22 sn |
+| Stroop (40 → 24; 8 alıştırma dahil) | 83 sn (78–89) | ~58 sn (alıştırma ~20 + asıl 38) | ~1 dk 13 sn |
+| Sonuç ekranı | | | ~10 sn |
+| **Toplam** | ~4,8 dk test, **~7,5 dk** oturum | ~4,1 dk test, **~6,7 dk** oturum | Stroop'suz ~5,5 dk |
+
+- Oturumun yarısından fazlası paragraf: sentetik kişiler 335 karakteri ~2,6 karakter/sn yazıyor; gerçek, on parmak yazan biri daha hızlı (3–5 karakter/sn → 70–110 sn) olabilir. İlk oturumda kayıt ekranı ~1 dk ekler.
+- Olay zaman damgalarından ölçülen sentetik oturum (ilk olaydan son olaya, talimatların bir kısmı dahil): önce ortalama 5,5 dk (4,7–6,7), sonra 4,7 dk (3,9–5,9).
 
 ### Sentetik veri
 
@@ -136,6 +166,9 @@ Danışman onayıyla, gerçek katılımcı toplanana kadar sistem **simüle kull
 - Şifreler kurala uyar (12 karakter, harf + rakam), `secrets` ile üretilir, yalnızca bellekte tutulur. `--seed` kişilikleri, planı ve tüm zamanlamaları belirler: aynı tohum aynı olay dizilerini verir (şifrenin harf/rakam yapısı ve uzak-tuş geçişleri tohumdan, karakterlerin kendisi `secrets`'tan; olaylar yalnızca kategori taşıdığı için dizi aynıdır).
 - Her oturum gönderilmeden önce `BOT_TYPING` (≥8 geçiş, ortalama < 25 ms ya da CV < 0,08) ve `PASSWORD_HESITATION` (≥ 5 sn) kurallarına karşı denetlenir.
 - Yeni test eklenince: `SEGMENT_GENERATORS`'a segment adı → üretici fonksiyon. Sunucunun bataryasında üreticisi olmayan test varsa üreteç durur.
+- **V13 ile uyum:** 4 kod (segment açılış cevabından), 10 hedef, 3 slider, 24 Stroop denemesi; Stroop alıştırması tarayıcıdaki gibi gönderilmez (süresi yine geçer); sentetik kişiler Stroop'u atlamaz (`skipStroop: false`); kod alanındaki tuşlar `code` taşır (hep üst sıra: `Digit…`, numpad yok). Paragrafta `code` üretilmez (sunucu kullanmıyor).
+- **Hız (V13):** (1) bir segmentin olayları tek `/logs/sync` isteğinde gider (sunucu sınırı 500 → 5000; tarayıcı yine 500'lük parçalar). Oturum başına istek ~29 → 22 (ölçülen olay sayılarından). (2) `--workers N` (varsayılan 4): farklı kullanıcıların oturumları paralel; bir kullanıcının 7 oturumu kendi içinde sırayla; saldırılar bütün kullanıcı oturumlarından sonra, paralel. Oturumların rastgele dizileri çalıştırmadan önce plan sırasıyla çekilir: aynı tohum, paralellikten bağımsız aynı olaylar (yerelde `--workers 1` ve `4` aynı doğrulama sonuçlarını verdi).
+- **Ölçüm (yerel Docker, 20 kullanıcı + 20 saldırı = 160 oturum, tohum 42):** V12 üreteci 84 sn; V13 `--workers 1` 73 sn; `--workers 4` **31 sn**. Neon'da ölçülmedi (ortak veritabanında çalıştırılmadı). Neon'daki ~36 dk neredeyse tamamen istek başına veritabanı gidiş-dönüşü olduğu için kazanç asıl paralellikten beklenir: kabaca istek sayısı ×0,76 ve 4 paralel → ~6–9 dk tahmini; Neon'un bağlantı sınırı ve backend'in havuzu (Hikari 10) nedeniyle `--workers` 8'i geçmemeli.
 
 **Kişisel parametreler** (kullanıcı başına sabit, oturumdan oturuma ±%6 sapma)
 
@@ -187,7 +220,7 @@ Danışman onayıyla, gerçek katılımcı toplanana kadar sistem **simüle kull
 | Slider | bırakma saçılması 1,5–6 px (6 px = 1 değer); kabul edilen fark 0–2 | fark büyükse yeniden tutup düzeltir; uzun sürüklemede %5–35 aşma |
 | Çizgi | hız 0,25–0,6 px/ms (trackpad 0,2–0,32), salınım 2–11 px, dönemeçte %15–60 yavaşlama | %0–35 bir kez yoldan çıkıp döner (uyarı), %0–25 erken bırakıp kaldığı yerden sürdürür |
 
-Üretilen olaylar backend'in kendi extractor'larından ve `MouseSignals`'tan geçirilerek denendi (40 kişi × 3 test): BOT_MOUSE hiç tetiklenmedi, özelliklerde boş ya da sonsuz değer yok; Fitts eğimi medyanı ≈ 180 ms/bit, tıklama öncesi duraksama medyanı ≈ 140 ms, slider tepe hıza varış oranı ≈ 0,31, çizgide dönemeç/düz hız oranı ≈ 0,87. Gürültülü kişilerde (ıskalayan, aşan) 15 hedefle Fitts eğimi az da olsa negatif çıkabilir (40'ta 1).
+Üretilen olaylar backend'in kendi extractor'larından ve `MouseSignals`'tan geçirilerek denendi (40 kişi × 3 test, V12 düzeniyle: 15 hedef, 5 slider): BOT_MOUSE hiç tetiklenmedi, özelliklerde boş ya da sonsuz değer yok; Fitts eğimi medyanı ≈ 180 ms/bit, tıklama öncesi duraksama medyanı ≈ 140 ms, slider tepe hıza varış oranı ≈ 0,31, çizgide dönemeç/düz hız oranı ≈ 0,87. Gürültülü kişilerde (ıskalayan, aşan) 15 hedefle Fitts eğimi az da olsa negatif çıkabilir (40'ta 1).
 
 - Literatür: Fitts (1954), MacKenzie (1992) fare için a ≈ 0–400 ms, b ≈ 100–250 ms/bit; Flash ve Hogan (1985) minimum-jerk yörünge; hızlı hamlelerde hız tepesi hareketin ilk yarısındadır. Aralıklar bu bölgede elle seçildi.
 - Testler (`test_synthetic_tools.py`): düzen `mouse.js` ile aynı; isabet/ıskalama, slider değeri ve çizgide ilerleme olaylardan tarayıcı kuralıyla yeniden hesaplanınca tutuyor; sabit hızlı düz hareket BOT_MOUSE sayılıyor.
@@ -221,6 +254,8 @@ LOCAL_DB_PASSWORD=<yerel Docker şifresi>
 - `LOCAL_DB_*` yerel Docker'ındır (docker compose ve testler). `DB_USER` / `DB_PASSWORD` artık yalnızca ortak veritabanınındır; `DB_URL`'siz eski `.env`'ler (`DB_NAME` / `DB_USER` / `DB_PASSWORD` yerel Docker'ı gösterir) değişmeden çalışır.
 - `NEURALBANK_ADMIN_TOKEN`: admin paneli ve sentetik kayıt bu token'ı ister. Ortak veritabanında herkesin bildiği varsayılan (`neuralbank-demo-admin`) kalırsa backend açılışta uyarı yazar. Uzun rastgele bir değer üretin (ör. `openssl rand -hex 24`), ekip içinde güvenli bir kanaldan paylaşın.
 - Backend açılışta hangi veritabanına bağlandığını yazar (adres; kullanıcı ve şifre değil): `Veritabanı: ORTAK (host:5432/db)` ya da `Veritabanı: yerel (…)`.
+
+**V13 ortak veritabanına yalnızca merge'den sonra.** `feature/cognitive-battery` dalındaki backend `.env`'deki `DB_URL` ile (Neon) başlatılırsa V13 ortak veritabanına uygulanır. Dal merge edilene kadar backend'i yerel Docker'la çalıştırın (aşağıda "Yerel Docker'a dönmek").
 
 **Kural: backend'i başlatmadan önce her zaman `git pull`.** Flyway migration'ları backend açılırken uygulanır, ortak veritabanında herkes için:
 

@@ -24,7 +24,7 @@ public class LogController {
     @PostMapping("/sync")
     public ResponseEntity<Void> syncLogs(@Valid @RequestBody LogBatchRequest request) {
         List<NewInteractionEvent> events = request.events().stream()
-                .map(e -> new NewInteractionEvent(e.eventType(), e.timestamp(), e.value(), e.sequenceNo()))
+                .map(e -> new NewInteractionEvent(e.eventType(), e.timestamp(), e.value(), e.sequenceNo(), e.code()))
                 .toList();
 
         logIngestionService.ingest(request.sessionID(), events);

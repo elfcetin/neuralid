@@ -60,14 +60,23 @@ public class BankSession {
     @Column(name = "device_pixel_ratio")
     private Double devicePixelRatio;
 
+    // V13: onay ekranında "Renk görme güçlüğüm var, Stroop testini atla" seçildi; oturumda Stroop açılmaz
+    @Column(name = "stroop_skipped", nullable = false)
+    private boolean stroopSkipped;
+
     protected BankSession() {
         // JPA için gerekli boş constructor
     }
 
     public BankSession(UUID accountId, UUID actorId, BankMode mode) {
+        this(accountId, actorId, mode, false);
+    }
+
+    public BankSession(UUID accountId, UUID actorId, BankMode mode, boolean stroopSkipped) {
         this.accountId = accountId;
         this.actorId = actorId;
         this.mode = mode;
+        this.stroopSkipped = stroopSkipped;
         this.status = BankSessionStatus.ACTIVE;
         this.startedAt = OffsetDateTime.now();
     }
@@ -86,6 +95,7 @@ public class BankSession {
     public Integer getScreenWidth() { return screenWidth; }
     public Integer getScreenHeight() { return screenHeight; }
     public Double getDevicePixelRatio() { return devicePixelRatio; }
+    public boolean isStroopSkipped() { return stroopSkipped; }
 
     public void recordInputDevice(String inputDevice, Integer screenWidth, Integer screenHeight,
                                   Double devicePixelRatio) {

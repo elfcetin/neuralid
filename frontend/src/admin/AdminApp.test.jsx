@@ -170,6 +170,17 @@ test('sentetik katılımcının oturumu listede ve detayda "Sentetik" rozetli', 
   expect(document.querySelectorAll('.tag-synthetic')).toHaveLength(2);
 });
 
+test('Stroop\'u atlanan oturum listede rozetli, detayda "Stroop: Atlandı"', async () => {
+  listItems = [{ ...SESSION, stroopSkipped: true }];
+  await openWithToken();
+  expect(document.querySelector(`[data-session="${SESSION.bankSessionId}"] .tag-skipped`).textContent)
+    .toBe('Stroop atlandı');
+
+  await act(async () => dateLink().click());
+  await waitFor(() => text().includes('Şifre yazma ritmi'));
+  expect(text()).toContain('Atlandı (renk görme güçlüğü bildirildi)');
+});
+
 // Hata: detay uzun listenin altında açılıyor, sayfa kaymıyor ve adres değişmiyordu; tıklama hiçbir
 // şey yapmıyor gibi görünüyordu
 test('tarih bağlantısı detayı açar: adres değişir, sayfa detaya kayar ve başlığa odaklanılır', async () => {

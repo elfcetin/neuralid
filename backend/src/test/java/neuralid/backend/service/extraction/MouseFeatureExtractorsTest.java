@@ -128,8 +128,9 @@ class MouseFeatureExtractorsTest {
         void measuresOvershootCorrectionsAndFinalAdjustment() {
             FeatureVector v = extract(extractor, MouseSim.slider(Style.HUMAN, "mouse", 2).events());
             // Her denemede hedef 4 birim aşılıp geri gelinir
-            assertEquals(5, v.get(SliderFeatureExtractor.OVERSHOOT_COUNT));
-            assertTrue(v.get(SliderFeatureExtractor.REVERSAL_COUNT) >= 5);
+            int trials = MouseLayout.SLIDER_TARGETS.size();
+            assertEquals(trials, v.get(SliderFeatureExtractor.OVERSHOOT_COUNT));
+            assertTrue(v.get(SliderFeatureExtractor.REVERSAL_COUNT) >= trials);
             // Yalnızca ilk denemede bıraktıktan sonra yeniden tutma
             assertEquals(1, v.get(SliderFeatureExtractor.POST_RELEASE_CORRECTION_COUNT));
             // Son değerler hedefte

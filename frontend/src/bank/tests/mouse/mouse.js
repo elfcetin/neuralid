@@ -12,21 +12,21 @@ export const SLIDER_ARENA = Object.freeze({ width: 800, height: 240 });
 export const MIN_WINDOW = Object.freeze({ width: 900, height: 620 });
 
 /**
- * Hedef tıklama (MOUSE_TARGET): 15 daire, sırayla; her biri bir öncekine basılınca belirir. İlki alanın
+ * Hedef tıklama (MOUSE_TARGET): 10 daire, sırayla; her biri bir öncekine basılınca belirir. İlki alanın
  * ortasındaki başlangıç hedefidir. d: çap (px). Ardışık hedefler arası uzaklık 140/200/260/320/380 px, çap
- * 24–72 px: Fitts zorluk indeksi log2(D/W + 1) ≈ 1,6–4,1 bit arası değişir.
+ * 24–72 px: Fitts zorluk indeksi log2(D/W + 1) ≈ 1,6–4,1 bit arası değişir. Düzen 2 (V13): düzen 1'in
+ * (15 daire) ilk 10'u; farklı zorluklar korunur.
  */
 export const TARGETS = Object.freeze([
   { x: 400, y: 250, d: 48 }, { x: 536, y: 217, d: 24 }, { x: 344, y: 162, d: 30 }, { x: 105, y: 458, d: 52 },
   { x: 459, y: 320, d: 72 }, { x: 200, y: 342, d: 52 }, { x: 534, y: 161, d: 24 }, { x: 673, y: 149, d: 72 },
-  { x: 539, y: 190, d: 52 }, { x: 736, y: 442, d: 44 }, { x: 547, y: 264, d: 24 }, { x: 197, y: 116, d: 36 },
-  { x: 393, y: 287, d: 36 }, { x: 619, y: 415, d: 72 }, { x: 757, y: 391, d: 36 },
+  { x: 539, y: 190, d: 52 }, { x: 736, y: 442, d: 44 },
 ].map(Object.freeze));
 
-// Slider (MOUSE_SLIDER): 5 deneme; her denemede tutamaç 0'dan başlar, hedef değere sürüklenip bırakılır.
+// Slider (MOUSE_SLIDER): 3 deneme (düzen 2, V13: düzen 1'in ilk üç değeri); her denemede tutamaç 0'dan başlar, hedef değere sürüklenip bırakılır.
 // Bıraktıktan sonra yeniden tutup düzeltilebilir; denemeyi alanın içindeki "Tamam" bitirir (confirm: sol üst
 // köşe ve boyut, alan pikseli).
-export const SLIDER_TARGETS = Object.freeze([79, 39, 60, 27, 75]);
+export const SLIDER_TARGETS = Object.freeze([79, 39, 60]);
 export const SLIDER = Object.freeze({
   min: 0, max: 100, trackLeft: 100, trackRight: 700, y: 140, thumb: 28,
   confirm: Object.freeze({ x: 620, y: 184, width: 140, height: 40 }),

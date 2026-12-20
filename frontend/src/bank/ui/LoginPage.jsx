@@ -9,7 +9,7 @@ import TextField from './TextField';
 // LOGIN segmenti. Kullanıcı adı ön doldurulmaz: yazılışı da davranış verisinin parçası.
 // Segment ancak giriş başarılı olunca açıldığı için olaylar tamponda birikir ve onLoggedIn'e verilir.
 // onLoggedIn(result, username, events) bitene kadar düğme meşgul kalır (App segmenti kapatıp yönlendirir).
-function LoginPage({ actorCode, consentGiven, mode, notice, onLoggedIn, onShowRegister }) {
+function LoginPage({ actorCode, consentGiven, skipStroop = false, mode, notice, onLoggedIn, onShowRegister }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState(null);
@@ -39,7 +39,7 @@ function LoginPage({ actorCode, consentGiven, mode, notice, onLoggedIn, onShowRe
     const events = buffer.snapshot(); // gönderme anına kadar olanlar
     let result;
     try {
-      result = await bankApi.login({ username: name, password, actorCode, consentGiven, mode });
+      result = await bankApi.login({ username: name, password, actorCode, consentGiven, mode, skipStroop });
     } catch (err) {
       setError(errorMessage(err));
       if (err.code === 'INVALID_CREDENTIALS') restart();

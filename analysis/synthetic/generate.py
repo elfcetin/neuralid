@@ -29,12 +29,18 @@ tutulur; hiçbir yere yazılmaz ya da basılmaz. --seed kişilikleri, oturum pla
 zamanlamaları belirler: aynı tohum aynı olay dizilerini üretir (olaylar şifrenin kendisini değil
 yalnızca tuş kategorisini taşır).
 
+Hız: bir segmentin olayları tek /logs/sync isteğinde gider ve farklı kullanıcıların oturumları --workers kadar
+paralel çalışır (bir kullanıcının oturumları kendi içinde sırayla; saldırılar bütün profiller kurulduktan
+sonra). Süre çoğunlukla istek başına veritabanı gidiş-dönüşüdür: uzak veritabanında (Neon) paralellik
+asıl kazançtır. Tohum, paralellikten bağımsız olarak aynı olay dizilerini verir.
+
 Yeni test eklemek: SEGMENT_GENERATORS'a segment adı → üretici fonksiyon ekleyin. Sunucu
 /auth/login cevabındaki "tests" listesinde üreticisi olmayan bir test varsa üreteç durur.
 
 Kullanım:
   python3 analysis/synthetic/generate.py                       # 20 kullanıcı, 20 saldırı, seed 42
   python3 analysis/synthetic/generate.py --users 30 --attacks 40 --seed 7
+  python3 analysis/synthetic/generate.py --workers 8              # 8 oturum paralel (uzak veritabanında hızlı)
   python3 analysis/synthetic/generate.py --dry-run             # API'ye gitmeden planı ve örnek oturumu göster
 """
 from __future__ import annotations
@@ -48,7 +54,9 @@ import secrets
 import statistics
 import string
 import sys
+import threading
 import time
+from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
@@ -64,7 +72,9 @@ CODE_PREFIX = "SYN"
 PROFILE_SESSIONS = 5
 VERIFY_SESSIONS = 2
 PASSWORD_LENGTH = 12
-MAX_BATCH = 500
+# Bir /logs/sync isteğinde en çok bu kadar olay (backend LogBatchRequest.MAX_EVENTS). Bir segmentin bütün
+# olayları tek istekte gider; tarayıcı 500'lük parçalar gönderir.
+MAX_BATCH = 5000
 
 # Backend kuralları (application.properties); üretilen her oturum bunlara karşı denetlenir
 BOT_MIN_FLIGHTS = 8
@@ -647,7 +657,29 @@ def code_events(typist: Typist, creds: Credentials, start_ms: float, content: st
     log.wait(lognormal(rng, 900, 300))
     move_mouse(log, typist, CODE_XY["start"], CODE_XY["continue"])
     log.emit("MOUSE_CLICK", "BUTTON")
-    return log.ordered()
+    return with_key_codes(log.ordered())
+
+
+def key_code(event: dict) -> str | None:
+    """Kod alanındaki tuş olayının KeyboardEvent.code'u: sentetik kişiler hep üst sıradaki rakamları kullanır
+    (tarayıcı sayı tuş takımını engeller)."""
+    if event["eventType"] == "DELETION":
+        return "Backspace"
+    if event["eventType"] not in ("KEYSTROKE", "KEY_UP"):
+        return None
+    value = event["value"]
+    if value is not None and len(value) == 1 and value.isdigit():
+        return f"Digit{value}"
+    return value if value in ("Enter", "Backspace") else None
+
+
+def with_key_codes(events: list[dict]) -> list[dict]:
+    """Tarayıcı gibi tuş olaylarına code alanını ekler (captureEvents.js; yalnızca hassas olmayan alanda)."""
+    out = []
+    for e in events:
+        code = key_code(e)
+        out.append({**e, "code": code} if code else e)
+    return out
 
 
 # --------------------------------------------------------------------------- Stroop
@@ -655,8 +687,8 @@ def code_events(typist: Typist, creds: Credentials, start_ms: float, content: st
 # Dizi frontend/src/bank/tests/stroop/stroop.js ile aynı (test_synthetic_tools denetler). Biçim: kelime,
 # renk, deneme sonrası bekleme (×100 ms).
 STROOP_PRACTICE = "RB3 YY3 GR5 RY6 GG3 RR4 BB3 RG4".split()
-STROOP_TRIALS = ("GG3 YB7 RG4 GY5 RR3 BB6 RR3 BG4 YY4 GG4 BB6 YG3 RY4 BR6 YY4 GB3 RR7 GG7 BB7 RY4 "
-                 "GG6 YR7 RB5 GR7 YY5 RR6 BY4 RB6 YY3 GR3 BB6 GG5 YY3 BR4 GY7 RG7 BB3 RR5 BG3 GB3").split()
+STROOP_TRIALS = ("YY3 GG4 RY4 YG7 RR6 BB6 RR4 BY6 GG7 YB6 GY6 RG6 "
+                 "BB3 YR4 BG4 GB4 RR5 YY7 GR5 RB3 BR6 GG6 YY5 BB6").split()
 STROOP_KEYS = {"R": "KeyD", "G": "KeyF", "B": "KeyJ", "Y": "KeyK"}
 STROOP_FIXATION_MS = 400
 STROOP_TIMEOUT_MS = 2500
@@ -665,9 +697,10 @@ STROOP_FRAME_MS = 16
 
 
 def stroop_events(typist: Typist, creds: Credentials, start_ms: float, content: str | None = None) -> list[dict]:
-    """STROOP segmenti: tarayıcının kendi kaydı (StroopTest.jsx). Alıştırma (P) geri bildirimli, sonra 40
-    asıl deneme (T). Tepki süresi log-normal; uyumsuzda kişinin Stroop etkisi kadar uzun, hatalar çoğunlukla
-    uyumsuzda, hatadan sonra yavaşlama, test boyunca kişiye özgü yorulma. Fare tıklamaları bu kayıtta yok.
+    """STROOP segmenti: tarayıcının kendi kaydı (StroopTest.jsx). Alıştırma (P) geri bildirimli ama
+    kaydedilmez (yalnızca süresi geçer), sonra 24 asıl deneme (T). Tepki süresi log-normal; uyumsuzda kişinin
+    Stroop etkisi kadar uzun, hatalar çoğunlukla uyumsuzda, hatadan sonra yavaşlama, test boyunca kişiye özgü
+    yorulma. Fare tıklamaları bu kayıtta yok.
     """
     rng = typist.rng
     h = typist.persona.stroop or StroopHabits.neutral()
@@ -675,12 +708,14 @@ def stroop_events(typist: Typist, creds: Credentials, start_ms: float, content: 
     log.wait(lognormal(rng, 6000, 2000))                         # talimat ve tuş açıklaması
 
     def run(phase: str, trials: list[str]) -> None:
+        # Tarayıcı alıştırmayı kaydetmez: olaylar yalnızca asıl denemelerde; alıştırmanın süresi yine geçer
+        emit = log.emit if phase == "T" else (lambda *_args, **_kw: None)
         after_error = False
         for i, t in enumerate(trials):
             word, ink, iti = t[0], t[1], int(t[2]) * 100
             congruent = word == ink
             log.wait(STROOP_FIXATION_MS + rng.uniform(STROOP_FRAME_MS / 2, STROOP_FRAME_MS * 1.5))
-            log.emit("STROOP_STIMULUS", f"{phase}:{i}:{word}:{ink}")
+            emit("STROOP_STIMULUS", f"{phase}:{i}:{word}:{ink}")
             mean = h.rt_mean * typist.drift + (0 if congruent else h.interference)
             mean += h.fatigue_ms * i / max(1, len(trials) - 1) + (h.post_error_ms if after_error else 0)
             if phase == "P":
@@ -688,16 +723,16 @@ def stroop_events(typist: Typist, creds: Credentials, start_ms: float, content: 
             rt = lognormal(rng, mean, mean * h.rt_cv)
             if rng.random() < 0.004 or rt >= STROOP_TIMEOUT_MS:  # dalgınlık: süre dolar
                 log.wait(STROOP_TIMEOUT_MS)
-                log.emit("STROOP_TIMEOUT", f"{phase}:{i}")
+                emit("STROOP_TIMEOUT", f"{phase}:{i}")
                 after_error = True
             else:
                 log.wait(rt)
                 err = rng.random() < (h.error_prob if not congruent else h.error_prob / 3)
                 answer = (word if not congruent else rng.choice([c for c in STROOP_KEYS if c != ink])) if err else ink
                 key = STROOP_KEYS[answer]
-                log.emit("KEYSTROKE", key)
-                log.emit("STROOP_RESPONSE", f"{phase}:{i}:{answer}:{0 if err else 1}")
-                log.emit("KEY_UP", key, at=log.clock + typist.hold())
+                emit("KEYSTROKE", key)
+                emit("STROOP_RESPONSE", f"{phase}:{i}:{answer}:{0 if err else 1}")
+                emit("KEY_UP", key, at=log.clock + typist.hold())
                 after_error = err
             if phase == "P":
                 log.wait(STROOP_FEEDBACK_MS)
@@ -715,12 +750,11 @@ def stroop_events(typist: Typist, creds: Credentials, start_ms: float, content: 
 # Koordinatlar test alanının pikseli; olaylarda alana göre 0–1, 4 ondalık (recorder.js formatPoint).
 ARENA = (800, 500)
 SLIDER_ARENA = (800, 240)
-TARGETS = [  # x, y, çap
+TARGETS = [  # x, y, çap. Düzen 2 (V13): düzen 1'in 15 hedefinin ilk 10'u
     (400, 250, 48), (536, 217, 24), (344, 162, 30), (105, 458, 52), (459, 320, 72), (200, 342, 52),
-    (534, 161, 24), (673, 149, 72), (539, 190, 52), (736, 442, 44), (547, 264, 24), (197, 116, 36),
-    (393, 287, 36), (619, 415, 72), (757, 391, 36),
+    (534, 161, 24), (673, 149, 72), (539, 190, 52), (736, 442, 44),
 ]
-SLIDER_TARGETS = [79, 39, 60, 27, 75]
+SLIDER_TARGETS = [79, 39, 60]  # düzen 2: düzen 1'in ilk üç değeri
 SLIDER_MIN, SLIDER_MAX, SLIDER_LEFT, SLIDER_RIGHT, SLIDER_Y, SLIDER_THUMB = 0, 100, 100, 700, 140, 28
 SLIDER_CONFIRM = (620, 184, 140, 40)  # sol üst x, y, genişlik, yükseklik
 TRACE_CONTROL = [(70, 400), (180, 130), (320, 360), (450, 120), (590, 370), (730, 110)]
@@ -1354,11 +1388,21 @@ class Api:
     def __init__(self, base: str, admin_token: str):
         self.base = base.rstrip("/")
         self.admin_token = admin_token
+        self._local = threading.local()   # iş parçacığı başına bir requests oturumu
         try:
-            import requests  # type: ignore
-            self._session = requests.Session()
+            import requests  # type: ignore  # noqa: F401
+            self._requests = True
         except ImportError:
-            self._session = None
+            self._requests = False
+
+    @property
+    def _session(self):
+        if not self._requests:
+            return None
+        if not hasattr(self._local, "session"):
+            import requests  # type: ignore
+            self._local.session = requests.Session()
+        return self._local.session
 
     def post(self, path: str, body: dict | None = None, admin: bool = False) -> dict:
         headers = {"Content-Type": "application/json"}
@@ -1390,10 +1434,11 @@ class Api:
 # --------------------------------------------------------------------------- çalıştırma
 
 def run_session(api: Api, typist: Typist, creds: Credentials, actor_code: str, start_ms: float) -> None:
-    """Bir oturum: giriş, LOGIN olayları, segment kapanışı, (varsa) testler, bitiş."""
+    """Bir oturum: giriş, LOGIN olayları, segment kapanışı, (varsa) testler, bitiş. Sentetik kişiler Stroop'u
+    atlamaz (skipStroop false). Bir segmentin olayları tek istekte gider (en çok MAX_BATCH)."""
     login = api.post("/api/v1/auth/login", {
         "username": creds.username, "password": creds.password, "actorCode": actor_code,
-        "consentGiven": True, "mode": "COLLECTION"})
+        "consentGiven": True, "mode": "COLLECTION", "skipStroop": False})
     bank_id = login["bankSessionId"]
     missing = [t for t in login.get("tests", []) if t not in SEGMENT_GENERATORS]
     if missing:
@@ -1431,6 +1476,71 @@ def ensure_synthetic_support(api: Api) -> None:
     raise SystemExit("Beklenmeyen cevap: deneme kaydı kabul edildi. Durdu.")
 
 
+@dataclass(frozen=True)
+class SessionJob:
+    item: SessionPlan
+    typist: Typist
+
+
+def session_jobs(plan: list[SessionPlan], personas: list[Persona], session_rngs: random.Random) -> list[SessionJob]:
+    """Her oturumun rastgele dizisi ve sapması, plan sırasıyla ve çalıştırmadan ÖNCE çekilir: oturumlar paralel
+    ya da başka sırayla çalışsa da aynı tohum aynı olay dizilerini verir."""
+    jobs = []
+    for item in plan:
+        typist = Typist(
+            persona=personas[item.actor],
+            rng=random.Random(session_rngs.random()),
+            drift=session_rngs.uniform(0.94, 1.06),
+            unfamiliar=session_rngs.uniform(1.1, 1.4) if item.kind == "attack" else 1.0)
+        jobs.append(SessionJob(item, typist))
+    return jobs
+
+
+def job_waves(jobs: list[SessionJob]) -> list[list[list[SessionJob]]]:
+    """Paralel çalıştırma planı: önce kullanıcıların kendi oturumları (kullanıcı başına bir sıra; sıranın içi
+    plan sırasıyla, profil oturumları önce), sonra saldırılar (her biri ayrı; hedeflerin profili artık var).
+    Dalgalar sırayla, bir dalganın sıraları birbirine paralel çalışır."""
+    own: dict[int, list[SessionJob]] = {}
+    attacks = []
+    for job in jobs:
+        if job.item.kind == "attack":
+            attacks.append([job])
+        else:
+            own.setdefault(job.item.account, []).append(job)
+    return [list(own.values()), attacks]
+
+
+def run_jobs(api: Api, jobs: list[SessionJob], creds: list[Credentials], codes: list[str], workers: int) -> int:
+    """Oturumları workers kadar paralel çalıştırır (job_waves). Bir oturum hata verirse yeni oturum başlamaz,
+    hata yeniden fırlatılır. Biten oturum sayısını döner."""
+    lock = threading.Lock()
+    stop = threading.Event()
+    done = 0
+
+    def run_queue(queue: list[SessionJob]) -> None:
+        nonlocal done
+        for job in queue:
+            if stop.is_set():
+                return
+            # Olay zamanları gerçek saatten başlar (bir kullanıcının oturumları sırayla, üst üste binmez)
+            run_session(api, job.typist, creds[job.item.account], codes[job.item.actor], time.time() * 1000)
+            with lock:
+                done += 1
+                if done % 20 == 0 or done == len(jobs):
+                    print(f"  {done}/{len(jobs)} oturum", flush=True)
+
+    for wave in job_waves(jobs):
+        with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+            futures = [pool.submit(run_queue, queue) for queue in wave]
+            finished, _ = wait(futures, return_when=FIRST_EXCEPTION)
+            failed = next((f for f in finished if f.exception() is not None), None)
+            if failed is not None:
+                stop.set()
+                wait(futures)
+                raise failed.exception()
+    return done
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--users", type=int, default=20, help="sanal kullanıcı sayısı (2–999)")
@@ -1440,12 +1550,17 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--admin-token", default=envfile.get("NEURALBANK_ADMIN_TOKEN", DEFAULT_ADMIN_TOKEN),
                    help="X-Admin-Token (varsayılan: NEURALBANK_ADMIN_TOKEN, ortamdan ya da .env'den; "
                         "yoksa uygulamanın varsayılanı)")
+    p.add_argument("--workers", type=int, default=4,
+                   help="aynı anda çalışan oturum sayısı (varsayılan 4; 1 = sırayla). Kullanıcıların kendi oturumları "
+                        "sırayla, farklı kullanıcılar paralel; saldırılar profiller kurulduktan sonra")
     p.add_argument("--dry-run", action="store_true", help="API'ye gitmeden planı ve bir örnek oturumu göster")
     args = p.parse_args(argv)
     if not 2 <= args.users <= 999:
         p.error("--users 2 ile 999 arasında olmalı")
     if args.attacks < 0:
         p.error("--attacks negatif olamaz")
+    if not 1 <= args.workers <= 32:
+        p.error("--workers 1 ile 32 arasında olmalı")
 
     rng = random.Random(args.seed)
     # Paragraf ve fare alışkanlıkları ayrı dizilerden: LOGIN olaylarının rastgele dizisi değişmesin
@@ -1476,8 +1591,9 @@ def main(argv: list[str] | None = None) -> int:
             moves, error, cv = mouse_signals(events)
             print(f"Örnek {name}: {len(events)} olay, {(events[-1]['timestamp'] - events[0]['timestamp']) / 1000:.1f} sn, "
                   f"yol hatası {error:.1f} px, hız CV {cv:.2f} ({personas[0].mouse.device})")
-        # Kodlar normalde segment açılış cevabından gelir; burada V12'deki kodlardan biri
-        events = code_events(Typist(personas[0], random.Random(args.seed)), creds[0], 0, "736431 215208")
+        # Kodlar normalde segment açılış cevabından gelir; burada V13'teki dört kod
+        events = code_events(Typist(personas[0], random.Random(args.seed)), creds[0], 0,
+                             "909235 018335 486254 126774")
         check_human(events)
         print(f"Örnek DIGIT_CODE: {len(events)} olay, {(events[-1]['timestamp'] - events[0]['timestamp']) / 1000:.1f} sn")
         events = stroop_events(Typist(personas[0], random.Random(args.seed)), creds[0], 0)
@@ -1508,21 +1624,12 @@ def main(argv: list[str] | None = None) -> int:
                 raise SystemExit("Admin token geçersiz: --admin-token ya da NEURALBANK_ADMIN_TOKEN verin.")
             raise
 
-    session_rngs = random.Random(rng.random())
+    jobs = session_jobs(plan, personas, random.Random(rng.random()))
     started = time.time()
-    for n, item in enumerate(plan, 1):
-        typist = Typist(
-            persona=personas[item.actor],
-            rng=random.Random(session_rngs.random()),
-            drift=session_rngs.uniform(0.94, 1.06),
-            unfamiliar=session_rngs.uniform(1.1, 1.4) if item.kind == "attack" else 1.0)
-        # Olay zamanları gerçek saatten başlar (oturumlar sırayla, üst üste binmez)
-        run_session(api, typist, creds[item.account], codes[item.actor], time.time() * 1000)
-        if n % 20 == 0 or n == len(plan):
-            print(f"  {n}/{len(plan)} oturum")
+    done = run_jobs(api, jobs, creds, codes, args.workers)
 
     # COLLECTION'da sunucu kararı yalnızca kaydeder (cevapta hep ALLOW): sonuçlar panelde ve admin'de
-    print(f"Bitti: {len(plan)} oturum, {time.time() - started:.0f} sn.")
+    print(f"Bitti: {done} oturum, {time.time() - started:.0f} sn ({args.workers} paralel).")
     print("Panel: http://localhost:5173/#istatistik · Admin: http://localhost:5173/admin (Veri: Sentetik)")
     return 0
 

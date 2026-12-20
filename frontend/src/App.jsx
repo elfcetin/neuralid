@@ -27,6 +27,7 @@ const INITIAL = {
   screen: Screen.WELCOME,
   actorCode: null,        // klavyedeki kişinin kendi kodu (onay ekranı)
   consentGiven: false,    // onay ekranındaki açık onay; kayıt ve giriş isteğiyle gider
+  skipStroop: false,      // onay ekranında "Renk görme güçlüğüm var": giriş isteğiyle gider, Stroop atlanır
   username: null,         // giriş yapılan hesap (hesap sahibinin kodu)
   bankSessionId: null,
   tests: [],              // LOGIN'den sonra sırayla yapılacak testler (giriş cevabı)
@@ -110,8 +111,8 @@ function App() {
     });
   }
 
-  function handleConsent({ actorCode, consentGiven }) {
-    update({ actorCode, consentGiven, screen: Screen.LOGIN, notice: null });
+  function handleConsent({ actorCode, consentGiven, skipStroop = false }) {
+    update({ actorCode, consentGiven, skipStroop: Boolean(skipStroop), screen: Screen.LOGIN, notice: null });
   }
 
   function handleRegistered(username) {
@@ -261,6 +262,7 @@ function App() {
           <LoginPage
             actorCode={state.actorCode}
             consentGiven={state.consentGiven}
+            skipStroop={state.skipStroop}
             mode={MODE}
             notice={state.notice}
             onLoggedIn={handleLoggedIn}

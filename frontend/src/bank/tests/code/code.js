@@ -14,6 +14,12 @@ export function parseCodes(content) {
   return valid ? codes : [];
 }
 
+// Sayı tuş takımı (KeyboardEvent.code "Numpad…", NumpadEnter dahil) kapalı: yalnızca üst sıradaki rakam tuşları.
+// Engellenen basış yine kaydedilir (code ile); sunucu onu yok sayar (DigitCodeFeatureExtractor.withoutNumpad).
+export function isNumpadKey(code) {
+  return typeof code === 'string' && code.startsWith('Numpad');
+}
+
 // Alana yalnızca rakam girer, en çok CODE_LENGTH (tarayıcıdaki maxLength gibi)
 export function digitsOnly(value) {
   return (value ?? '').replace(/\D/g, '').slice(0, CODE_LENGTH);

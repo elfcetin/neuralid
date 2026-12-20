@@ -18,9 +18,12 @@ import java.util.SequencedSet;
  * ({@link BankField#CODE}) yazıp her birini Enter ile gönderir. Kodlar sabit ve herkes için aynı olduğu için
  * alan hassas değildir: tuşun kendisi kaydedilir.
  *
- * <p>Kodlar her rakam en az üç kez geçecek, rakam satırında yakın (komşu), orta (2–3 tuş) ve uzak (≥ 4 tuş)
- * geçişler dengeli olacak, birkaç tekrar (aynı rakam art arda) bulunacak şekilde seçildi; artan/azalan dizi
- * (123, 987) yok. Yanlış gönderilen kod temizlenip yeniden istenir; üç yanlıştan sonra sıradakine geçilir
+ * <p>Dört kod (V13; V12'de altıydı), sabit tohumla (20261220) seçildi: her rakam en az iki kez geçer, rakam
+ * satırında yakın (komşu) 6, orta (2–3 tuş) 5, uzak (≥ 4 tuş) 7 geçiş ve 2 tekrar (aynı rakam art arda).
+ *
+ * <p>Sayı tuş takımı kapalıdır: tarayıcı Numpad tuşlarını engeller (alana rakam girmez). Bu basışlar
+ * {@code keyCode} ile kaydedilir ama burada yok sayılır ({@link #withoutNumpad}); keyCode'u olmayan eski
+ * olaylar olduğu gibi kalır. Yanlış gönderilen kod temizlenip yeniden istenir; üç yanlıştan sonra sıradakine geçilir
  * (frontend bank/tests/code/DigitCodeTest.jsx, {@link #MAX_ATTEMPTS}). Sunucu aynı kuralla olaylardan yeniden
  * kurar.
  *
@@ -38,7 +41,7 @@ import java.util.SequencedSet;
  * Fare özellikleri, pasteCount ve tabSwitchCount vektörde durur ama skora girmez.
  *
  * <p>Kodlar değişirse özelliklerin dağılımı değişir: yeni bir task satırı açılmalı (paragraf metni gibi).
- * Kodların veritabanındaki kopyası (task.content, istemciye segment açılırken verilir) V12 migration'ında;
+ * Kodların veritabanındaki kopyası (task.content, istemciye segment açılırken verilir) V13 migration'ında;
  * ikisi aynı olmalı (DigitCodeFeatureExtractorTest denetler).
  */
 @Component
@@ -46,7 +49,7 @@ public class DigitCodeFeatureExtractor implements FeatureExtractor {
 
     public static final String PREFIX = BankField.CODE.prefix();
 
-    public static final List<String> CODES = List.of("736431", "215208", "544060", "983744", "281287", "989645");
+    public static final List<String> CODES = List.of("909235", "018335", "486254", "126774");
     // task.content biçimi: boşlukla ayrılmış kodlar
     public static final String CONTENT = String.join(" ", CODES);
     public static final int CODE_LENGTH = 6;
@@ -75,7 +78,8 @@ public class DigitCodeFeatureExtractor implements FeatureExtractor {
     }
 
     @Override
-    public FeatureVector extract(ExtractionContext context) {
+    public FeatureVector extract(ExtractionContext original) {
+        ExtractionContext context = withoutNumpad(original);
         BankField field = BankField.CODE;
         List<NewInteractionEvent> categorized = context.categorized();
         var categoryVisits = FieldEvents.split(categorized).visits(field);
@@ -103,6 +107,21 @@ public class DigitCodeFeatureExtractor implements FeatureExtractor {
                 .put(SegmentFeatures.PASTE_COUNT, SegmentFeatures.pasteCount(categorized))
                 .put(SegmentFeatures.TAB_SWITCH_COUNT, SegmentFeatures.tabSwitchCount(categorized))
                 .build();
+    }
+
+    // Tarayıcının engellediği sayı tuş takımı basışları (keyCode "Numpad…") çıkarılmış olaylar: alana rakam
+    // girmedikleri için ne yazımın yeniden kurulmasına ne de süre özelliklerine girerler
+    static ExtractionContext withoutNumpad(ExtractionContext context) {
+        List<NewInteractionEvent> kept = context.events().stream().filter(e -> !isNumpad(e)).toList();
+        if (kept.size() == context.events().size()) {
+            return context;
+        }
+        return new ExtractionContext(context.sessionId(), context.taskType(), context.startedAtMs(),
+                context.submittedAtMs(), kept, context.taskContent());
+    }
+
+    static boolean isNumpad(NewInteractionEvent e) {
+        return e.keyCode() != null && e.keyCode().startsWith("Numpad");
     }
 
     // task.content'teki kodlar; boşsa ya da biçimi bozuksa koddakiler

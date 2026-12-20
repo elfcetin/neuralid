@@ -458,8 +458,9 @@ def test_target_events_follow_the_test_rules():
     misses = 0
     for persona_seed in range(25):
         events, _ = mouse_session("MOUSE_TARGET", seed=persona_seed, persona_seed=persona_seed)
-        assert [e["value"] for e in of(events, "TARGET_SHOWN")] == [str(i) for i in range(15)]
-        assert [e["value"] for e in of(events, "TARGET_HIT")] == [str(i) for i in range(15)]
+        n = len(gen.TARGETS)
+        assert [e["value"] for e in of(events, "TARGET_SHOWN")] == [str(i) for i in range(n)]
+        assert [e["value"] for e in of(events, "TARGET_HIT")] == [str(i) for i in range(n)]
         last_down = None
         for e in events:
             if e["eventType"] == "POINTER_DOWN":
@@ -470,7 +471,7 @@ def test_target_events_follow_the_test_rules():
                 assert inside == (e["eventType"] == "TARGET_HIT")
                 misses += e["eventType"] == "TARGET_MISS"
         assert len(of(events, "POINTER_DOWN")) == len(of(events, "POINTER_UP"))
-    assert 0 < misses < 25 * 15 * 0.2     # ıskalama olur ama az
+    assert 0 < misses < 25 * len(gen.TARGETS) * 0.2     # ıskalama olur ama az
 
 
 def test_slider_events_follow_the_test_rules():
@@ -503,7 +504,7 @@ def test_slider_events_follow_the_test_rules():
                 assert x <= down[0] <= x + w and y <= down[1] <= y + h
                 assert final == last[trial] == value
                 assert abs(final - target) <= max(persona.mouse.slider_tolerance, 3)
-        assert len(of(events, "SLIDER_CONFIRM")) == 5
+        assert len(of(events, "SLIDER_CONFIRM")) == len(gen.SLIDER_TARGETS) == 3
     assert corrections > 0     # bazıları bırakıp yeniden tutar
 
 
@@ -585,9 +586,9 @@ def test_mouse_events_are_reproducible_and_keep_other_segments_unchanged():
 
 # --------------------------------------------------------------------------- kod girişi ve Stroop
 
-V12 = REPO / "backend/src/main/resources/db/migration/V12__code_and_stroop.sql"
+V13 = REPO / "backend/src/main/resources/db/migration/V13__shorter_battery.sql"
 STROOP_JS = REPO / "frontend/src/bank/tests/stroop/stroop.js"
-CODES = V12.read_text(encoding="utf-8").split("'DIGIT_CODE', 1,")[1].split("'")[1]
+CODES = V13.read_text(encoding="utf-8").split("'DIGIT_CODE', 1,")[1].split("'")[1]
 
 
 def persona_with(seed=1, **habits):
@@ -629,7 +630,7 @@ def replay_codes(events, codes):
 
 def test_code_session_types_every_code_with_raw_keys_in_the_code_field():
     codes = CODES.split()
-    assert len(codes) == 6
+    assert len(codes) == 4
     for seed in range(20):
         events = code_session(seed=seed, persona_seed=seed)
         assert [e["value"] for e in of(events, "FOCUS")] == [gen.CODE_FIELD]
@@ -705,9 +706,13 @@ def test_stroop_session_has_every_trial_in_the_backend_format():
     for seed in range(10):
         events, _ = stroop_session(seed=seed, persona_seed=seed)
         stimuli = [e["value"] for e in of(events, "STROOP_STIMULUS")]
-        assert len(stimuli) == len(gen.STROOP_PRACTICE) + len(gen.STROOP_TRIALS)
-        assert stimuli[0] == "P:0:R:B" and stimuli[8] == "T:0:G:G"
+        # Tarayıcı gibi alıştırma (P) gönderilmez: yalnızca 24 asıl deneme
+        assert len(stimuli) == len(gen.STROOP_TRIALS) == 24
+        assert stimuli[0] == "T:0:Y:Y"
+        assert not any(str(e["value"]).startswith("P:") for e in events)
         assert len(stroop_trials(events)) == len(gen.STROOP_TRIALS)
+        # Alıştırmanın süresi yine geçer: ilk asıl uyaran talimat + 8 alıştırmadan sonra
+        assert events[0]["timestamp"] - 1_700_000_000_000 > 8 * (gen.STROOP_FIXATION_MS + gen.STROOP_FEEDBACK_MS)
         # Her cevabın hemen önünde o tuşun basışı, ardından bırakışı (sunucu tutma süresini böyle bulur)
         for i, e in enumerate(events):
             if e["eventType"] == "STROOP_RESPONSE":
@@ -739,3 +744,53 @@ def test_stroop_personas_differ():
     b = gen.StroopHabits.sample(random.Random("2:stroop"))
     assert a != b
     assert gen.StroopHabits.sample(random.Random("1:stroop")) == a
+
+
+def test_code_events_carry_digit_row_key_codes():
+    events = code_session()
+    keys = [e for e in events if e["eventType"] in ("KEYSTROKE", "KEY_UP") and e["value"].isdigit()]
+    assert keys and all(e["code"] == f"Digit{e['value']}" for e in keys)
+    assert all(not e.get("code", "").startswith("Numpad") for e in events)
+    assert all(e["code"] == "Enter" for e in events if e["eventType"] == "KEYSTROKE" and e["value"] == "Enter")
+
+
+def test_parallel_plan_keeps_each_users_order_and_attacks_last():
+    rng = random.Random(3)
+    personas = [gen.Persona.sample(rng) for _ in range(4)]
+    plan = gen.build_plan(4, 5, rng)
+    jobs = gen.session_jobs(plan, personas, random.Random(9))
+    own, attacks = gen.job_waves(jobs)
+    assert len(own) == 4 and all(len(q) == gen.PROFILE_SESSIONS + gen.VERIFY_SESSIONS for q in own)
+    for queue in own:
+        assert len({j.item.account for j in queue}) == 1
+        kinds = [j.item.kind for j in queue]
+        assert kinds == ["profile"] * gen.PROFILE_SESSIONS + ["verify"] * gen.VERIFY_SESSIONS
+    assert [q[0].item.kind for q in attacks] == ["attack"] * 5
+    # Oturumların rastgele dizileri plan sırasıyla önceden çekilir: aynı tohum, aynı sapmalar
+    again = gen.session_jobs(plan, personas, random.Random(9))
+    assert [j.typist.drift for j in jobs] == [j.typist.drift for j in again]
+    assert [j.typist.rng.random() for j in jobs] == [j.typist.rng.random() for j in again]
+    assert all(j.typist.unfamiliar > 1 for q in attacks for j in q)
+
+
+def test_run_jobs_runs_every_session_and_stops_on_error(monkeypatch):
+    rng = random.Random(4)
+    personas = [gen.Persona.sample(rng) for _ in range(3)]
+    plan = gen.build_plan(3, 2, rng)
+    jobs = gen.session_jobs(plan, personas, random.Random(1))
+    creds = [gen.Credentials(gen.participant_code(i, 3), "x", ()) for i in range(3)]
+    codes = [c.username for c in creds]
+    calls = []
+    monkeypatch.setattr(gen, "run_session", lambda api, typist, c, actor, start: calls.append((c.username, actor)))
+    assert gen.run_jobs(None, jobs, creds, codes, workers=3) == len(plan)
+    assert len(calls) == len(plan)
+    # Saldırılar bütün kullanıcı oturumlarından sonra
+    first_attack = next(i for i, (account, actor) in enumerate(calls) if account != actor)
+    assert first_attack == 3 * (gen.PROFILE_SESSIONS + gen.VERIFY_SESSIONS)
+
+    def boom(*_args):
+        raise RuntimeError("sunucu hatası")
+    monkeypatch.setattr(gen, "run_session", boom)
+    import pytest
+    with pytest.raises(RuntimeError):
+        gen.run_jobs(None, jobs, creds, codes, workers=2)

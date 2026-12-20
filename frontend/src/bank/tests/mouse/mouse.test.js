@@ -4,10 +4,10 @@ import {
   isHit, sliderValue, sliderX, traceDone, traceStep, tracePath,
 } from './mouse';
 
-test('hedefler herkes için aynı: 15 daire, ilki ortada, hepsi alanın içinde', () => {
-  expect(TARGETS).toHaveLength(15);
+test('hedefler herkes için aynı: 10 daire, ilki ortada, hepsi alanın içinde', () => {
+  expect(TARGETS).toHaveLength(10);
   expect(TARGETS[0]).toEqual({ x: 400, y: 250, d: 48 });
-  expect(TARGETS[14]).toEqual({ x: 757, y: 391, d: 36 });
+  expect(TARGETS[9]).toEqual({ x: 736, y: 442, d: 44 });
   for (const t of TARGETS) {
     expect(t.x - t.d / 2).toBeGreaterThanOrEqual(0);
     expect(t.x + t.d / 2).toBeLessThanOrEqual(ARENA.width);
@@ -32,8 +32,8 @@ test('isabet: merkeze uzaklık yarıçap içinde', () => {
   expect(isHit({ x: 121, y: 100 }, t)).toBe(false);
 });
 
-test('slider: 5 sabit hedef; konum ↔ değer, uçlarda sınırlı', () => {
-  expect(SLIDER_TARGETS).toEqual([79, 39, 60, 27, 75]);
+test('slider: 3 sabit hedef (düzen 2); konum ↔ değer, uçlarda sınırlı', () => {
+  expect(SLIDER_TARGETS).toEqual([79, 39, 60]);
   for (const v of [0, 27, 50, 79, 100]) expect(sliderValue(sliderX(v))).toBe(v);
   expect(sliderValue(SLIDER.trackLeft - 50)).toBe(0);
   expect(sliderValue(SLIDER.trackRight + 50)).toBe(100);

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { MAX_ATTEMPTS, digitsOnly, initialState, parseCodes, submit } from './code';
+import { MAX_ATTEMPTS, digitsOnly, initialState, isNumpadKey, parseCodes, submit } from './code';
 
 const CODES = ['736431', '215208'];
 
@@ -28,4 +28,12 @@ test('yanlış kod yeniden istenir; üç yanlıştan sonra sıradakine geçilir 
   }
   s = submit(s, CODES, '000000');
   expect(s).toMatchObject({ index: 1, attempts: 0, wrong: MAX_ATTEMPTS, feedback: 'skipped' });
+});
+
+test('sayı tuş takımı: Numpad ile başlayan code', () => {
+  expect(isNumpadKey('Numpad7')).toBe(true);
+  expect(isNumpadKey('NumpadEnter')).toBe(true);
+  expect(isNumpadKey('Digit7')).toBe(false);
+  expect(isNumpadKey('Enter')).toBe(false);
+  expect(isNumpadKey(undefined)).toBe(false);
 });

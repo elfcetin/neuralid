@@ -5,7 +5,7 @@ import { ARENA, TARGETS, isHit } from './mouse';
 import { MouseEventType } from './recorder';
 
 /**
- * Hedef tıklama (MOUSE_TARGET): sabit 800×500 alanda 15 daire sırayla belirir; her biri bir öncekine basılınca
+ * Hedef tıklama (MOUSE_TARGET): sabit 800×500 alanda 10 daire sırayla belirir; her biri bir öncekine basılınca
  * (pointerdown, hedefin içinde) görünür. Sıra, boyut ve uzaklıklar herkes için aynı (mouse.js TARGETS).
  * Hedefin dışına basmak kaçırma olarak kaydedilir, hedef yerinde kalır.
  */

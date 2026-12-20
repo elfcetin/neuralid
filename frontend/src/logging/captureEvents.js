@@ -24,33 +24,37 @@ function fieldOf(target) {
  * - KEY_UP değerini tuşun basıldığı alan belirler: hassas alanda basılıp sonraki alanda bırakılan
  *   tuş (hızlı yazarken Tab'a geçiş) ham olarak çıkmaz.
  * - PASTE yalnızca karakter sayısını taşır.
+ * - Tuş olaylarındaki code (KeyboardEvent.code, fiziksel tuş) yalnızca hassas olmayan alanda verilir: hassas
+ *   alanda fiziksel tuş, kategoriye indirgenmiş değeri (dolayısıyla şifreyi) ele verirdi.
  *
  * Alan dışındaki (ör. düğmede Enter) basışlar kaydedilmez; yoksa backend onları son alana sayardı.
  */
 export function captureEvents(root, listener) {
-  const pressed = new Map(); // fiziksel tuş → KEY_UP'ta verilecek değer
+  const pressed = new Map(); // fiziksel tuş → KEY_UP'ta verilecek { value, code }
   let lastMove = -Infinity;
   let away = false;
 
-  const emit = (type, value) => listener.onInteraction(createEvent(type, value));
+  const emit = (type, value, code = null) => listener.onInteraction(createEvent(type, value, code));
   const physicalKey = (e) => e.code || e.key;
 
   const handlers = {
     keydown(e) {
       const field = fieldOf(e.target);
       if (!field || e.repeat) return; // repeat: basılı tutunca tekrar eden keydown
-      const value = field.hasAttribute(SENSITIVE) ? keyCategory(e.key) : e.key;
-      pressed.set(physicalKey(e), value);
+      const sensitive = field.hasAttribute(SENSITIVE);
+      const value = sensitive ? keyCategory(e.key) : e.key;
+      const code = sensitive ? null : e.code || null;
+      pressed.set(physicalKey(e), { value, code });
       const isDeletion = e.key === 'Backspace' || e.key === 'Delete';
-      if (isDeletion) emit(EventType.DELETION, null);
-      else emit(EventType.KEYSTROKE, value);
+      if (isDeletion) emit(EventType.DELETION, null, code);
+      else emit(EventType.KEYSTROKE, value, code);
     },
     keyup(e) {
       const key = physicalKey(e);
-      const value = pressed.get(key);
-      if (value === undefined) return; // basışı kaydedilmemiş
+      const down = pressed.get(key);
+      if (down === undefined) return; // basışı kaydedilmemiş
       pressed.delete(key);
-      emit(EventType.KEY_UP, value);
+      emit(EventType.KEY_UP, down.value, down.code);
     },
     focusin(e) {
       const field = fieldOf(e.target);

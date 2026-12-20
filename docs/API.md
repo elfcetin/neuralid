@@ -13,7 +13,7 @@ Durum (2026-12-19, `feature/cognitive-battery`): NeuralBank'in banka senaryosu k
 
   Oturum API'si hatalarında ve istek biçimi hatalarında (`VALIDATION`) `code` her zaman vardır; diğer hatalarda (ör. `/logs/sync` 404/409) alan hiç yazılmaz.
 
-- Mevcut `POST /logs/sync` isteği **değişmiyor** (alan adı `sessionID` olarak kalıyor). Yeni uç noktalarda alan adları `sessionId` biçiminde.
+- Mevcut `POST /logs/sync` isteğinin alan adı `sessionID` olarak kalıyor (V13'te iki ekleme: isteğe bağlı `code` alanı ve istek başına en çok 5000 olay; aşağıda "Kaldırılanlar ve kalanlar"). Yeni uç noktalarda alan adları `sessionId` biçiminde.
 - Form içerikleri sunucuya hiç gitmez. Sunucu yalnızca olayları ve segmentin bittiği bilgisini alır.
 - Kullanıcı adı ve şifre alanlarında tuşun kendisi değil, yalnızca kategorisi kaydedilir (`data-nid-sensitive`). Testlerin alanları için kural her testle birlikte belirlenir.
 - **Modlar:** `DEMO` modunda karar ve risk bilgisi döner; oturumun son segmentindeki karar demo sonuç ekranıdır (ALLOW "Kimlik doğrulandı", STEP_UP "Şüpheli", BLOCK "Reddedildi"). `COLLECTION` modunda kararlar yalnızca kaydedilir: `action` her zaman `ALLOW`, `risk` her zaman `null`; sonuç gösterilmez, SMS uç noktaları kullanılmaz.
@@ -61,13 +61,17 @@ Durum (2026-12-19, `feature/cognitive-battery`): NeuralBank'in banka senaryosu k
 
 ```json
 // istek
-{"username":"P07","password":"demo-sifre-1","actorCode":"P12","consentGiven":true,"mode":"COLLECTION"}
+{"username":"P07","password":"demo-sifre-1","actorCode":"P12","consentGiven":true,"mode":"COLLECTION",
+ "skipStroop":false}
 // 201
 {"bankSessionId":"c3d…","loginSegment":{"sessionId":"a10…","segment":"LOGIN","startedAt":"2026-12-16T10:02:11Z"},
- "tests":[],"stepUpEnabled":false}
+ "tests":["PARAGRAPH","DIGIT_CODE","MOUSE_TARGET","MOUSE_SLIDER","MOUSE_TRACE","STROOP"],"stepUpEnabled":false,
+ "stroopSkipped":false}
 ```
 
-- `tests`: LOGIN'den sonra sırayla açılacak testler (`neuralbank.battery.tests`, varsayılan `["PARAGRAPH"]`); boşsa oturum yalnızca LOGIN'dir.
+- `skipStroop` (isteğe bağlı, yoksa `false`): onay ekranında "Renk görme güçlüğüm var, Stroop testini atla" seçildi. Oturumun sırasından `STROOP` çıkar (`tests`'te yok, açılmaya çalışılırsa 400 `VALIDATION`), oturum Stroop'suz tamamlanır; seçim `bank_session.stroop_skipped`'e yazılır ve cevapta `stroopSkipped` olarak döner. Risk ağırlıkları değişmez: skorlanmamış segmentin payı zaten diğerlerine oranlı dağılır.
+
+- `tests`: LOGIN'den sonra sırayla açılacak testler (`neuralbank.battery.tests`, varsayılan paragraf, kod girişi, üç fare testi ve Stroop; Stroop atlandıysa onsuz); boşsa oturum yalnızca LOGIN'dir.
 - Arayüz `tests` dizisi olmayan cevabı (eski backend) reddeder ve hata gösterir; boş batarya saymaz.
 - `stepUpEnabled`: SMS doğrulaması açık mı (`neuralbank.step-up.enabled`). Arayüz DEMO'da STEP_UP/BLOCK sonrası yalnızca açıksa SMS ekranına gider.
 
@@ -258,7 +262,8 @@ Oturumlar (eski NeuralBank oturumları dahil), en yeni önce. Tüm parametreler 
      "status":"COMPLETED","transferStatus":null,"stepUpPassed":false,
      "startedAt":"2026-12-19T10:02:11Z","endedAt":"2026-12-19T10:05:40Z",
      "finalRisk":900,"finalAction":"BLOCK","rulesFired":["BOT_TYPING","PASTE_IN_TEST","PASTE_PASSWORD"],
-     "synthetic":false}
+     "synthetic":false,"inputDevice":"mouse","screenWidth":1440,"screenHeight":900,"devicePixelRatio":2.0,
+     "stroopSkipped":false}
   ],
   "nextBefore":"2026-12-16T10:02:11Z"
 }
@@ -268,6 +273,7 @@ Oturumlar (eski NeuralBank oturumları dahil), en yeni önce. Tüm parametreler 
 - `rulesFired`: oturumun tüm segmentlerinde tetiklenen kurallar, tekrarsız ve alfabetik. Eski oturumlarda `PASTE_IBAN` görünebilir.
 - `transferStatus`: yalnızca eski NeuralBank oturumlarında dolu; yeni oturumlarda `null`.
 - `synthetic`: hesap sahibi ya da klavyedeki kişi simüle katılımcı (`participant.synthetic`). Panel bu oturumlarda "Sentetik" rozeti gösterir.
+- `stroopSkipped`: katılımcı onay ekranında renk görme güçlüğü bildirdi, oturumda Stroop yok (V13; eski oturumlarda `false`). Panel "Stroop atlandı" rozeti ve detayda "Stroop: Atlandı" gösterir.
 - `nextBefore`: sayfa dolduysa son satırın `startedAt`'i (sonraki sayfa için `before`); dolmadıysa `null`.
 
 | Durum | code | Ne zaman |
@@ -369,5 +375,5 @@ Kaldırıldı: `GET /tasks`, `GET /tasks/next`, `GET /tasks/code-entry`, `GET /t
 
 Kalıyor:
 
-- `POST /logs/sync`: değişmeden.
+- `POST /logs/sync`: aynı istek; V13'te iki ekleme. (1) Olaylarda isteğe bağlı `code` (en çok 32 karakter): tuş olaylarında `KeyboardEvent.code` (ör. `"Digit7"`, `"Numpad7"`), `interaction_event.key_code`'a yazılır. Arayüz bunu yalnızca hassas olmayan alanlarda gönderir (şifre ve kullanıcı adında fiziksel tuş şifreyi ele verirdi). (2) İstek başına en çok 5000 olay (önce 500): tarayıcı yine 500'lük parçalar gönderir, sentetik üreteç bir segmenti tek istekte gönderir.
 - `GET /sessions/{id}/verification`: segment bazında ham doğrulama sonucu.

@@ -83,6 +83,13 @@ public class AuthService {
     // (actorCode) onay ekranında verdiği onaydır.
     @Transactional
     public TaskSession login(String username, String password, String actorCode, Boolean consentGiven, BankMode mode) {
+        return login(username, password, actorCode, consentGiven, mode, false);
+    }
+
+    // skipStroop: renk görme güçlüğü bildirildi, oturumda Stroop açılmaz (bank_session.stroop_skipped)
+    @Transactional
+    public TaskSession login(String username, String password, String actorCode, Boolean consentGiven, BankMode mode,
+                             boolean skipStroop) {
         requireConsent(consentGiven);
         if (username == null || password == null || mode == null || !ParticipantIds.isValid(actorCode)) {
             throw new BankException(BankError.VALIDATION,
@@ -107,7 +114,7 @@ public class AuthService {
 
         // Saldırgan rolündeki kişinin kendi hesabı olmayabilir: katılımcı satırı burada oluşur
         participantRepository.recordConsent(actorId, consentGiven);
-        return bankSessionService.open(account.getParticipantId(), actorId, mode);
+        return bankSessionService.open(account.getParticipantId(), actorId, mode, skipStroop);
     }
 
     private static void requireConsent(Boolean consentGiven) {

@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -52,7 +53,13 @@ public class BankSessionService {
     // Yeni bank oturumu ve LOGIN segmenti; dönen segment bankSessionId'yi taşır
     @Transactional
     public TaskSession open(UUID accountId, UUID actorId, BankMode mode) {
-        BankSession session = bankSessionRepository.save(new BankSession(accountId, actorId, mode));
+        return open(accountId, actorId, mode, false);
+    }
+
+    // stroopSkipped: katılımcı renk görme güçlüğü bildirdi, oturumun sırasında STROOP yok (BatteryPlan)
+    @Transactional
+    public TaskSession open(UUID accountId, UUID actorId, BankMode mode, boolean stroopSkipped) {
+        BankSession session = bankSessionRepository.save(new BankSession(accountId, actorId, mode, stroopSkipped));
         return openSegment(session, TaskType.LOGIN);
     }
 
@@ -60,10 +67,12 @@ public class BankSessionService {
     public TaskSession startSegment(UUID bankSessionId, TaskType segment) {
         BankSession session = lock(bankSessionId);
         requireActive(session);
-        if (!plan.tests().contains(segment)) {
-            throw new BankException(BankError.VALIDATION, "segment must be one of the battery tests " + plan.tests());
+        List<TaskType> tests = plan.tests(session.isStroopSkipped());
+        if (!tests.contains(segment)) {
+            throw new BankException(BankError.VALIDATION, "segment must be one of the session's tests " + tests);
         }
-        TaskType expected = plan.next(taskSessionRepository.countByBankSessionId(bankSessionId));
+        TaskType expected = plan.next(taskSessionRepository.countByBankSessionId(bankSessionId),
+                session.isStroopSkipped());
         if (segment != expected) {
             throw new BankException(BankError.SEGMENT_OUT_OF_ORDER,
                     "Expected " + (expected == null ? "no further segment" : expected));
@@ -95,7 +104,8 @@ public class BankSessionService {
         }
         // Sıradaki her segment gönderilmiş olmalı: açık (STARTED) ya da yarım bırakılmış (ABANDONED) segment varsa değil
         int sent = taskSessionRepository.countByBankSessionIdAndStatusIn(bankSessionId, SENT);
-        if (sent < plan.segments().size() || taskSessionRepository.countByBankSessionId(bankSessionId) > sent) {
+        int planned = plan.segments(session.isStroopSkipped()).size();
+        if (sent < planned || taskSessionRepository.countByBankSessionId(bankSessionId) > sent) {
             return false;
         }
         session.close(BankSessionStatus.COMPLETED);
@@ -118,7 +128,7 @@ public class BankSessionService {
         }
         throw new BankException(BankError.SESSION_NOT_FINISHED,
                 "Segments left: " + taskSessionRepository.countByBankSessionId(bankSessionId) + " of "
-                        + plan.segments().size() + " opened, or one is still open");
+                        + plan.segments(session.isStroopSkipped()).size() + " opened, or one is still open");
     }
 
     // Çıkış ya da sekme kapanışı. Tekrar çağrı ve zaten kapanmış oturum sorun değil.
@@ -165,6 +175,12 @@ public class BankSessionService {
         segment.setSubmittedAt(OffsetDateTime.now());
         segment.setStatus(SessionStatus.SUBMITTED);
         return segment.getTask().getTaskType();
+    }
+
+    // Oturumun Stroop'u atlayıp atlamadığı (segment sırası için)
+    @Transactional(readOnly = true)
+    public boolean isStroopSkipped(UUID bankSessionId) {
+        return bankSessionRepository.findById(bankSessionId).map(BankSession::isStroopSkipped).orElse(false);
     }
 
     // Çağıranın transaction'ı içinde
