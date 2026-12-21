@@ -1,5 +1,6 @@
 package neuralid.backend.service.risk;
 
+import neuralid.backend.db.ContentLanguage;
 import neuralid.backend.db.EventType;
 import neuralid.backend.db.NewInteractionEvent;
 import neuralid.backend.db.TaskType;
@@ -52,6 +53,7 @@ class BotMouseRuleTest {
         RiskReason reason = PopulationRules.evaluate(segment, SegmentSignals.of(segment, events), RULES).getFirst();
         assertEquals(400, reason.points());
         assertTrue(reason.text().startsWith(FeatureLabels.segment(segment) + ": İnsan dışı fare hareketi"), reason.text());
+        assertTrue(reason.textEn().startsWith(FeatureLabels.segment(segment, ContentLanguage.EN) + ": Non-human mouse movement"), reason.textEn());
     }
 
     // Birçok tohumla insan benzeri hareket: kural hiç tetiklenmez

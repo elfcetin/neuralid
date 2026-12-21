@@ -26,6 +26,7 @@ python3 -m venv .venv
 .venv/bin/python neuralbank_eval.py           # data/vectors.csv, yalnızca gerçek katılımcılar
 .venv/bin/python neuralbank_eval.py --source synthetic          # yalnızca simüle katılımcılar (synthetic/generate.py)
 .venv/bin/python neuralbank_eval.py --source all                # gerçek + sentetik
+.venv/bin/python neuralbank_eval.py --language en               # yalnızca İngilizce hesaplar
 .venv/bin/python neuralbank_eval.py --fake                      # CSV olmadan bellekte sahte veriyle deneme
 .venv/bin/python neuralbank_eval.py --behavior-threshold 3.0 --step-up-at 500 --min-attackers 3
 ```
@@ -56,6 +57,10 @@ float, boş → NaN) ve `task_type`'ı `segment`'in kopyası olarak ekler.
 `neuralbank_roc.png` (ROC, EER noktaları işaretli), `neuralbank_scores.png` (dağılımlar, EER ve
 mevcut eşik çizgileri).
 
+### Türkçe ve İngilizce hesaplar ayrı değerlendirilir
+
+Hesabın içerik dili (`bank_account.language`) paragraf metnini, klavye özelliklerini (İngilizcede Türkçe harf özellikleri yok, harf çiftleri fiziksel tuş konumuna göre) ve Stroop kelimelerini belirler. İki dilin vektörleri aynı modelde birleşirse özellikler farklı metinlerden geldiği için sonuç anlamsız olur. `export.sh` `language` sütununu yazar; veride iki dil varsa `neuralbank_eval.py` ve `verify.py` `--language tr` ya da `--language en` istemeden çalışmaz. Eşik kalibrasyonu her dil için ayrı yapılır; İngilizce katılımcı azsa İngilizce sonuçlar yalnızca gösterge sayılmalı. Sütunu olmayan eski CSV'de hepsi Türkçe sayılır.
+
 ## Kişi bazlı doğrulama (verify.py)
 
 ```bash
@@ -64,6 +69,7 @@ mevcut eşik çizgileri).
 
 # 2) Değerlendir
 .venv/bin/python verify.py --source csv --enroll 3
+.venv/bin/python verify.py --source csv --language en               # yalnızca İngilizce hesaplar
 .venv/bin/python verify.py --source synthetic --enroll 3            # varsayılan: 20 kişi, 15 oturum, noise 0.5
 .venv/bin/python verify.py --source synthetic --noise 3 --users 30  # zorlaştır
 

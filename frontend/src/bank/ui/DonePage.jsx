@@ -1,5 +1,5 @@
 import { useLang, useText } from '../../i18n/language';
-import { actionLabel, segmentLabel } from '../flow';
+import { actionLabel, reasonText, segmentLabel } from '../flow';
 import { AlertIcon, CheckIcon, CrossIcon } from '../../ui/icons';
 import { STUDY } from '../../study';
 import ResultButton from './ResultButton';
@@ -90,7 +90,7 @@ function DonePage({ verdict, reasons = [], segments = [], completed = [], actorC
         <div className="result-reasons">
           <p className="result-reasons-title">{t.reasons}</p>
           <ul>
-            {reasons.map((r) => <li key={`${r.kind}-${r.segments?.join() ?? ''}-${r.feature ?? r.rule ?? ''}`}>{r.text}</li>)}
+            {reasons.map((r) => <li key={`${r.kind}-${r.segments?.join() ?? ''}-${r.feature ?? r.rule ?? ''}`}>{reasonText(r, lang)}</li>)}
           </ul>
         </div>
       )}

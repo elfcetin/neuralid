@@ -19,8 +19,10 @@ BASE_COLUMNS = ["participant_id", "session_id", "task_type", "submitted_at"]
 NEURALBANK_COLUMNS = ["participant_id", "actor", "genuine", "mode", "bank_session_id", "session_id", "segment",
                       "submitted_at", "profile_status", "behavior_score", "segment_risk", "rule_points",
                       "risk_score", "action", "rules_fired"]
-# İsteğe bağlı: simüle katılımcı oturumu (export.sh'nin yeni sürümü); eski CSV'de yok → hepsi gerçek
-OPTIONAL_COLUMNS = ["synthetic"]
+# İsteğe bağlı: simüle katılımcı oturumu (export.sh'nin yeni sürümü); eski CSV'de yok → hepsi gerçek.
+# language: hesabın içerik dili (tr/en); eski CSV'de yok → hepsi Türkçe.
+OPTIONAL_COLUMNS = ["synthetic", "language"]
+LANGUAGES = ("tr", "en")
 # Özellik olmayan sütunlar: verify.py bunları özellik saymaz
 META_COLUMNS = list(dict.fromkeys(BASE_COLUMNS + NEURALBANK_COLUMNS + OPTIONAL_COLUMNS))
 _FLOAT_COLUMNS = ["behavior_score", "segment_risk", "rule_points", "risk_score"]
@@ -120,6 +122,8 @@ def load_vectors(path: str | Path = DEFAULT_CSV) -> pd.DataFrame:
         df["genuine"] = df["genuine"].map(_parse_bool).astype(bool)
         if "synthetic" in df.columns:
             df["synthetic"] = df["synthetic"].map(_parse_bool).astype(bool)
+        if "language" in df.columns:
+            df["language"] = df["language"].str.strip().str.lower().replace("", "tr")
         for col in _FLOAT_COLUMNS:
             df[col] = pd.to_numeric(df[col].replace("", None), errors="raise").astype(float)
         df["rules_fired"] = [[r for r in parse_pg_array(v) if r] if v else [] for v in df["rules_fired"]]
@@ -135,3 +139,30 @@ if __name__ == "__main__":
     frame = load_vectors()
     print(frame.shape)
     print(frame.head())
+
+
+def languages_in(df: pd.DataFrame) -> list[str]:
+    """Verideki içerik dilleri. `language` sütunu yoksa (eski CSV) hepsi Türkçe."""
+    if "language" not in df.columns:
+        return ["tr"] if len(df) else []
+    return sorted(df["language"].dropna().unique().tolist())
+
+
+def filter_language(df: pd.DataFrame, language: str | None) -> tuple[pd.DataFrame, str]:
+    """Türkçe ve İngilizce hesapların verisi ayrı değerlendirilir: paragraf metni ve klavye özellikleri farklı,
+    Stroop kelimeleri farklı. language None ise veride tek dil olmalı; iki dil varsa durur ve seçim ister.
+    "all" ikisini birlikte bırakır (yalnızca bilerek; uyarı basan tarafın işi). Dönüş: (süzülmüş veri, dil)."""
+    present = languages_in(df)
+    if language is None:
+        if len(present) > 1:
+            raise SystemExit(f"Veride birden fazla içerik dili var ({', '.join(present)}). Diller ayrı "
+                             "değerlendirilmeli: --language tr ya da --language en verin "
+                             "(ikisini birlikte görmek için --language all).")
+        return df, present[0] if present else "tr"
+    if language == "all":
+        return df, "all"
+    if language not in LANGUAGES:
+        raise ValueError(f"language {LANGUAGES} ya da 'all' olmalı: {language!r}")
+    if "language" not in df.columns:
+        return (df, language) if language == "tr" else (df.iloc[0:0], language)
+    return df[df["language"] == language], language
