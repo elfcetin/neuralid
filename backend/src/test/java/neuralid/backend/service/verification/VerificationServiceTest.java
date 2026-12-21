@@ -66,7 +66,8 @@ class VerificationServiceTest {
         verifications = mock(SessionVerificationRepository.class);
         ParticipantRepository participants = mock(ParticipantRepository.class);
 
-        service = new VerificationService(sessions, participants, vectors, profiles, verifications, K, THRESHOLD);
+        service = new VerificationService(sessions, participants, vectors, profiles, verifications, K, THRESHOLD,
+                new ParagraphWeights(0.45, 0.25, 0.10, 0.10, 0.10));
 
         when(vectors.findForParticipant(eq(participantId), any(), eq(SessionStatus.PROCESSED))).thenReturn(processed);
         when(profiles.findById(any())).thenAnswer(inv -> Optional.ofNullable(storedProfile.get()));

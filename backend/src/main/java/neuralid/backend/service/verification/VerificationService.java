@@ -35,6 +35,7 @@ public class VerificationService {
     private final SessionVerificationRepository verificationRepository;
     private final int enrollSessions;
     private final double threshold;
+    private final ParagraphWeights paragraphWeights;
 
     public VerificationService(TaskSessionRepository taskSessionRepository,
                                ParticipantRepository participantRepository,
@@ -42,7 +43,8 @@ public class VerificationService {
                                ParticipantProfileRepository profileRepository,
                                SessionVerificationRepository verificationRepository,
                                @Value("${neuralid.verification.enroll-sessions:5}") int enrollSessions,
-                               @Value("${neuralid.verification.threshold:3.0}") double threshold) {
+                               @Value("${neuralid.verification.threshold:3.0}") double threshold,
+                               ParagraphWeights paragraphWeights) {
         if (enrollSessions < 1) {
             throw new IllegalArgumentException("neuralid.verification.enroll-sessions must be at least 1");
         }
@@ -53,6 +55,7 @@ public class VerificationService {
         this.verificationRepository = verificationRepository;
         this.enrollSessions = enrollSessions;
         this.threshold = threshold;
+        this.paragraphWeights = paragraphWeights;
     }
 
     public int getEnrollSessions() {
@@ -61,6 +64,10 @@ public class VerificationService {
 
     public double getThreshold() {
         return threshold;
+    }
+
+    public ParagraphWeights getParagraphWeights() {
+        return paragraphWeights;
     }
 
     /**
@@ -158,7 +165,8 @@ public class VerificationService {
             return;
         }
 
-        double score = ScaledManhattan.score(taskType, names, vector.getFeatures(), profile.getMeans(), profile.getMads());
+        double score = ScaledManhattan.score(taskType, names, vector.getFeatures(), profile.getMeans(), profile.getMads(),
+                paragraphWeights);
         SessionVerification result = SessionVerification.verified(
                 sessionId, participantId, taskType, profile.getSessionIds().length, score, threshold);
         verificationRepository.save(result);
@@ -191,7 +199,7 @@ public class VerificationService {
             throw new IllegalStateException("Feature names do not match the profile: " + sessionId);
         }
         return ScaledManhattan.contributions(v.getTaskType(), vector.getFeatureNames(), vector.getFeatures(),
-                profile.getMeans(), profile.getMads());
+                profile.getMeans(), profile.getMads(), paragraphWeights);
     }
 
     @Transactional(readOnly = true)

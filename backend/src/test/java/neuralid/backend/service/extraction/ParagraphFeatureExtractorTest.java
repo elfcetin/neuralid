@@ -78,8 +78,9 @@ class ParagraphFeatureExtractorTest {
         assertTrue(List.of(typed.names()).contains("para_flight_LETTER_SPACE"));
         // 12 ortak yazma özelliği + 20 harf/boşluk basılı tutma + 11 çift + 2 kelime sınırı (PR #42'nin yapısı)
         // + Türkçe Q: 7 sınıf × ort/medyan, Türkçe basılı tutma, uzak/yakın oranı, hata oranı, duraksama sıklığı ve toplamı
-        // + 9 hizalamaya dayalı hata özelliği (yalnızca ölçülür, TextEntryErrorsTest)
-        assertEquals(64 + ParagraphFeatureExtractor.ERROR_FEATURES.size(), typed.names().length);
+        // + 9 hizalamaya dayalı hata özelliği (TextEntryErrorsTest) + 17 yönlü çift × 5 (PairTimingsTest)
+        assertEquals(17, ParagraphFeatureExtractor.TEXT_PAIRS.size());
+        assertEquals(64 + ParagraphFeatureExtractor.ERROR_FEATURES.size() + 5 * 17, typed.names().length);
     }
 
     @Test
@@ -122,7 +123,10 @@ class ParagraphFeatureExtractorTest {
 
     @Test
     void onlyParagraphFieldFeaturesAreScored() {
-        assertTrue(ScaledManhattan.isScored(TaskType.PARAGRAPH, "para_flight_l_a"));
+        // Eski çift özelliği ölçüm olarak kalır; yerini yönlü çiftler aldı (algo-v2)
+        assertFalse(ScaledManhattan.isScored(TaskType.PARAGRAPH, "para_flight_l_a"));
+        assertTrue(ScaledManhattan.isScored(TaskType.PARAGRAPH, "para_ud_l_a"));
+        assertTrue(ScaledManhattan.isScored(TaskType.PARAGRAPH, "para_flight_LETTER_SPACE"));
         assertTrue(ScaledManhattan.isScored(TaskType.PARAGRAPH, "para_flightMeanMs"));
         assertFalse(ScaledManhattan.isScored(TaskType.PARAGRAPH, SegmentFeatures.PASTE_COUNT));
         assertFalse(ScaledManhattan.isScored(TaskType.PARAGRAPH, AbstractFeatureExtractor.MOUSE_SPEED_MEAN));
@@ -235,8 +239,11 @@ class ParagraphFeatureExtractorTest {
         assertTrue(FeatureVector.isMillisecondFeature("para_turkishDwellMeanMs"));
         assertFalse(FeatureVector.isCountFeature("para_farNearRatio") || FeatureVector.isMillisecondFeature("para_farNearRatio"));
         // Hiç hata yapmamış profil: tek hata (335 karakterde ≈ 0,3) 1'lik tabanla 0,3 MAD, aşırı tepki yok
-        assertEquals(0.3, ScaledManhattan.contributions(TaskType.PARAGRAPH, new String[]{"para_errorsPer100"},
-                new double[]{0.3}, new double[]{0}, new double[]{0}).getFirst().contribution(), 1e-9);
+        assertTrue(FeatureVector.isCountFeature("para_alignedErrorsPer100"));
+        assertEquals(0.3, ScaledManhattan.contributions(TaskType.PARAGRAPH, new String[]{"para_alignedErrorsPer100"},
+                new double[]{0.3}, new double[]{0}, new double[]{0},
+                new neuralid.backend.service.verification.ParagraphWeights(0.45, 0.25, 0.1, 0.1, 0.1))
+                .getFirst().contribution(), 1e-9);
     }
 
     private FeatureVector extract(String target, Events events) {

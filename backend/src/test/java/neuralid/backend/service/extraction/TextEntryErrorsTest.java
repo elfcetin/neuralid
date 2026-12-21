@@ -171,9 +171,10 @@ class TextEntryErrorsTest {
         assertEquals(0, r.characterKeys());
     }
 
-    // Paragraf vektöründe: özellikler var, sayım/ms tabanları doğru, skora girmez
+    // Paragraf vektöründe: özellikler var, sayım/ms tabanları doğru; algo-v2'de skora bunlar girer, eski
+    // errorsPer100 girmez
     @Test
-    void paragraphFeaturesAreMeasuredButNotScored() {
+    void alignedErrorFeaturesReplaceTheOldErrorRateInTheScore() {
         FeatureVector v = new ParagraphFeatureExtractor().extract(new ExtractionContext(UUID.randomUUID(),
                 TaskType.PARAGRAPH, START, START + 60_000, typing("sisli bir kş akşamı", 100), TARGET));
         // 19 basış, 1 hata
@@ -189,11 +190,12 @@ class TextEntryErrorsTest {
         for (String f : ParagraphFeatureExtractor.ERROR_FEATURES) {
             String name = "para_" + f;
             assertTrue(List.of(v.names()).contains(name), name);
-            assertFalse(ScaledManhattan.isScored(TaskType.PARAGRAPH, name), name);
+            assertTrue(ScaledManhattan.isScored(TaskType.PARAGRAPH, name), name);
         }
         assertTrue(FeatureVector.isCountFeature("para_alignedErrorsPer100"));
         assertTrue(FeatureVector.isMillisecondFeature("para_errorNoticeMs"));
         assertTrue(FeatureVector.isMillisecondFeature("para_postErrorIntervalMs"));
-        assertTrue(ScaledManhattan.isScored(TaskType.PARAGRAPH, "para_errorsPer100"));
+        assertFalse(ScaledManhattan.isScored(TaskType.PARAGRAPH, "para_errorsPer100"));
+        assertFalse(ScaledManhattan.isScored(TaskType.PARAGRAPH, "para_correctionCount"));
     }
 }

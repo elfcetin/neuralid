@@ -53,8 +53,12 @@ public final class FeatureVector {
             ParagraphFeatureExtractor.POST_ERROR_INTERVAL_MS,
             ParagraphFeatureExtractor.POST_ERROR_SLOWDOWN);
 
+    // Çift süreleri de eksik olabilir (PairTimings: oturumda yeterli örnek yoksa)
     public static boolean mayBeMissing(String name) {
-        return MAY_BE_MISSING.contains(BankField.stripPrefix(name));
+        String base = BankField.stripPrefix(name);
+        return MAY_BE_MISSING.contains(base)
+                || base.startsWith(PairTimings.DD_PREFIX) || base.startsWith(PairTimings.UD_PREFIX)
+                || base.startsWith(PairTimings.DDN_PREFIX) || base.startsWith(PairTimings.DD_MAD_PREFIX);
     }
 
     // Alan önekli adlar da sayılır: "pwd_pauseCount" → pauseCount
@@ -72,7 +76,9 @@ public final class FeatureVector {
         String base = BankField.stripPrefix(name);
         return base.endsWith("Ms")
                 || base.startsWith(TypingFeatureExtractor.DWELL_PREFIX)
-                || base.startsWith(TypingFeatureExtractor.FLIGHT_PREFIX);
+                || base.startsWith(TypingFeatureExtractor.FLIGHT_PREFIX)
+                || base.startsWith(PairTimings.DD_PREFIX) || base.startsWith(PairTimings.UD_PREFIX)
+                || base.startsWith(PairTimings.DD_MAD_PREFIX);
     }
 
     private final Map<String, Double> features;

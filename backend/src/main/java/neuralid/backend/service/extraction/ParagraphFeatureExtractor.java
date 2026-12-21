@@ -48,6 +48,8 @@ import static neuralid.backend.service.extraction.KeyCategories.SPACE;
  *   <li>{@code para_errorsPer100}: 100 karakter basışında, basıldığı anda metindeki beklenen karakterle
  *       uyuşmayan basış. Beklenen konum yazılan metinden izlenir (karakter ekler, silme geri alır,
  *       {@link #RESET_MARKER} baştan başlatır).</li>
+ *   <li>Yönlü harf çiftleri ({@link PairTimings}, {@link #TEXT_PAIRS}): dd/ud medyanı, normalize dd, oturum
+ *       içi sapma ve örnek sayısı.</li>
  *   <li>Hizalamaya dayalı hata özellikleri ({@link #ERROR_FEATURES}, {@link TextEntryErrors}): yalnızca
  *       ölçülür, skora girmez.</li>
  *   <li>{@code para_pausesPer100}: 100 basışta, ardışık iki basış arası &gt; {@link #SHORT_PAUSE_MS} ms;
@@ -114,6 +116,9 @@ public class ParagraphFeatureExtractor implements FeatureExtractor {
     // Metinde en az MIN_OCCURRENCES kez geçen harfler ve boşluk, ilk görülme sırasıyla
     public static final SequencedSet<String> DWELL_CHARACTERS = frequentCharacters(TEXT, MIN_OCCURRENCES);
 
+    // Metinde en az PairTimings.MIN_TEXT_OCCURRENCES kez geçen yönlü harf çiftleri (17; algo-v2 Parça B)
+    public static final List<int[]> TEXT_PAIRS = PairTimings.textPairs(TEXT, PairTimings.MIN_TEXT_OCCURRENCES);
+
     private static final List<String[]> DIGRAPH_PAIRS = DIGRAPHS.stream()
             .map(d -> d.codePoints().mapToObj(Character::toString).toArray(String[]::new))
             .toList();
@@ -147,6 +152,7 @@ public class ParagraphFeatureExtractor implements FeatureExtractor {
         TypingFeatureExtractor.putCategoryPairFeatures(categoryVisits, WORD_BOUNDARY, field.prefix(), builder);
 
         putKeyboardFeatures(rawVisits, builder);
+        PairTimings.put(rawVisits, TEXT_PAIRS, PREFIX, builder);
         String target = context.taskContent() == null || context.taskContent().isBlank() ? TEXT : context.taskContent();
         Typed typed = Typed.replay(context.events(), target);
         builder.put(PREFIX + ERRORS_PER_100, typed.characterKeys() == 0 ? 0.0
