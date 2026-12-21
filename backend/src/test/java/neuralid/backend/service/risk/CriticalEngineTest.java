@@ -262,6 +262,25 @@ class CriticalEngineTest {
         assertEquals(CriticalDecision.HIGH_RISK, c.decision());
     }
 
+    // Kullanıcı adı ve şifre yazma hızı aynı alışkanlık: iki alan birlikte kritik sapsa da tek anomali
+    @Test
+    void usernameAndPasswordTypingSpeedIsOneAnomaly() {
+        assertEquals("typing-speed", CriticalEngine.family(TaskType.LOGIN, "user_flightMeanMs"));
+        assertEquals("typing-speed", CriticalEngine.family(TaskType.LOGIN, "pwd_flightMeanMs"));
+        assertEquals("typing-speed", CriticalEngine.family(TaskType.LOGIN, "pwd_totalTypingTimeMs"));
+        assertNotEquals("typing-speed", CriticalEngine.family(TaskType.LOGIN, "pwd_dwellMeanMs"));
+
+        String[] names = {"user_flightMeanMs", "pwd_flightMeanMs", "user_dwellMeanMs", "pwd_dwellMeanMs"};
+        List<double[]> profile = List.of(new double[]{150, 120, 90, 85}, new double[]{155, 125, 92, 86},
+                new double[]{160, 118, 91, 88}, new double[]{148, 122, 89, 84}, new double[]{152, 121, 90, 85});
+        double[] x = {450, 380, 90, 85};
+        CriticalAssessment c = CriticalEngine.combine(CriticalEngine.evaluate(TaskType.LOGIN, ProfileStatus.SCORED,
+                new ProfileSamples(TaskType.LOGIN, names, x, profile, null, 0, 3), SHADOW), List.of(), 300, RISK, SHADOW);
+        assertEquals(2, c.anomalies().stream().filter(a -> a.level() == AnomalyLevel.CRITICAL).count());
+        assertEquals(1, c.counts().critical());
+        assertEquals(CriticalDecision.NORMAL, c.decision());
+    }
+
     @Test
     void mouseTestsAreMoreCautiousAndNeverBlockAlone() {
         String[] names = {"trc_deviationRms", "trc_speedMean", "trc_speedCv", "trc_correctionCount"};

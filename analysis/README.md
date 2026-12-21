@@ -189,3 +189,29 @@ prosedürü serbestçe kullanılabilir; yazarlar yayınlarda makaleye atıf yap�
 nezaketen, veriyle sonuç yayımlayanların kendilerine haber vermesini rica ediyor.
 Açık bir lisans metni (ör. CC) yok; bu yüzden veriyi repo'ya koymuyor, kaynağından
 indiriyoruz.
+
+## algo-v2 karşılaştırması (`algo_v2/`)
+
+Backend'in Scaled Manhattan skorunun ve kritik anomali katmanının (gölge mod) Python eşi; leave-one-out,
+birleştirme yöntemleri, gölge mod tabloları ve eşik analizi. Hepsi yalnızca okur. Veri repoya girmez (`data/`).
+Gerçek veri toplandıkça aynı adımlar yeniden çalıştırılır.
+
+1. Analiz edilecek veritabanı yerel olmalı (Neon'a bağlanılmaz). Ortak veriyle çalışmak için önce Neon'dan
+   salt okunur `pg_dump` alınıp yerel geçici bir veritabanına yüklenir, sonra yeni algoritmayla yeniden işlenir:
+   `java -jar backend.jar reprocess --neuralid.reprocess.confirm-database=<db>` (DB_URL yerel olmalı).
+2. Dışa aktarım (container `neuralid-db`):
+   ```bash
+   DB_NAME=<db> DB_USER=<rol> ./algo_v2/export_algo.sh               # data/algo_segments.txt, algo_profiles.txt
+   DB_NAME=<db> DB_USER=<rol> OUT_FILE=data/vectors_new.csv ./export.sh
+   ```
+3. Çalıştırma (`analysis/` içinden):
+   ```bash
+   .venv/bin/python algo_v2/algo_report.py validate        # önce: Python eşi = Java (0 fark olmalı)
+   .venv/bin/python algo_v2/algo_report.py report --label <kimlik_öneki>=<Ad> ...
+   .venv/bin/python algo_v2/algo_report.py variants         # paragraf: shrinkage k = 0 / 4 / 8
+   .venv/bin/python algo_v2/thresholds.py --vectors data/vectors_new.csv [--compare data/vectors_old.csv]
+   ```
+   `report`: gerçek oturumlar (hesap sahibinin doğrulamaları, saldırılar, profil oturumlarının LOO'su) için
+   ağırlıklı ortalama / en yüksek segment / ilk 2 ortalaması / "≥2 segment ≥500" ve kritik karar; sentetik
+   veride her yöntemin FRR/FAR'ı ve fare testi yanlış alarmları. `--label` adları yalnızca ekrana yazılır.
+4. `validate` fark gösterirse backend'deki kural/aile/taban değişmiştir: `critical_mirror.py` güncellenmeli.

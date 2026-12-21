@@ -338,6 +338,10 @@ final class CriticalEngine {
             }
             return g == null ? base : g.name().toLowerCase();
         }
+        // Girişte kullanıcı adı ve şifrenin yazma hızı aynı kişinin aynı alışkanlığı: tek aile (alanlardan bağımsız)
+        if (segment == TaskType.LOGIN && (base.startsWith("flight") || base.equals("totalTypingTimeMs"))) {
+            return "typing-speed";
+        }
         String prefix = name.contains("_") ? name.substring(0, name.indexOf('_') + 1) : "";
         if (base.startsWith("dwell_")) {
             return prefix + "dwell:" + base.substring(6);
