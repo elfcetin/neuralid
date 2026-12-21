@@ -30,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -67,7 +68,7 @@ class VerificationServiceTest {
 
         service = new VerificationService(sessions, participants, vectors, profiles, verifications, K, THRESHOLD);
 
-        when(vectors.findForParticipant(participantId, TYPE, SessionStatus.PROCESSED)).thenReturn(processed);
+        when(vectors.findForParticipant(eq(participantId), any(), eq(SessionStatus.PROCESSED))).thenReturn(processed);
         when(profiles.findById(any())).thenAnswer(inv -> Optional.ofNullable(storedProfile.get()));
         when(profiles.save(any())).thenAnswer(inv -> {
             storedProfile.set(inv.getArgument(0));
@@ -216,6 +217,30 @@ class VerificationServiceTest {
     }
 
     @Test
+    void rescoreUpdatesScoredSessionsButNotEnrollingOnes() {
+        givenProfile();
+        UUID scored = process(NAMES, 8, 60);
+        // Eski formülle yazılmış skor
+        SessionVerification old = SessionVerification.verified(scored, participantId, TYPE, K, 1.0, 2.0);
+        when(verifications.existsById(scored)).thenReturn(true);
+        when(verifications.findById(scored)).thenReturn(Optional.of(old));
+        UUID enrolling = process(NAMES, 8, 60);
+        SessionVerification first = SessionVerification.enrolling(enrolling, participantId, TYPE, 1);
+        when(verifications.existsById(enrolling)).thenReturn(true);
+        when(verifications.findById(enrolling)).thenReturn(Optional.of(first));
+
+        service.rescore(scored);
+        service.rescore(enrolling);
+
+        assertEquals(7.5, old.getScore(), EPS);
+        assertEquals(THRESHOLD, old.getThreshold(), EPS);
+        assertEquals(VerificationStatus.REJECTED, old.getStatus());
+        assertEquals(VerificationStatus.ENROLLING, first.getStatus());
+        assertNull(first.getScore());
+        verify(verifications, never()).save(any());
+    }
+
+    @Test
     void getVerificationThrowsWhenMissing() {
         UUID id = UUID.randomUUID();
         when(verifications.findById(id)).thenReturn(Optional.empty());
@@ -224,6 +249,83 @@ class VerificationServiceTest {
     }
 
     // --- yardımcılar ------------------------------------------------------
+
+    // --- Görevin sürümü (task satırı) değişti, özellik adları aynı (V13: testler kısaldı) ----------
+
+    private static final UUID OLD_TASK = UUID.randomUUID();
+    private static final UUID NEW_TASK = UUID.randomUUID();
+
+    @Test
+    void profileOfAnOlderTaskVersionIsReplacedAfterKNewSessions() {
+        // Profil eski sürümün (pasif task) oturumlarından kurulmuş; adlar aynı
+        UUID[] oldSessions = {UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()};
+        ParticipantProfile old = new ParticipantProfile(participantId, TYPE, NAMES,
+                new double[]{2, 20}, new double[]{2.0 / 3, 20.0 / 3}, oldSessions);
+        storedProfile.set(old);
+        when(sessions.findTaskIdBySessionId(oldSessions[0])).thenReturn(Optional.of(OLD_TASK));
+        List<BehaviorVector> newVersion = new ArrayList<>();
+        when(vectors.findForParticipant(participantId, NEW_TASK, SessionStatus.PROCESSED)).thenReturn(newVersion);
+
+        UUID first = processOn(NEW_TASK, true, newVersion, 3, 20);
+        service.verify(first);
+        // Eski profile göre skorlanmadı: yeni sürümde kayıt başladı
+        assertEquals(VerificationStatus.ENROLLING, savedVerification().getStatus());
+        assertEquals(1, savedVerification().getEnrolledCount());
+        verify(profiles, never()).delete(any());
+
+        processOn(NEW_TASK, true, newVersion, 4, 30);
+        UUID third = processOn(NEW_TASK, true, newVersion, 5, 40);
+        service.verify(third);
+
+        verify(profiles).delete(old);
+        ArgumentCaptor<ParticipantProfile> captor = ArgumentCaptor.forClass(ParticipantProfile.class);
+        verify(profiles).save(captor.capture());
+        assertArrayEquals(new double[]{4, 30}, captor.getValue().getMeans(), EPS);
+    }
+
+    @Test
+    void sessionOfAnOlderTaskVersionIsNotScoredAgainstTheNewProfile() {
+        UUID[] newSessions = {UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()};
+        storedProfile.set(new ParticipantProfile(participantId, TYPE, NAMES,
+                new double[]{2, 20}, new double[]{2.0 / 3, 20.0 / 3}, newSessions));
+        when(sessions.findTaskIdBySessionId(newSessions[0])).thenReturn(Optional.of(NEW_TASK));
+
+        UUID oldSession = processOn(OLD_TASK, false, new ArrayList<>(), 2, 20);
+        service.verify(oldSession);
+
+        verify(verifications, never()).save(any());
+        verify(profiles, never()).delete(any());
+    }
+
+    @Test
+    void sameTaskVersionKeepsTheProfile() {
+        UUID[] sessionsOfProfile = {UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()};
+        storedProfile.set(new ParticipantProfile(participantId, TYPE, NAMES,
+                new double[]{2, 20}, new double[]{2.0 / 3, 20.0 / 3}, sessionsOfProfile));
+        when(sessions.findTaskIdBySessionId(sessionsOfProfile[0])).thenReturn(Optional.of(NEW_TASK));
+
+        UUID current = processOn(NEW_TASK, true, new ArrayList<>(), 3, 20);
+        service.verify(current);
+
+        assertEquals(VerificationStatus.ACCEPTED, savedVerification().getStatus());
+    }
+
+    private UUID processOn(UUID taskId, boolean active, List<BehaviorVector> versionVectors, double... values) {
+        UUID id = UUID.randomUUID();
+        Task task = mock(Task.class);
+        when(task.getTaskType()).thenReturn(TYPE);
+        when(task.getTaskId()).thenReturn(taskId);
+        when(task.isActive()).thenReturn(active);
+        TaskSession session = mock(TaskSession.class);
+        when(session.getStatus()).thenReturn(SessionStatus.PROCESSED);
+        when(session.getParticipant()).thenReturn(new Participant(participantId, true));
+        when(session.getTask()).thenReturn(task);
+        when(sessions.findById(id)).thenReturn(Optional.of(session));
+        BehaviorVector vector = new BehaviorVector(id, NAMES, values);
+        versionVectors.add(vector);
+        when(vectors.findBySessionId(id)).thenReturn(Optional.of(vector));
+        return id;
+    }
 
     private void givenProfile() {
         ParticipantProfile profile = new ParticipantProfile(participantId, TYPE, NAMES,

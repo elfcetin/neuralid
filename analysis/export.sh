@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# İşlenmiş davranış vektörlerini neuralid-db container'ından CSV'ye aktarır.
+# NeuralBank segmentlerini (risk kararı + davranış vektörü) neuralid-db container'ından CSV'ye aktarır.
 # Çıktı: analysis/data/vectors.csv (git'e girmez; gerçek katılımcı verisi).
 #
 # Kullanım: ./analysis/export.sh   (repo kökünden ya da analysis/ içinden)
@@ -12,12 +12,17 @@ OUT_FILE="$OUT_DIR/vectors.csv"
 
 mkdir -p "$OUT_DIR"
 
-# Satır başına bir oturum. Sadece PROCESSED olan ve motor özelliklerini içeren
-# (dwellMeanMs; #32 sonrası çıkarılmış) vektörler alınır.
+# Satır başına bir segment (LOGIN / DASHBOARD / TRANSFER). Yalnızca:
+#   * COLLECTION oturumları (DEMO kararları uygulanmış, akış müdahaleyle değişmiş olabilir),
+#   * risk kararı olan segmentler (kapanmış ve işlenmiş),
+#   * ENROLLING olmayanlar (profil kurulurken skor yok; bu segmentler profilin kendisi).
+# participant_id: hesap sahibi (iddia edilen kimlik); actor: klavyedeki gerçek kişi.
+# synthetic: hesap sahibi ya da actor simüle katılımcı (participant.synthetic; analysis/synthetic/generate.py).
+# risk_score: o segmentten sonraki birikimli toplam risk (son segmentinki = oturumun toplam riski).
 # \copy tek satırda olmalı (psql meta-komutu).
-SQL=$(cat <<'EOF'
-\copy (SELECT ts.participant_id, ts.session_id, t.task_type, ts.submitted_at, bv.feature_names, bv.features FROM behavior_vector bv JOIN task_session ts ON ts.session_id = bv.session_id JOIN task t ON t.task_id = ts.task_id WHERE ts.status = 'PROCESSED' AND 'dwellMeanMs' = ANY (bv.feature_names) ORDER BY ts.participant_id, ts.submitted_at) TO STDOUT WITH (FORMAT csv, HEADER true)
-EOF
+SQL=$(cat <<'EOF_SQL'
+\copy (SELECT ts.participant_id, b.actor_id AS actor, b.genuine, b.mode, EXISTS (SELECT 1 FROM participant p WHERE p.participant_id IN (b.account_id, b.actor_id) AND p.synthetic) AS synthetic, ra.bank_session_id, ts.session_id, ra.segment, COALESCE(ts.submitted_at, ts.started_at) AS submitted_at, ra.profile_status, ra.behavior_score, ra.segment_risk, ra.rule_points, ra.risk_score, ra.action, ra.rules_fired, COALESCE(bv.feature_names, '{}') AS feature_names, COALESCE(bv.features, '{}') AS features FROM risk_assessment ra JOIN task_session ts ON ts.session_id = ra.session_id JOIN bank_session b ON b.bank_session_id = ra.bank_session_id LEFT JOIN behavior_vector bv ON bv.session_id = ts.session_id WHERE b.mode = 'COLLECTION' AND ra.profile_status <> 'ENROLLING' ORDER BY ts.participant_id, b.started_at, ts.started_at) TO STDOUT WITH (FORMAT csv, HEADER true)
+EOF_SQL
 )
 
 # Kullanıcı/DB adı container'ın kendi env'lerinden okunur (tek tırnak: host'ta genişletilmez).
@@ -31,4 +36,4 @@ mv "$TMP_FILE" "$OUT_FILE"
 trap - EXIT
 
 ROWS=$(($(wc -l < "$OUT_FILE") - 1))
-echo "$ROWS oturum -> $OUT_FILE"
+echo "$ROWS segment -> $OUT_FILE"

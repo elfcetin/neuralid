@@ -61,8 +61,22 @@ public class SessionVerification {
 
     public static SessionVerification verified(UUID sessionId, UUID participantId, TaskType taskType,
                                                int enrolledCount, double score, double threshold) {
-        VerificationStatus status = score < threshold ? VerificationStatus.ACCEPTED : VerificationStatus.REJECTED;
-        return new SessionVerification(sessionId, participantId, taskType, status, enrolledCount, score, threshold);
+        return new SessionVerification(sessionId, participantId, taskType, statusOf(score, threshold),
+                enrolledCount, score, threshold);
+    }
+
+    // Yeniden skorlama: yalnızca profile göre skorlanmış (ENROLLING olmayan) oturumda
+    public void rescore(double score, double threshold) {
+        if (status == VerificationStatus.ENROLLING) {
+            throw new IllegalStateException("Enrolling session has no score: " + sessionId);
+        }
+        this.score = score;
+        this.threshold = threshold;
+        this.status = statusOf(score, threshold);
+    }
+
+    private static VerificationStatus statusOf(double score, double threshold) {
+        return score < threshold ? VerificationStatus.ACCEPTED : VerificationStatus.REJECTED;
     }
 
     public UUID getSessionId() { return sessionId; }

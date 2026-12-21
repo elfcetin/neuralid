@@ -1,0 +1,23 @@
+# Render ücretsiz plan 15 dakika istek gelmezse servisi uyutur; ilk ziyaretçi 1-2 dakika bekler.
+# Bu iş akışı gündüz saatlerinde 10 dakikada bir sağlık ucunu çağırır. /api/health veritabanına
+# dokunmaz: Neon yine uyuyabilir. Saat aralığı (UTC 05-21 = TR 08-00) ayda ~550 saat eder; Render'ın
+# ücretsiz 750 saatinin altında kalır.
+#
+# Zamanlanmış iş akışları yalnızca deponun varsayılan dalında çalışır (Settings → Branches). GitHub yoğun
+# saatlerde birkaç dakika geciktirebilir; nadiren servis yine uyuyabilir.
+name: keepalive
+
+on:
+  schedule:
+    - cron: "*/10 5-21 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Sağlık ucunu çağır
+        run: curl --fail --silent --show-error --max-time 180 --retry 2 https://neuralid.onrender.com/api/health

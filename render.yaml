@@ -1,0 +1,30 @@
+# Render Blueprint (docs/PLAN.md, "Yayına alma"). Render panelinde New → Blueprint → bu repo.
+# Tek web servisi: Dockerfile; veritabanı Neon (ortak veritabanı), Render'da veritabanı yok.
+services:
+  - type: web
+    name: neuralid
+    runtime: docker
+    plan: free            # 15 dk istek gelmezse uyur; ilk açılış ~1 dk sürer
+    region: frankfurt     # Neon da Frankfurt'ta (aws-eu-central-1)
+    # Yayınlanan dal. Çalışma şu an feature/cognitive-battery'de; main'e alınınca main yapılmalı
+    branch: feature/cognitive-battery
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      # Neon bağlantısı: jdbc:postgresql://<host>/neondb?sslmode=require (şifre ayrı)
+      - key: DB_URL
+        sync: false
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      # Admin paneli anahtarı: Render rastgele üretir; panelden okunur
+      - key: NEURALBANK_ADMIN_TOKEN
+        generateValue: true
+      # Varsayılan admin token'la ortak veritabanına açılmaz
+      - key: NEURALID_STRICT_STARTUP
+        value: "true"
+      # Tanıtım sitesindeki istatistikler yalnızca gerçek katılımcılardan (sentetik veri sayılmaz)
+      - key: PUBLIC_STATS_REAL_ONLY
+        value: "true"

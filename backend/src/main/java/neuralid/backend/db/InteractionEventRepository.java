@@ -10,13 +10,13 @@ import java.util.UUID;
 public class InteractionEventRepository {
 
     private static final String INSERT_SQL = """
-            INSERT INTO interaction_event (session_id, event_type, event_timestamp, value, sequence_no)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO interaction_event (session_id, event_type, event_timestamp, value, sequence_no, key_code)
+            VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT (session_id, sequence_no) DO NOTHING
             """;
 
     private static final String SELECT_BY_SESSION_SQL = """
-            SELECT event_type, event_timestamp, value, sequence_no
+            SELECT event_type, event_timestamp, value, sequence_no, key_code
             FROM interaction_event
             WHERE session_id = ?
             ORDER BY sequence_no
@@ -35,6 +35,7 @@ public class InteractionEventRepository {
             ps.setLong(3, event.timestamp());
             ps.setString(4, event.value());
             ps.setInt(5, event.sequenceNo());
+            ps.setString(6, event.keyCode());
         });
     }
 
@@ -44,7 +45,8 @@ public class InteractionEventRepository {
                 EventType.valueOf(rs.getString("event_type")),
                 rs.getLong("event_timestamp"),
                 rs.getString("value"),
-                rs.getInt("sequence_no")
+                rs.getInt("sequence_no"),
+                rs.getString("key_code")
         ), sessionId);
     }
 }

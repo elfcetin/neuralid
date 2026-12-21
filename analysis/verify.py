@@ -296,7 +296,15 @@ def plot_rocs(results: list[ScopeResult], path: Path, title: str) -> None:
 
 # --------------------------------------------------------------------------- CLI
 
+NEURALBANK_SCOPES = ("ALL", "LOGIN", "DASHBOARD", "TRANSFER")
+
+
 def run(df: pd.DataFrame, k: int) -> list[ScopeResult]:
+    if "genuine" in df.columns:
+        # NeuralBank verisi: bu protokolde impostor = başka kişilerin kendi oturumları (zero-effort).
+        # Saldırgan denemeleri hesap sahibinin participant_id'sini taşır; enrollment'a karışmasınlar.
+        # Gerçek saldırgan değerlendirmesi: neuralbank_eval.py.
+        return [evaluate_scope(df[df["genuine"]], scope, k) for scope in NEURALBANK_SCOPES]
     return [evaluate_scope(df, scope, k) for scope in TASK_SCOPES]
 
 
