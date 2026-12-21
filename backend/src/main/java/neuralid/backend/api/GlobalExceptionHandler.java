@@ -1,6 +1,8 @@
 package neuralid.backend.api;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
+import neuralid.backend.api.web.SpaFallback;
 import neuralid.backend.service.SessionNotActiveException;
 import neuralid.backend.service.SessionNotFoundException;
 import neuralid.backend.service.TaskNotFoundException;
@@ -9,8 +11,11 @@ import neuralid.backend.service.bank.BankException;
 import neuralid.backend.service.verification.VerificationNotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
@@ -20,6 +25,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.stream.Collectors;
 
@@ -89,6 +95,17 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ApiErrorResponse> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
         return build(HttpStatus.BAD_REQUEST, VALIDATION, "Invalid value for parameter '" + ex.getName() + "'");
+    }
+
+    // 404, eşleşen route ya da dosya yok. Sayfa isteğiyse (yayında frontend aynı sunucuda) index.html 404 ile
+    // döner ve frontend "Sayfa bulunamadı" gösterir; API ve dosya istekleri JSON 404 alır (SpaFallback).
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<?> handleNoResource(NoResourceFoundException ex, HttpServletRequest request) {
+        Resource index = new ClassPathResource("static/index.html");
+        if (SpaFallback.wantsPage(request.getMethod(), request.getRequestURI()) && index.exists()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).contentType(MediaType.TEXT_HTML).body(index);
+        }
+        return build(HttpStatus.NOT_FOUND, ex.getMessage());
     }
 
     // Geri kalanlar: Spring'in kendi HTTP hataları (404 route yok, 405, 415...) kendi

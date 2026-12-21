@@ -3,7 +3,8 @@ import { ApiError } from '../services/apiClient.js';
 
 const MESSAGES = Object.freeze({
   INVALID_CREDENTIALS: 'Kullanıcı adı veya şifre hatalı.',
-  USERNAME_TAKEN: 'Bu kullanıcı adıyla zaten bir hesap var. Giriş yapın.',
+  USERNAME_TAKEN: 'Bu kodla zaten bir hesap var. Daha önce katıldıysanız giriş yapın; ilk kez katılıyorsanız '
+    + 'başa dönüp yeni bir kod alın.',
   ACTOR_MISMATCH: 'Hesabı yalnızca kendi katılımcı kodunuzla oluşturabilirsiniz.',
   CONSENT_REQUIRED: 'Devam etmek için katılım onayı gerekli.',
   VALIDATION: 'Girilen bilgiler geçersiz. Kontrol edip tekrar deneyin.',

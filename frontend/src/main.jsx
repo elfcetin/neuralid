@@ -6,6 +6,7 @@ import './styles/components.css'
 import App from './App.jsx'
 import AdminApp from './admin/AdminApp.jsx'
 import SiteApp from './site/SiteApp.jsx'
+import NotFoundPage from './site/NotFoundPage.jsx'
 import { Page, resolveRoute } from './routes.js'
 
 // Sayfalar: routes.js. Önizleme yalnızca geliştirme sunucusunda yüklenir (üretim derlemesine girmez).
@@ -19,6 +20,6 @@ if (route.redirect) {
   if (import.meta.env.DEV && route.page === Page.PREVIEW) {
     import('./preview/PreviewApp.jsx').then(({ default: PreviewApp }) => render(<PreviewApp />))
   } else {
-    render({ [Page.TEST]: <App />, [Page.ADMIN]: <AdminApp /> }[route.page] ?? <SiteApp />)
+    render({ [Page.TEST]: <App />, [Page.ADMIN]: <AdminApp />, [Page.NOT_FOUND]: <NotFoundPage /> }[route.page] ?? <SiteApp />)
   }
 }

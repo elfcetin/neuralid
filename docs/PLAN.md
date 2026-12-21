@@ -57,7 +57,9 @@ LOGIN segmenti (kullanıcı adı + şifre, yalnızca kategori ve zamanlama, BCry
 | 5b-B2 | Sentetik üreteçte fare segmentleri (aşağıda "Sentetik veri", fare tablosu) | ✅ 776c0e0 |
 | 5c | Kod girişi (`DIGIT_CODE`) ve Stroop (`STROOP`): backend, arayüz, üreteç (aşağıda) | ✅ uygulandı |
 | 6 | Sonuç ekranı: demo modunda test test tablo (profil durumu, davranış skoru, risk, karar), veri toplamada tamamlanan testler; admin yeni testleri `AdminMetric` ile özetler | ✅ uygulandı |
-| 7 | Testlerin düzenlenmesi (V13): oturum ~6–7 dk (kod 4, hedef 10, slider 3, Stroop 24), Stroop'u atlama, Stroop alıştırması gönderilmez, kod girişinde `KeyboardEvent.code` ve numpad engeli, profilin görev sürümüne bağlanması, üreteçte toplu gönderim ve paralellik (aşağıda "Oturum süresi", "Görev sürümü ve profil") | ✅ uygulandı, commit bekliyor |
+| 7 | Testlerin düzenlenmesi (V13): oturum ~6–7 dk (kod 4, hedef 10, slider 3, Stroop 24), Stroop'u atlama, Stroop alıştırması gönderilmez, kod girişinde `KeyboardEvent.code` ve numpad engeli, profilin görev sürümüne bağlanması, üreteçte toplu gönderim ve paralellik (aşağıda "Oturum süresi", "Görev sürümü ve profil") | ✅ 9279929 |
+| Yayın | Tek servis (Dockerfile, Render), HTTPS, isteğe bağlı CORS (aşağıda "Yayına alma") | ✅ ab2cb27; yayında https://neuralid.onrender.com |
+| Yayın-2 | Herkese açık katılım için düzeltmeler: üretilen katılımcı kodu, oturum sayısı/süre bilgisi, telefon/tablet engeli, gizlilikte eksik alanlar + saklama ve silme hakkı, istatistiklerde yalnızca gerçek veri, "sayfa bulunamadı", bağlantı önizlemesi, siteyi uyanık tutan iş akışı, README (aşağıda "Herkese açık katılım") | ✅ uygulandı |
 
 ### Paragraf yazma testi (`PARAGRAPH`)
 
@@ -289,6 +291,26 @@ LOCAL_DB_PASSWORD=<yerel Docker şifresi>
 - Neon bağlantı havuzu boşta bağlantı tutmaz (`hikari.minimum-idle=0`): servis uyanıkken bile Neon kullanılmayınca uykuya geçer, ücretsiz işlem saati korunur.
 - Frontend ayrı bir yerde barındırılırsa (ör. statik site): derlemede `VITE_API_BASE=https://<backend-adresi>`, backend'de `CORS_ALLOWED_ORIGINS=https://<frontend-adresi>` (virgülle birden çok). Varsayılan ikisi de boş: aynı origin, CORS kapalı.
 - Yerelde imajı denemek: `docker build -t neuralid .` sonra `docker run --rm -p 8080:8080 --env-file .env neuralid` → http://localhost:8080 (`.env` imaja girmez, `.dockerignore`).
+
+**Şu anki kurulum (21 Ara 2026).** Render servisi `neuralid`, Onur'un fork'u `mooringaa/neuralid`, dal `feature/cognitive-battery` (Render GitHub uygulaması `elfcetin` hesabına kurulamadığı için). Ana depoya merge edilen her şey fork'a kopyalanınca yayınlanır:
+
+```
+git fetch origin
+git push -f fork origin/feature/cognitive-battery:feature/cognitive-battery
+```
+
+Elif kendi hesabına Render uygulamasını kurarsa (github.com/apps/render/installations/new) servis ana depoya bağlanır ve bu adım kalkar. Admin token Render → neuralid → Environment → `NEURALBANK_ADMIN_TOKEN`.
+
+### Herkese açık katılım
+
+- **Katılımcı kodu.** İlk kez katılana onam ekranında `NID-` + 5 karakterlik kod üretilir (karışan 0/O, 1/I/L yok; 31^5 olasılık) ve "Kodumu not aldım" onayı istenir; kişi kendi kodunu seçmez, kodlar çakışmaz. Daha önce katılan ya da araştırmacıdan kod alan kodunu yazar. Kabul edilen kod tarayıcının `localStorage`'ında (`neuralid-participant-code`) hatırlanır ve sonraki oturumda hazır gelir. Aynı kodla ikinci hesap zaten açılmaz (`USERNAME_TAKEN`). Elle verilen eski kodlar (P07 gibi) çalışmaya devam eder.
+- **Oturum sayısı ve süre** (`frontend/src/study.js`, backend'deki `neuralid.verification.enroll-sessions` ile aynı tutulmalı): tanıtım sitesi, karşılama, onam ve bitiş ekranı "en az 5 oturum, her biri ~7 dakika" der; bitiş ekranı kodu ve sonraki oturumu hatırlatır.
+- **Telefon/tablet.** Hassas işaretçi yoksa (`(any-pointer: fine)`) ya da pencere 640 pikselden darsa karşılama ekranında test başlatılmaz; bağlantıyı kopyalama düğmesi var (`bank/device.js`).
+- **Gizlilik.** Toplananlar listesine ekran boyutu ve fare/trackpad seçimi, paragraf ve kod testlerinde basılan tuşlar eklendi. Saklama (ekip kararı): proje süresince; proje bitince katılımcı kodları rastgele numaralarla değiştirilir, veri anonim tutulur. Erişim yalnızca ekip; sunucular Frankfurt. Silme: katılımcı kodunuzla ekipten birine. Herkese açık toplama için **etik kurul onayı gerekip gerekmediği danışmana sorulmalı**; onay alınırsa numarası onam metnine eklenmeli.
+- **İstatistikler.** Yayında `PUBLIC_STATS_REAL_ONLY=true`: tanıtım sitesi sentetik oturumları saymaz; 5 gerçek kişiden az grup yine gizlidir. Yerelde kapalı (sentetik veriyle demo).
+- **Bilinmeyen adres.** Sayfa adresiyse (API değil, son parçada nokta yok) sunucu `index.html`'i 404 ile verir, frontend "Sayfa bulunamadı" gösterir (`SpaFallback`, `routes.js` NOT_FOUND). API ve eksik dosyalar JSON 404 alır.
+- **Bağlantı önizlemesi.** `index.html`'de açıklama ve Open Graph etiketleri; görsel `frontend/public/og.png` (1200×630). Adres değişirse `og:url` ve `og:image` güncellenmeli.
+- **Uyanık tutma.** `.github/workflows/keepalive.yml` TR 08–00 arası 10 dakikada bir `/api/health`'i çağırır (veritabanına dokunmaz). Zamanlanmış iş akışları yalnızca **varsayılan dalda** çalışır: deponun varsayılan dalı `feature/cognitive-battery` yapılmalı (ya da bu dosya `main`'e alınmalı).
 
 **Yedek.** Neon ücretsiz planda geri alma penceresi 6 saat; zamanlanmış snapshot yok (denendi: plan izin vermiyor). Elle snapshot alınabilir (Neon panelinde Backup & Restore; 2026-12-20'de `manual-2026-12-20-before-new-battery` alındı). Düzenli yedek `pg_dump` ile (macOS: `brew install libpq && brew link --force libpq`), depo kökünde:
 

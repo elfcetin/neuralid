@@ -53,7 +53,8 @@ function RegisterPage({ actorCode, consentGiven, onRegistered, onShowLogin }) {
         <h2 id="register-title">Hesap oluştur</h2>
         <p className="panel-lead">
           İlk kez katılıyorsanız bir demo hesabı oluşturun. Kullanıcı adınız, kendi
-          katılımcı kodunuzdur.
+          katılımcı kodunuzdur{actorCode ? <>: <strong className="mono">{actorCode}</strong></> : null}. Şifrenizi
+          de not alın; sonraki oturumlarda aynı kod ve şifreyle gireceksiniz.
         </p>
       </header>
       <TextField

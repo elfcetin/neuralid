@@ -812,3 +812,57 @@
     font-size: var(--nid-text-xl);
   }
 }
+
+/* Gizlilik: saklama süresi, erişim ve silme hakkı (iki kartın altında, tam genişlik) */
+.site-privacy-terms {
+  margin-top: var(--nid-space-5);
+  padding: var(--nid-space-6);
+}
+
+.site-privacy-terms h3 {
+  margin-top: 0;
+}
+
+.site-privacy-terms p {
+  margin: 0 0 var(--nid-space-2);
+  color: var(--nid-text-muted);
+}
+
+.site-privacy-terms p:last-child {
+  margin-bottom: 0;
+}
+
+/* Sayfa bulunamadı */
+.not-found {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  padding: var(--nid-space-6);
+}
+
+.not-found-card {
+  display: grid;
+  gap: var(--nid-space-3);
+  justify-items: start;
+  max-width: 460px;
+  padding: var(--nid-space-8, 32px);
+}
+
+.not-found-card h1 {
+  margin: 0;
+}
+
+.not-found-text {
+  margin: 0;
+  color: var(--nid-text-muted);
+}
+
+.not-found-actions {
+  display: flex;
+  gap: var(--nid-space-3);
+  margin-top: var(--nid-space-2);
+}
+
+.not-found-actions .btn {
+  text-decoration: none;
+}

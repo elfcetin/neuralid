@@ -1,5 +1,6 @@
 import { ACTION_LABELS, segmentLabel } from '../flow';
 import { AlertIcon, CheckIcon, CrossIcon } from '../../ui/icons';
+import { STUDY } from '../../study';
 import ResultButton from './ResultButton';
 
 // Sonucun tonu ve açıklaması. Demo kararı: ALLOW "Kimlik doğrulandı", STEP_UP "Şüpheli", BLOCK "Reddedildi".
@@ -14,8 +15,8 @@ const PROFILE_LABELS = Object.freeze({ SCORED: 'Profille karşılaştırıldı',
 
 // Bitiş. Demo modunda oturumun sonucu (son segmentin kararı) renkli ama sakin bir kartta, altında test
 // test sonuç tablosu (GET …/risk segments); veri toplama modunda sonuç gösterilmez, yalnızca teşekkür ve
-// tamamlanan testlerin listesi.
-function DonePage({ verdict, reasons = [], segments = [], completed = [], onRestart }) {
+// tamamlanan testlerin listesi ve bir sonraki oturum için hatırlatma (kod, oturum sayısı).
+function DonePage({ verdict, reasons = [], segments = [], completed = [], actorCode, onRestart }) {
   const label = verdict ? ACTION_LABELS[verdict] : null;
   const result = label ? TONES[verdict] : null;
   const Icon = result?.Icon ?? CheckIcon;
@@ -39,6 +40,15 @@ function DonePage({ verdict, reasons = [], segments = [], completed = [], onRest
           <ul className="result-completed">
             {completed.map((t) => <li key={t}><CheckIcon size={14} /> {segmentLabel(t)}</li>)}
           </ul>
+        </div>
+      )}
+      {!label && actorCode && (
+        <div className="callout callout-info result-next" role="note">
+          <p>
+            <strong>Sonraki oturum:</strong> aynı katılımcı kodu (<strong className="mono">{actorCode}</strong>) ve
+            şifreyle girin. Profil için toplam en az {STUDY.enrollSessions} oturum gerekiyor; oturumları farklı
+            gün ya da saatlerde yapabilirsiniz.
+          </p>
         </div>
       )}
       {label && reasons.length > 0 && (

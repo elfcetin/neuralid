@@ -120,7 +120,7 @@ const SCREENS = [
   { key: 'fare-slider', label: 'Test: kaydırıcı', render: () => <MousePreview Test={SliderTest} /> },
   { key: 'fare-cizgi', label: 'Test: çizgi takibi', render: () => <MousePreview Test={TraceTest} /> },
   { key: 'stroop', label: 'Test: Stroop', render: () => <MousePreview Test={StroopTest} /> },
-  { key: 'bitis', label: 'Bitiş (veri toplama)', render: () => <DonePage completed={['PARAGRAPH', 'DIGIT_CODE', 'MOUSE_TARGET', 'STROOP']} onRestart={noop} /> },
+  { key: 'bitis', label: 'Bitiş (veri toplama)', render: () => <DonePage completed={['PARAGRAPH', 'DIGIT_CODE', 'MOUSE_TARGET', 'STROOP']} actorCode="NID-7K3QP" onRestart={noop} /> },
   { key: 'sonuc-allow', label: 'Sonuç: Kimlik doğrulandı', render: () => <DonePage verdict="ALLOW" reasons={[]} segments={RISK.segments} onRestart={noop} /> },
   { key: 'sonuc-stepup', label: 'Sonuç: Şüpheli', render: () => <DonePage verdict="STEP_UP" reasons={RISK.reasons} segments={RISK.segments} onRestart={noop} /> },
   {

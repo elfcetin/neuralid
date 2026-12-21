@@ -1,8 +1,14 @@
-// Karşılama: çalışmanın ne olduğu, kısaca nasıl ilerlediği ve "Başla". Onam bir sonraki ekranda.
+import { useState } from 'react';
+import { STUDY } from '../../study';
+import { isDesktopCapable } from '../device';
+
+// Karşılama: çalışmanın ne olduğu, kısaca nasıl ilerlediği, kaç oturum sürdüğü ve "Başla". Onam bir
+// sonraki ekranda. Telefon/tablette (dokunmatik ya da dar ekran) test başlatılmaz: bilgisayarda açılması
+// istenir, bağlantı kopyalanabilir.
 const STEPS = [
   {
     title: 'Onam ve katılımcı kodu',
-    text: 'Çalışmayı okuyup onay verirsiniz; adınız yerine araştırmacının verdiği kod kullanılır.',
+    text: 'Çalışmayı okuyup onay verirsiniz; adınız yerine size verilen bir katılımcı kodu kullanılır.',
   },
   {
     title: 'Giriş',
@@ -14,7 +20,7 @@ const STEPS = [
   },
 ];
 
-function WelcomePage({ onStart }) {
+function WelcomePage({ onStart, desktop = isDesktopCapable() }) {
   return (
     <section className="welcome" aria-labelledby="welcome-title">
       <div className="card welcome-card">
@@ -38,12 +44,50 @@ function WelcomePage({ onStart }) {
           ))}
         </ol>
 
-        <div className="welcome-actions">
-          <button type="button" className="btn btn-primary btn-lg" onClick={onStart}>Başla</button>
-          <p className="welcome-note">Katılım gönüllüdür; istediğiniz an ayrılabilirsiniz.</p>
+        <div className="callout callout-info welcome-sessions" role="note">
+          <p>
+          Çalışma <strong>en az {STUDY.enrollSessions} oturumdan</strong> oluşur; her oturum yaklaşık{' '}
+          {STUDY.sessionMinutes} dakika. Oturumları farklı gün ya da saatlerde yapabilirsiniz. Klavyeli bir
+          bilgisayar ve fare ya da trackpad gerekir.
+          </p>
         </div>
+
+        {desktop ? (
+          <div className="welcome-actions">
+            <button type="button" className="btn btn-primary btn-lg" onClick={onStart}>Başla</button>
+            <p className="welcome-note">Katılım gönüllüdür; istediğiniz an ayrılabilirsiniz.</p>
+          </div>
+        ) : <DesktopOnly />}
       </div>
     </section>
+  );
+}
+
+// Telefon/tablet: testler ekran klavyesi ve dokunmayla anlamsız olur
+function DesktopOnly() {
+  const [copied, setCopied] = useState(false);
+  const url = window.location.href;
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <div className="callout callout-warning welcome-desktop" role="alert">
+      <p>
+        <strong>Bu çalışma bilgisayarda yapılır.</strong> Testler klavye ve fare/trackpad ile ölçülür; telefon
+        ya da tablette yapılamaz. Bağlantıyı bilgisayarınızda açın.
+      </p>
+      <p className="welcome-desktop-url">{url}</p>
+      <button type="button" className="btn btn-ghost" onClick={copy}>
+        {copied ? 'Kopyalandı' : 'Bağlantıyı kopyala'}
+      </button>
+    </div>
   );
 }
 

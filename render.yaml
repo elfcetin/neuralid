@@ -25,3 +25,6 @@ services:
       # Varsayılan admin token'la ortak veritabanına açılmaz
       - key: NEURALID_STRICT_STARTUP
         value: "true"
+      # Tanıtım sitesindeki istatistikler yalnızca gerçek katılımcılardan (sentetik veri sayılmaz)
+      - key: PUBLIC_STATS_REAL_ONLY
+        value: "true"

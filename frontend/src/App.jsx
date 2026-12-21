@@ -307,6 +307,7 @@ function App() {
             reasons={state.risk?.reasons}
             segments={MODE === Mode.DEMO ? state.risk?.segments : undefined}
             completed={state.tests.slice(0, state.completedTests)}
+            actorCode={state.actorCode}
             onRestart={handleReset}
           />
         );

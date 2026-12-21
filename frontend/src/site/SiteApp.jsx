@@ -2,6 +2,7 @@ import Logo from '../brand/Logo';
 import ThemeToggle from '../brand/ThemeToggle';
 import { useTheme } from '../theme';
 import { CheckIcon, CrossIcon, ListIcon, ShieldIcon } from '../ui/icons';
+import { STUDY } from '../study';
 import { PROJECT } from './content';
 import HeroArt from './HeroArt';
 import StatsPanel from './StatsPanel';
@@ -37,10 +38,14 @@ const USES = [
 ];
 
 const STEPS = [
-  { title: 'Onay', text: 'Katılımcı çalışmayı okur, onay verir ve kendi katılımcı kodunu yazar.' },
+  { title: 'Onay', text: 'Katılımcı çalışmayı okur, onay verir ve kendine özel bir katılımcı kodu alır.' },
   { title: 'Giriş', text: 'Kullanıcı adı ve şifre yazılır; tuşların kendisi değil, zamanlaması ölçülür.' },
   { title: 'Testler', text: 'Kısa testler sırayla yapılır; her biri ayrı bir davranış örneği toplar.' },
-  { title: 'Profil ve karşılaştırma', text: 'İlk 5 oturumdan profil çıkarılır; sonraki oturumlar profille karşılaştırılıp risk skoru üretilir.' },
+  {
+    title: 'Profil ve karşılaştırma',
+    text: `İlk ${STUDY.enrollSessions} oturumdan profil çıkarılır; sonraki oturumlar profille karşılaştırılıp risk skoru üretilir. `
+      + `Bir oturum yaklaşık ${STUDY.sessionMinutes} dakika; oturumlar farklı günlerde yapılabilir.`,
+  },
 ];
 
 function SiteApp() {
@@ -75,7 +80,10 @@ function SiteApp() {
                 <a className="btn btn-primary btn-lg" href={TEST_URL}>Teste başla</a>
                 <a className="btn btn-ghost btn-lg" href={DEMO_URL}>Demo modunu dene</a>
               </div>
-              <p className="site-hero-note">Katılım gönüllüdür; şifrenizin kendisi kaydedilmez.</p>
+              <p className="site-hero-note">
+                Katılım gönüllüdür; şifrenizin kendisi kaydedilmez. Klavyeli bir bilgisayar ve fare ya da trackpad
+                gerekir; en az {STUDY.enrollSessions} oturum, her biri yaklaşık {STUDY.sessionMinutes} dakika.
+              </p>
             </div>
             <div className="site-hero-art"><HeroArt /></div>
           </div>
@@ -163,8 +171,10 @@ function SiteApp() {
                 <ul>
                   <li>Tuş zamanlamaları: basılı tutma ve tuşlar arası süreler</li>
                   <li>Kullanıcı adı ve şifre alanlarında yalnızca tuşun türü (harf, rakam…), tuşun kendisi değil</li>
+                  <li>Paragraf ve kod testlerinde basılan tuşlar (ekranda gösterilen metni yazarsınız)</li>
                   <li>Fare hareketleri ve tıklamalar</li>
-                  <li>Araştırmacının verdiği katılımcı kodu</li>
+                  <li>Ekran boyutu ve fare/trackpad seçimi</li>
+                  <li>Size verilen katılımcı kodu</li>
                 </ul>
               </div>
               <div className="card site-privacy-card site-privacy-no">
@@ -172,10 +182,16 @@ function SiteApp() {
                 <ul>
                   <li>Şifrenin kendisi (yalnızca güvenli özeti saklanır)</li>
                   <li>Ad, e-posta, telefon gibi kimlik bilgileri</li>
-                  <li>IP adresi</li>
+                  <li>IP adresi (uygulama kaydetmez; barındırma hizmetinin olağan erişim kayıtları kısa süre tutulur)</li>
                   <li>Yapıştırılan metnin içeriği (yalnızca uzunluğu)</li>
                 </ul>
               </div>
+            </div>
+            <div className="card site-privacy-terms">
+              <h3>Saklama ve haklarınız</h3>
+              <p>{STUDY.retention}</p>
+              <p>{STUDY.access}</p>
+              <p>{STUDY.rights}</p>
             </div>
           </div>
         </section>
