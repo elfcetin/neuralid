@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DatabaseStartupCheckTest {
@@ -16,6 +17,15 @@ class DatabaseStartupCheckTest {
         assertTrue(new DatabaseStartupCheck(NEON, DatabaseStartupCheck.DEFAULT_ADMIN_TOKEN).unsafe());
         assertFalse(new DatabaseStartupCheck(NEON, "uzun-rastgele-bir-deger").unsafe());
         assertFalse(new DatabaseStartupCheck(LOCAL, DatabaseStartupCheck.DEFAULT_ADMIN_TOKEN).unsafe());
+    }
+
+    @Test
+    void strictStartupRefusesTheDefaultTokenOnTheSharedDatabase() {
+        assertThrows(IllegalStateException.class,
+                () -> new DatabaseStartupCheck(NEON, DatabaseStartupCheck.DEFAULT_ADMIN_TOKEN, true));
+        assertFalse(new DatabaseStartupCheck(NEON, "uzun-rastgele-bir-deger", true).unsafe());
+        // Yerelde varsayılan token sorun değil, sıkı modda da açılır
+        assertFalse(new DatabaseStartupCheck(LOCAL, DatabaseStartupCheck.DEFAULT_ADMIN_TOKEN, true).unsafe());
     }
 
     @Test

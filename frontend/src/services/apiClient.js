@@ -1,6 +1,13 @@
 // Backend ile konuşan ince katman (LLD: ApiClient)
 const TIMEOUT_MS = 10000;
 
+// API'nin adresi. Boş (varsayılan): aynı origin; yayında frontend'i backend sunar, yerelde Vite /api'yi
+// 8080'e yönlendirir. Frontend ayrı bir adreste barındırılırsa derlemede VITE_API_BASE=https://api-adresi
+// verilir (backend'de de CORS_ALLOWED_ORIGINS). Sondaki / atılır.
+export function apiUrl(path, base = import.meta.env.VITE_API_BASE ?? '') {
+  return `${String(base).replace(/\/+$/, '')}${path}`;
+}
+
 // Non-2xx cevaplarda fırlatılır (LLD: ApiError(status, message)).
 // code: docs/API.md'deki makine kodu (ör. INVALID_CREDENTIALS); details: koda özgü ek alanlar
 // (ör. WRONG_CODE için { attemptsLeft }). Gövde JSON değilse (ör. proxy hatası) ikisi de null.
@@ -34,7 +41,7 @@ async function request(path, options = {}) {
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
 
   try {
-    const response = await fetch(path, { ...options, signal: controller.signal });
+    const response = await fetch(apiUrl(path), { ...options, signal: controller.signal });
     if (!response.ok) {
       throw await toApiError(response);
     }
