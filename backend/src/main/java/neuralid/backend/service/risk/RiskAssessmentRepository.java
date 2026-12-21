@@ -20,24 +20,26 @@ public class RiskAssessmentRepository {
     // Aynı içerik tekrar yazılırsa satıra dokunulmaz; created_at ilk kararın zamanı olarak kalır
     private static final String UPSERT_SQL = """
             INSERT INTO risk_assessment AS r (session_id, bank_session_id, segment, profile_status, behavior_score,
-                segment_risk, rule_points, risk_score, action, rules_fired, reasons, config)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb)
+                segment_risk, rule_points, risk_score, action, rules_fired, reasons, config, critical)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?::jsonb)
             ON CONFLICT (session_id) DO UPDATE SET
                 profile_status = EXCLUDED.profile_status, behavior_score = EXCLUDED.behavior_score,
                 segment_risk = EXCLUDED.segment_risk, rule_points = EXCLUDED.rule_points,
                 risk_score = EXCLUDED.risk_score, action = EXCLUDED.action,
-                rules_fired = EXCLUDED.rules_fired, reasons = EXCLUDED.reasons, config = EXCLUDED.config
+                rules_fired = EXCLUDED.rules_fired, reasons = EXCLUDED.reasons, config = EXCLUDED.config,
+                critical = EXCLUDED.critical
             WHERE (r.profile_status, r.behavior_score, r.segment_risk, r.rule_points, r.risk_score, r.action,
-                   r.rules_fired, r.reasons, r.config)
+                   r.rules_fired, r.reasons, r.config, r.critical)
                 IS DISTINCT FROM
                   (EXCLUDED.profile_status, EXCLUDED.behavior_score, EXCLUDED.segment_risk, EXCLUDED.rule_points,
-                   EXCLUDED.risk_score, EXCLUDED.action, EXCLUDED.rules_fired, EXCLUDED.reasons, EXCLUDED.config)
+                   EXCLUDED.risk_score, EXCLUDED.action, EXCLUDED.rules_fired, EXCLUDED.reasons, EXCLUDED.config,
+                   EXCLUDED.critical)
             """;
 
     // Segment sırası = açılış sırası (task_session.started_at). Sıra config'den gelir; enum sırasına bağlı değil.
     private static final String SELECT_SQL = """
             SELECT r.segment, r.profile_status, r.behavior_score, r.segment_risk, r.rule_points, r.risk_score,
-                   r.action, r.rules_fired, r.reasons::text AS reasons
+                   r.action, r.rules_fired, r.reasons::text AS reasons, r.critical::text AS critical
             FROM risk_assessment r
             JOIN task_session ts ON ts.session_id = r.session_id
             WHERE r.bank_session_id = ?
@@ -72,6 +74,7 @@ public class RiskAssessmentRepository {
                     a.rulesFired().stream().map(Enum::name).toArray()));
             ps.setString(11, json.writeValueAsString(a.reasons()));
             ps.setString(12, json.writeValueAsString(config));
+            ps.setString(13, a.critical() == null ? null : json.writeValueAsString(a.critical()));
         }) > 0;
     }
 
@@ -95,6 +98,8 @@ public class RiskAssessmentRepository {
                 rs.getInt("risk_score"),
                 RiskAction.valueOf(rs.getString("action")),
                 Arrays.stream((String[]) rs.getArray("rules_fired").getArray()).map(RiskRule::valueOf).toList(),
-                List.of(json.readValue(rs.getString("reasons"), RiskReason[].class)));
+                List.of(json.readValue(rs.getString("reasons"), RiskReason[].class)),
+                rs.getString("critical") == null ? null
+                        : json.readValue(rs.getString("critical"), CriticalAssessment.class));
     }
 }

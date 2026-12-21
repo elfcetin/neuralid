@@ -20,10 +20,11 @@ import java.util.UUID;
  * @param riskScore     bu segmentten sonraki birikimli toplam risk
  * @param config        kararda kullanılan eşikler ve kural puanları
  * @param summary       segment özeti (paragrafta tuş geçişi kategorileri ve hata oranı); yoksa boş
+ * @param critical      kritik anomali katmanı (risk_assessment.critical); eski kararlarda null
  */
 public record AdminSegment(UUID sessionId, TaskType segment, SessionStatus status, OffsetDateTime startedAt,
                            OffsetDateTime submittedAt, long eventCount, ProfileStatus profileStatus,
                            Double behaviorScore, Integer segmentRisk, Integer rulePoints, Integer riskScore,
                            RiskAction action, List<String> rulesFired, List<RiskReason> reasons, JsonNode config,
-                           List<AdminMetric> summary) {
+                           List<AdminMetric> summary, JsonNode critical) {
 }

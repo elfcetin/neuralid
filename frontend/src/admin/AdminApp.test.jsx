@@ -281,3 +281,39 @@ test('paragraf segmentinin detayında kategori özeti', async () => {
   expect(text()).not.toContain('Giriş: özet');      // girişte özet yok
 });
 
+
+test('kritik anomali katmanı gölge modda gösterilir, uygulanan karar değişmez', async () => {
+  const paragraph = {
+    sessionId: 's5', segment: 'PARAGRAPH', status: 'PROCESSED', eventCount: 700, profileStatus: 'SCORED',
+    behaviorScore: 2.8, segmentRisk: 470, rulePoints: 0, riskScore: 364, action: 'ALLOW', rulesFired: [],
+    reasons: [], config: {}, summary: [],
+    critical: {
+      enforced: false, sufficient: true,
+      anomalies: [{ segment: 'PARAGRAPH', feature: 'para_dd_a_r', family: 'pair:a_r', group: 'TRANSITIONS', z: -6.5,
+        level: 'CRITICAL', value: 95, profileMedian: 220, scale: 19.2, profileSamples: 5, oneOff: false }],
+      pairs: [{ pair: 'a→r', currentDdMs: 95, profileDdMs: 220, currentUdMs: 10, profileUdMs: 129, sessionSamples: 9,
+        profileSamples: 9, maxAbsZ: 6.5, level: 'CRITICAL' }],
+      errorProfile: [{ feature: 'para_alignedErrorsPer100', value: 9.2, profileMedian: 0.3, z: 8.9, level: 'CRITICAL' },
+        { feature: 'para_errorNoticeMs' }],
+      counts: { mild: 4, moderate: 3, serious: 2, critical: 2 },
+      mouseCounts: { mild: 0, moderate: 0, serious: 0, critical: 0 },
+      rulesFired: [{ rule: 'CRITICAL_COUNT', decision: 'BLOCK', text: '2 bağımsız kritik uyumsuzluk (en az 2)' }],
+      decision: 'BLOCK', computedRisk: 364, wouldBeRisk: 900, wouldBeAction: 'BLOCK',
+      explanation: 'Karar BLOCK: 2 bağımsız kritik uyumsuzluk (en az 2). Gölge mod: uygulanan karar değişmedi.',
+    },
+  };
+  detailSegments = [DETAIL.segments[0], paragraph];
+  await openWithToken();
+  await act(async () => document.querySelector(`[data-session="${SESSION.bankSessionId}"]`).click());
+  await waitFor(() => text().includes('Paragraf yazma: kritik anomali (gölge mod)'));
+
+  const panel = document.querySelector('[data-critical="s5"]').textContent;
+  expect(panel).toContain('Gölge mod açık olsaydı900 · ');
+  expect(panel).toContain('kritik 2 · ciddi 2 · orta 3');
+  expect(panel).toContain('2 bağımsız kritik uyumsuzluk');
+  expect(panel).toContain('a→r');
+  expect(panel).toContain('ölçülmedi');                       // eksik hata zamanlaması
+  expect(text()).toContain('Kritik katmanEngelle · gölge mod');
+  // Segment tablosundaki uygulanan risk değişmedi
+  expect(text()).toContain('364');
+});

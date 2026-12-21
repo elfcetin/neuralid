@@ -66,7 +66,22 @@ const REASON_TAGS = Object.freeze({
   FEATURE: () => 'Davranış',
   RULE: (r) => `Kural +${r.points}`,
   PEAK: (r) => `En yüksek ${r.riskScore}`,
+  CRITICAL: (r) => `Kritik ${r.riskScore}`,
 });
+
+const DECISION_LABELS = Object.freeze({
+  INSUFFICIENT_DATA: 'Veri yetersiz',
+  NORMAL: 'Normal',
+  HIGH_RISK: 'Yüksek risk',
+  BLOCK: 'Engelle',
+});
+
+const LEVEL_LABELS = Object.freeze({
+  NONE: '—', MILD: 'Hafif', MODERATE: 'Orta', SERIOUS: 'Ciddi', CRITICAL: 'Kritik',
+});
+
+const formatZ = (z) => (z == null ? '—' : z.toLocaleString('tr-TR', { maximumFractionDigits: 1, signDisplay: 'exceptZero' }));
+const formatValue = (v) => (v == null ? '—' : v.toLocaleString('tr-TR', { maximumFractionDigits: Math.abs(v) >= 100 ? 0 : 2 }));
 
 const isUnauthorized = (err) => err instanceof ApiError && err.status === 401;
 
@@ -329,8 +344,94 @@ function formatMetric({ value, unit }) {
   return unit ? `${text} ${unit}` : text;
 }
 
+// Kritik anomali katmanı (risk_assessment.critical): sayılar, kurallar, harf çiftleri, hata profili, gölge karar
+function CriticalPanel({ segment: g }) {
+  const c = g.critical;
+  const label = segmentLabel(g.segment);
+  return (
+    <div className="admin-critical" data-critical={g.sessionId}>
+      <h3>{label}: kritik anomali {c.enforced ? '(uygulandı)' : '(gölge mod)'}</h3>
+      <dl className="admin-facts">
+        <dt>Oturum kararı</dt><dd><strong>{DECISION_LABELS[c.decision] ?? c.decision}</strong></dd>
+        <dt>{c.enforced ? 'Uygulanan risk' : 'Gölge mod açık olsaydı'}</dt>
+        <dd className="num">{c.wouldBeRisk} · {ACTION_LABELS[c.wouldBeAction] ?? c.wouldBeAction}</dd>
+        <dt>Normal hesap</dt><dd className="num">{c.computedRisk}</dd>
+        <dt>Bağımsız uyumsuzluk</dt>
+        <dd className="num">kritik {c.counts.critical} · ciddi {c.counts.serious} · orta {c.counts.moderate}</dd>
+        <dt>Fare (ayrı)</dt>
+        <dd className="num">kritik {c.mouseCounts.critical} · ciddi {c.mouseCounts.serious} · orta {c.mouseCounts.moderate}</dd>
+        {!c.sufficient && (<><dt>Bu segment</dt><dd>{c.insufficientReason}</dd></>)}
+      </dl>
+      {c.rulesFired.length > 0 && (
+        <ul className="admin-critical-rules">
+          {c.rulesFired.map((r) => (
+            <li key={r.rule}><span className="tag">{DECISION_LABELS[r.decision]}</span> {r.text}</li>
+          ))}
+        </ul>
+      )}
+      {c.pairs?.length > 0 && (
+        <div className="admin-table-wrap">
+          <table className="admin-table" aria-label={`${label}: en çok sapan harf çiftleri`}>
+            <thead>
+              <tr>
+                <th scope="col">Harf çifti</th><th scope="col">Profil basma→basma</th><th scope="col">Şimdi</th>
+                <th scope="col">Profil bırakma→basma</th><th scope="col">Şimdi</th>
+                <th scope="col">Örnek (oturum / profil)</th><th scope="col">|z|</th><th scope="col">Seviye</th>
+              </tr>
+            </thead>
+            <tbody>
+              {c.pairs.map((p) => (
+                <tr key={p.pair}>
+                  <th scope="row">{p.pair}</th>
+                  <td className="num">{formatValue(p.profileDdMs)} ms</td><td className="num">{formatValue(p.currentDdMs)} ms</td>
+                  <td className="num">{formatValue(p.profileUdMs)} ms</td><td className="num">{formatValue(p.currentUdMs)} ms</td>
+                  <td className="num">{p.sessionSamples ?? '—'} / {p.profileSamples ?? '—'}</td>
+                  <td className="num">{formatValue(p.maxAbsZ)}</td><td>{LEVEL_LABELS[p.level]}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {c.errorProfile?.length > 0 && (
+        <div className="admin-table-wrap">
+          <table className="admin-table" aria-label={`${label}: hata profili`}>
+            <thead>
+              <tr>
+                <th scope="col">Hata özelliği</th><th scope="col">Profil medyanı</th><th scope="col">Şimdi</th>
+                <th scope="col">z</th><th scope="col">Seviye</th>
+              </tr>
+            </thead>
+            <tbody>
+              {c.errorProfile.map((f) => (
+                <tr key={f.feature}>
+                  <th scope="row"><code>{f.feature}</code></th>
+                  <td className="num">{formatValue(f.profileMedian)}</td><td className="num">{formatValue(f.value)}</td>
+                  <td className="num">{formatZ(f.z)}</td><td>{f.level ? LEVEL_LABELS[f.level] : 'ölçülmedi'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {c.anomalies.length > 0 && (
+        <ul className="admin-critical-anomalies">
+          {c.anomalies.slice(0, 8).map((a) => (
+            <li key={a.feature}>
+              <code>{a.feature}</code>: {formatValue(a.value)}, profil medyanı {formatValue(a.profileMedian)} (z {formatZ(a.z)},
+              {' '}{LEVEL_LABELS[a.level]}{a.oneOff ? ', tek gecikmeye duyarlı: üst sınırlı' : ''})
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="admin-note">{c.explanation}</p>
+    </div>
+  );
+}
+
 function DetailBody({ detail }) {
   const { session: s, segments } = detail;
+  const lastCritical = segments.filter((g) => g.critical).at(-1)?.critical;
   return (
     <>
       <dl className="admin-facts">
@@ -344,6 +445,14 @@ function DetailBody({ detail }) {
         <dt>Stroop</dt><dd>{s.stroopSkipped ? 'Atlandı (renk görme güçlüğü bildirildi)' : 'Atlanmadı'}</dd>
         <dt>Durum</dt><dd>{STATUS_LABELS[s.status] ?? s.status}{s.transferStatus ? ` · eski transfer: ${s.transferStatus}` : ''}{s.stepUpPassed ? ' · SMS doğrulandı' : ''}</dd>
         <dt>Son risk</dt><dd>{s.finalRisk ?? '—'}{s.finalAction ? ` · ${ACTION_LABELS[s.finalAction]}` : ''}</dd>
+        {lastCritical && (
+          <>
+            <dt>Kritik katman</dt>
+            <dd className="admin-final-critical">
+              {DECISION_LABELS[lastCritical.decision]} · {lastCritical.enforced ? 'uygulandı' : 'gölge mod'} · {lastCritical.explanation}
+            </dd>
+          </>
+        )}
       </dl>
       {segments.length === 0
         ? <p className="admin-note">Segment yok.</p>
@@ -387,6 +496,7 @@ function DetailBody({ detail }) {
           </dl>
         </div>
       ))}
+      {segments.filter((g) => g.critical).map((g) => <CriticalPanel key={`${g.sessionId}-critical`} segment={g} />)}
       {segments.map((g) => (
         <div key={g.sessionId} className="admin-reasons">
           <h3>{segmentLabel(g.segment)}: nedenler</h3>

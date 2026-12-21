@@ -106,6 +106,12 @@ public class ParagraphFeatureExtractor implements FeatureExtractor {
     public static final String POST_ERROR_INTERVAL_MS = "postErrorIntervalMs";
     public static final String POST_ERROR_SLOWDOWN = "postErrorSlowdown";
 
+    /**
+     * Tek olaydan türeyebilen süreler için en az olay sayısı ("A", Parça C): fark etme/düzeltme süresi en az bu
+     * kadar düzeltilmiş hatadan, hata sonrası ritim en az bu kadar hatalı basıştan; daha azında eksik (NaN).
+     */
+    public static final int MIN_ERROR_EVENTS = 3;
+
     public static final List<String> ERROR_FEATURES = List.of(ALIGNED_ERRORS_PER_100, BACKSPACES_PER_100,
             CORRECTED_ERRORS_PER_100, UNCORRECTED_ERRORS_PER_100, CONSECUTIVE_ERRORS_PER_100, ERROR_NOTICE_MS,
             ERROR_FIX_MS, POST_ERROR_INTERVAL_MS, POST_ERROR_SLOWDOWN);
@@ -216,7 +222,7 @@ public class ParagraphFeatureExtractor implements FeatureExtractor {
      */
     static void putErrorFeatures(TextEntryErrors.Result r, FeatureVector.Builder builder) {
         double perPress = r.characterKeys() == 0 ? 0.0 : 100.0 / r.characterKeys();
-        double postError = r.postErrorIntervals().isEmpty() ? Double.NaN
+        double postError = r.errorKeys() < MIN_ERROR_EVENTS || r.postErrorIntervals().isEmpty() ? Double.NaN
                 : AbstractFeatureExtractor.mean(r.postErrorIntervals());
         double typicalInterval = median(r.intervals());
         builder.put(PREFIX + ALIGNED_ERRORS_PER_100, r.errorKeys() * perPress)
@@ -225,8 +231,8 @@ public class ParagraphFeatureExtractor implements FeatureExtractor {
                 .put(PREFIX + UNCORRECTED_ERRORS_PER_100,
                         r.finalLength() == 0 ? 0.0 : r.uncorrectedErrors() * 100.0 / r.finalLength())
                 .put(PREFIX + CONSECUTIVE_ERRORS_PER_100, r.consecutiveErrors() * perPress)
-                .put(PREFIX + ERROR_NOTICE_MS, r.noticeMs().isEmpty() ? Double.NaN : median(r.noticeMs()))
-                .put(PREFIX + ERROR_FIX_MS, r.fixMs().isEmpty() ? Double.NaN : median(r.fixMs()))
+                .put(PREFIX + ERROR_NOTICE_MS, r.noticeMs().size() < MIN_ERROR_EVENTS ? Double.NaN : median(r.noticeMs()))
+                .put(PREFIX + ERROR_FIX_MS, r.fixMs().size() < MIN_ERROR_EVENTS ? Double.NaN : median(r.fixMs()))
                 .put(PREFIX + POST_ERROR_INTERVAL_MS, postError)
                 .put(PREFIX + POST_ERROR_SLOWDOWN,
                         Double.isNaN(postError) || typicalInterval <= 0 ? Double.NaN : postError / typicalInterval);

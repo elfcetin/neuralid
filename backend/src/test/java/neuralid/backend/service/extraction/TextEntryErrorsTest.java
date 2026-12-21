@@ -181,9 +181,9 @@ class TextEntryErrorsTest {
         assertEquals(100.0 / 19, v.get("para_alignedErrorsPer100"), EPS);
         assertEquals(100.0 / 19, v.get("para_uncorrectedErrorsPer100"), EPS);
         assertEquals(8 * 100.0 / 19, v.get("para_errorsPer100"), EPS); // eski ölçüm değişmedi
-        // Hata sonrası 3 aralık 100 ms, tüm aralıkların medyanı 100 ms
-        assertEquals(100, v.get("para_postErrorIntervalMs"), EPS);
-        assertEquals(1.0, v.get("para_postErrorSlowdown"), EPS);
+        // Tek hata: tek olaydan türeyen hata sonrası ritim ölçülmez (MIN_ERROR_EVENTS = 3, Parça C "A")
+        assertTrue(Double.isNaN(v.get("para_postErrorIntervalMs")));
+        assertTrue(Double.isNaN(v.get("para_postErrorSlowdown")));
         assertTrue(Double.isNaN(v.get("para_errorNoticeMs"))); // düzeltilen hata yok: eksik
         assertTrue(Double.isNaN(v.get("para_errorFixMs")));
 

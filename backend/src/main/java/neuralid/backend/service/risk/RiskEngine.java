@@ -37,6 +37,19 @@ final class RiskEngine {
     static RiskAssessment assess(TaskType segment, ProfileStatus profileStatus,
                                  List<ScaledManhattan.Contribution> contributions, SegmentSignals signals,
                                  List<RiskAssessment> previous, RiskConfig config) {
+        return assess(segment, profileStatus, contributions, signals, previous, config, null);
+    }
+
+    /**
+     * @param critical segmentin kritik anomali sonucu ({@link CriticalEngine#evaluate}); null ise katman yok.
+     *                 {@code neuralbank.risk.critical.enforce=false} (gölge mod) iken toplam risk ve karar
+     *                 değişmez, sonuç yalnızca {@link RiskAssessment#critical()}'e yazılır. Açıkken toplam risk
+     *                 {@code max(hesaplanan, önceki, karar tabanı)} olur.
+     */
+    static RiskAssessment assess(TaskType segment, ProfileStatus profileStatus,
+                                 List<ScaledManhattan.Contribution> contributions, SegmentSignals signals,
+                                 List<RiskAssessment> previous, RiskConfig config,
+                                 CriticalEngine.SegmentResult critical) {
         RiskProperties risk = config.risk();
 
         Double score = profileStatus == ProfileStatus.SCORED ? ScaledManhattan.score(contributions) : null;
@@ -61,6 +74,10 @@ final class RiskEngine {
         int computed = (int) Math.min(MAX_RISK, Math.round(behaviorRisk) + (long) points);
         RiskAssessment peak = risk.monotonic() ? heldPeak(previous, computed) : null;
         int total = peak == null ? computed : peak.riskScore();
+        CriticalAssessment criticalAssessment = critical == null ? null
+                : CriticalEngine.combine(critical, previous, total, risk, config.critical());
+        boolean enforced = criticalAssessment != null && criticalAssessment.enforced()
+                && criticalAssessment.wouldBeRisk() > total;
 
         List<RiskReason> reasons = new ArrayList<>();
         if (peak != null) {
@@ -71,9 +88,14 @@ final class RiskEngine {
             reasons.addAll(topFeatures(segment, contributions, risk.reasons()));
         }
         reasons.addAll(rules);
+        if (enforced) {
+            total = criticalAssessment.wouldBeRisk();
+            reasons.addFirst(RiskReason.critical(segment, total, criticalAssessment.explanation()));
+        }
 
         return new RiskAssessment(segment, profileStatus, score, segmentRisk, points - totalPoints(earlier), total,
-                action(total, risk), fired.stream().map(RiskReason::rule).toList(), List.copyOf(reasons));
+                action(total, risk), fired.stream().map(RiskReason::rule).toList(), List.copyOf(reasons),
+                criticalAssessment);
     }
 
     // Hesaplanandan yüksek önceki toplam riskin ilk ulaşıldığı segment; yoksa null. İlk ulaşılan seçilir:

@@ -20,7 +20,8 @@ public record RiskReason(Kind kind, List<TaskType> segments, String feature, Str
                          Double value, Double profileMean, RiskRule rule, Integer points, Integer riskScore,
                          String text) {
 
-    public enum Kind { FEATURE, RULE, PEAK }
+    // CRITICAL: kritik anomali katmanı uygulandı (neuralbank.risk.critical.enforce) ve toplamı yükseltti
+    public enum Kind { FEATURE, RULE, PEAK, CRITICAL }
 
     static RiskReason feature(TaskType segment, String feature, String label, double contribution,
                               double value, double profileMean, String text) {
@@ -37,6 +38,11 @@ public record RiskReason(Kind kind, List<TaskType> segments, String feature, Str
         return new RiskReason(Kind.PEAK, List.of(origin), null, null, null, null, null, null, null, peakRisk,
                 "En yüksek risk %s segmentinde: %d korunuyor (bu segmentten sonra hesaplanan %d)"
                         .formatted(FeatureLabels.segment(origin), peakRisk, computedRisk));
+    }
+
+    static RiskReason critical(TaskType segment, int riskScore, String text) {
+        return new RiskReason(Kind.CRITICAL, List.of(segment), null, null, null, null, null, null, null, riskScore,
+                text);
     }
 
     // Aynı kuralın sonraki bir segmentte yeniden tetiklenmesi: puan toplanmaz, yükseği sayılır

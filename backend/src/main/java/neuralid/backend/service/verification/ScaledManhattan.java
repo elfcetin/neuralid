@@ -134,6 +134,14 @@ public final class ScaledManhattan {
     // Profil: özellik başına ortalama ve MAD (MIN_MAD alt sınırıyla). Tabanlar burada değil
     // skorda uygulanır; böylece saklanan profil ham istatistik olarak kalır.
     public static Stats fit(List<double[]> samples) {
+        return fit(samples, 1);
+    }
+
+    /**
+     * {@code minPresent}: bir özelliğin profile girmesi için değeri olan (NaN olmayan) en az oturum sayısı; daha
+     * azında ortalama NaN olur ve özellik skora girmez (güvenilmez profil ölçümü, algo-v2 Parça C, "A").
+     */
+    public static Stats fit(List<double[]> samples, int minPresent) {
         if (samples.isEmpty()) {
             throw new IllegalArgumentException("At least one sample is required");
         }
@@ -144,6 +152,8 @@ public final class ScaledManhattan {
             }
         }
 
+        // Profil oturum sayısından fazlası istenemez (ör. K = 1)
+        int required = Math.min(Math.max(1, minPresent), samples.size());
         // Eksik değerler (NaN, FeatureVector.MAY_BE_MISSING) atlanır: ortalama ve MAD yalnızca değeri olan
         // oturumlardan. Hiçbirinde değer yoksa ortalama NaN (skorda özellik atlanır), MAD MIN_MAD.
         double[] means = new double[n];
@@ -157,7 +167,7 @@ public final class ScaledManhattan {
             }
         }
         for (int i = 0; i < n; i++) {
-            means[i] = present[i] == 0 ? Double.NaN : means[i] / present[i];
+            means[i] = present[i] == 0 || present[i] < required ? Double.NaN : means[i] / present[i];
         }
 
         double[] mads = new double[n];
@@ -169,9 +179,27 @@ public final class ScaledManhattan {
             }
         }
         for (int i = 0; i < n; i++) {
-            mads[i] = present[i] == 0 ? MIN_MAD : Math.max(mads[i] / present[i], MIN_MAD);
+            mads[i] = present[i] == 0 || Double.isNaN(means[i]) ? MIN_MAD : Math.max(mads[i] / present[i], MIN_MAD);
         }
         return new Stats(means, mads);
+    }
+
+    /**
+     * Kişi-içi sapmayı kişiler arası tipik sapmayla harmanlar (shrinkage, "B"):
+     * {@code sqrt((n·mad² + k·pop²) / (n + k))}; k sözde-oturum sayısı. k ≤ 0 ya da pop NaN ise mad olduğu gibi.
+     */
+    public static double[] shrink(double[] mads, double[] population, int n, int k) {
+        if (k <= 0 || population == null) {
+            return mads;
+        }
+        double[] result = mads.clone();
+        for (int i = 0; i < mads.length; i++) {
+            double p = population[i];
+            if (!Double.isNaN(p)) {
+                result[i] = Math.sqrt((n * mads[i] * mads[i] + k * p * p) / (n + k));
+            }
+        }
+        return result;
     }
 
     public static boolean isScored(TaskType taskType, String featureName) {
