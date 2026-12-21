@@ -198,6 +198,32 @@ class ScaledManhattanTest {
         assertEquals(10.0 / 3, score, EPS);
     }
 
+    // Eksik değer (NaN): profilde değeri olan oturumlardan; skorda atlanır, kalanlar yeniden normalize edilir
+    @Test
+    void missingValuesAreSkippedAndWeightsRenormalized() {
+        ScaledManhattan.Stats profile = ScaledManhattan.fit(List.of(
+                new double[]{100, Double.NaN},
+                new double[]{110, 300},
+                new double[]{90, Double.NaN}));
+        assertEquals(100, profile.means()[0], EPS);
+        assertEquals(300, profile.means()[1], EPS);          // yalnızca değeri olan tek oturum
+        assertEquals(ScaledManhattan.MIN_MAD, profile.mads()[1], EPS);
+
+        String[] names = {DWELL, AbstractFeatureExtractor.FLIGHT_MEAN_MS};
+        // Oturumda flight eksik: yalnızca dwell skorlanır ve payı 1 (1/2 değil)
+        var contributions = ScaledManhattan.contributions(TaskType.LOGIC, names, new double[]{140, Double.NaN},
+                profile.means(), profile.mads());
+        assertEquals(1, contributions.size());
+        // |140 - 100| / max(6.67, 10, 20) = 2
+        assertEquals(2.0, ScaledManhattan.score(contributions), EPS);
+
+        // Profilde hiç değeri olmayan özellik de atlanır
+        ScaledManhattan.Stats none = ScaledManhattan.fit(List.of(new double[]{100, Double.NaN}));
+        assertTrue(Double.isNaN(none.means()[1]));
+        assertEquals(1, ScaledManhattan.contributions(TaskType.LOGIC, names, new double[]{100, 250},
+                none.means(), none.mads()).size());
+    }
+
     @Test
     void countFeatureListMatchesExtractorConstants() {
         assertEquals(Set.of(
@@ -207,6 +233,11 @@ class ScaledManhattanTest {
                 CodeEntryFeatureExtractor.CORRECTION_COUNT,
                 ParagraphFeatureExtractor.ERRORS_PER_100,
                 ParagraphFeatureExtractor.PAUSES_PER_100,
+                ParagraphFeatureExtractor.ALIGNED_ERRORS_PER_100,
+                ParagraphFeatureExtractor.BACKSPACES_PER_100,
+                ParagraphFeatureExtractor.CORRECTED_ERRORS_PER_100,
+                ParagraphFeatureExtractor.UNCORRECTED_ERRORS_PER_100,
+                ParagraphFeatureExtractor.CONSECUTIVE_ERRORS_PER_100,
                 TargetFeatureExtractor.OVERSHOOT_COUNT,
                 TargetFeatureExtractor.MISS_COUNT,
                 SliderFeatureExtractor.OVERSHOOT_COUNT,

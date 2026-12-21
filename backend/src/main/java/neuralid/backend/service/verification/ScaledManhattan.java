@@ -4,6 +4,7 @@ import neuralid.backend.db.TaskType;
 import neuralid.backend.service.extraction.AbstractFeatureExtractor;
 import neuralid.backend.service.extraction.BankField;
 import neuralid.backend.service.extraction.FeatureVector;
+import neuralid.backend.service.extraction.ParagraphFeatureExtractor;
 import neuralid.backend.service.extraction.SliderFeatureExtractor;
 import neuralid.backend.service.extraction.StroopFeatureExtractor;
 import neuralid.backend.service.extraction.TargetFeatureExtractor;
@@ -94,6 +95,12 @@ public final class ScaledManhattan {
             AbstractFeatureExtractor.BACKTRACKING_FREQUENCY);
 
     /**
+     * Yalnızca ölçülen, henüz skora girmeyen özellikler (alan öneki yok sayılır): paragrafın hizalamaya dayalı
+     * hata özellikleri (algo-v2, Parça A). Vektörde ve profilde durur; skora alınmaları ayrı bir karardır.
+     */
+    public static final Set<String> MEASUREMENT_ONLY_FEATURES = Set.copyOf(ParagraphFeatureExtractor.ERROR_FEATURES);
+
+    /**
      * Yazma görevlerinde (TYPING, CODE_ENTRY, LOGIN) skora girmeyen fare özellikleri: bu görevlerde fare
      * kullanımı tesadüfi (dokunulmayabilir de) ve kayıtta dar çıkan aralık gerçek kişiyi reddettiriyordu.
      */
@@ -144,30 +151,39 @@ public final class ScaledManhattan {
             }
         }
 
+        // Eksik değerler (NaN, FeatureVector.MAY_BE_MISSING) atlanır: ortalama ve MAD yalnızca değeri olan
+        // oturumlardan. Hiçbirinde değer yoksa ortalama NaN (skorda özellik atlanır), MAD MIN_MAD.
         double[] means = new double[n];
+        int[] present = new int[n];
         for (double[] s : samples) {
             for (int i = 0; i < n; i++) {
-                means[i] += s[i];
+                if (!Double.isNaN(s[i])) {
+                    means[i] += s[i];
+                    present[i]++;
+                }
             }
         }
         for (int i = 0; i < n; i++) {
-            means[i] /= samples.size();
+            means[i] = present[i] == 0 ? Double.NaN : means[i] / present[i];
         }
 
         double[] mads = new double[n];
         for (double[] s : samples) {
             for (int i = 0; i < n; i++) {
-                mads[i] += Math.abs(s[i] - means[i]);
+                if (!Double.isNaN(s[i])) {
+                    mads[i] += Math.abs(s[i] - means[i]);
+                }
             }
         }
         for (int i = 0; i < n; i++) {
-            mads[i] = Math.max(mads[i] / samples.size(), MIN_MAD);
+            mads[i] = present[i] == 0 ? MIN_MAD : Math.max(mads[i] / present[i], MIN_MAD);
         }
         return new Stats(means, mads);
     }
 
     public static boolean isScored(TaskType taskType, String featureName) {
-        if (UNSCORED_FEATURES.contains(featureName)) {
+        if (UNSCORED_FEATURES.contains(featureName)
+                || MEASUREMENT_ONLY_FEATURES.contains(BankField.stripPrefix(featureName))) {
             return false;
         }
         String mousePrefix = MOUSE_TEST_PREFIXES.get(taskType);
@@ -185,6 +201,11 @@ public final class ScaledManhattan {
             return false;
         }
         return !(TYPING_TASKS.contains(taskType) && MOUSE_FEATURES.contains(featureName));
+    }
+
+    // Skorlanan ve değeri (oturumda ve profilde) olan özellik
+    private static boolean counts(TaskType taskType, String name, double x, double mean) {
+        return isScored(taskType, name) && !Double.isNaN(x) && !Double.isNaN(mean);
     }
 
     public static double effectiveMad(String featureName, double mean, double mad) {
@@ -229,11 +250,12 @@ public final class ScaledManhattan {
         if (x.length == 0) {
             throw new IllegalArgumentException("Cannot score an empty vector");
         }
-        // Alan → skorlanan özellik sayısı; null anahtar = ortak özellikler
+        // Alan → skorlanan özellik sayısı; null anahtar = ortak özellikler. Eksik özellik (oturumda ya da profilde
+        // NaN) sayılmaz: katkısı yoktur ve alanındaki diğerlerinin payı büyür (ağırlık yeniden normalize edilir).
         Map<BankField, Integer> sizes = new HashMap<>();
-        for (String name : names) {
-            if (isScored(taskType, name)) {
-                sizes.merge(BankField.ofFeature(name), 1, Integer::sum);
+        for (int i = 0; i < names.length; i++) {
+            if (counts(taskType, names[i], x[i], means[i])) {
+                sizes.merge(BankField.ofFeature(names[i]), 1, Integer::sum);
             }
         }
         if (sizes.isEmpty()) {
@@ -241,7 +263,7 @@ public final class ScaledManhattan {
         }
         List<Contribution> result = new ArrayList<>();
         for (int i = 0; i < x.length; i++) {
-            if (isScored(taskType, names[i])) {
+            if (counts(taskType, names[i], x[i], means[i])) {
                 double c = contribution(names[i], x[i], means[i], mads[i]);
                 int fieldSize = sizes.get(BankField.ofFeature(names[i]));
                 result.add(new Contribution(names[i], x[i], means[i], c, c / fieldSize / sizes.size()));

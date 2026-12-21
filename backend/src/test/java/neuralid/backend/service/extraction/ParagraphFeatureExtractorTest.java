@@ -78,7 +78,8 @@ class ParagraphFeatureExtractorTest {
         assertTrue(List.of(typed.names()).contains("para_flight_LETTER_SPACE"));
         // 12 ortak yazma özelliği + 20 harf/boşluk basılı tutma + 11 çift + 2 kelime sınırı (PR #42'nin yapısı)
         // + Türkçe Q: 7 sınıf × ort/medyan, Türkçe basılı tutma, uzak/yakın oranı, hata oranı, duraksama sıklığı ve toplamı
-        assertEquals(64, typed.names().length);
+        // + 9 hizalamaya dayalı hata özelliği (yalnızca ölçülür, TextEntryErrorsTest)
+        assertEquals(64 + ParagraphFeatureExtractor.ERROR_FEATURES.size(), typed.names().length);
     }
 
     @Test

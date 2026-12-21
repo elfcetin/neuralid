@@ -48,6 +48,8 @@ import static neuralid.backend.service.extraction.KeyCategories.SPACE;
  *   <li>{@code para_errorsPer100}: 100 karakter basışında, basıldığı anda metindeki beklenen karakterle
  *       uyuşmayan basış. Beklenen konum yazılan metinden izlenir (karakter ekler, silme geri alır,
  *       {@link #RESET_MARKER} baştan başlatır).</li>
+ *   <li>Hizalamaya dayalı hata özellikleri ({@link #ERROR_FEATURES}, {@link TextEntryErrors}): yalnızca
+ *       ölçülür, skora girmez.</li>
  *   <li>{@code para_pausesPer100}: 100 basışta, ardışık iki basış arası &gt; {@link #SHORT_PAUSE_MS} ms;
  *       {@code para_pauseTotalMs}: bu aralıkların toplamı (her biri {@link #MAX_PAUSE_MS} ile sınırlı).</li>
  * </ul>
@@ -90,6 +92,22 @@ public class ParagraphFeatureExtractor implements FeatureExtractor {
     public static final String PAUSES_PER_100 = "pausesPer100";
     public static final String PAUSE_TOTAL_MS = "pauseTotalMs";
 
+    // Hizalamaya dayalı hata ölçümü (TextEntryErrors). Yalnızca ölçülür, skora girmez:
+    // ScaledManhattan.MEASUREMENT_ONLY_FEATURES.
+    public static final String ALIGNED_ERRORS_PER_100 = "alignedErrorsPer100";
+    public static final String BACKSPACES_PER_100 = "backspacesPer100";
+    public static final String CORRECTED_ERRORS_PER_100 = "correctedErrorsPer100";
+    public static final String UNCORRECTED_ERRORS_PER_100 = "uncorrectedErrorsPer100";
+    public static final String CONSECUTIVE_ERRORS_PER_100 = "consecutiveErrorsPer100";
+    public static final String ERROR_NOTICE_MS = "errorNoticeMs";
+    public static final String ERROR_FIX_MS = "errorFixMs";
+    public static final String POST_ERROR_INTERVAL_MS = "postErrorIntervalMs";
+    public static final String POST_ERROR_SLOWDOWN = "postErrorSlowdown";
+
+    public static final List<String> ERROR_FEATURES = List.of(ALIGNED_ERRORS_PER_100, BACKSPACES_PER_100,
+            CORRECTED_ERRORS_PER_100, UNCORRECTED_ERRORS_PER_100, CONSECUTIVE_ERRORS_PER_100, ERROR_NOTICE_MS,
+            ERROR_FIX_MS, POST_ERROR_INTERVAL_MS, POST_ERROR_SLOWDOWN);
+
     private static final Locale TURKISH = Locale.forLanguageTag("tr");
     private static final String PREFIX = BankField.PARAGRAPH.prefix();
 
@@ -129,10 +147,11 @@ public class ParagraphFeatureExtractor implements FeatureExtractor {
         TypingFeatureExtractor.putCategoryPairFeatures(categoryVisits, WORD_BOUNDARY, field.prefix(), builder);
 
         putKeyboardFeatures(rawVisits, builder);
-        Typed typed = Typed.replay(context.events(),
-                context.taskContent() == null || context.taskContent().isBlank() ? TEXT : context.taskContent());
+        String target = context.taskContent() == null || context.taskContent().isBlank() ? TEXT : context.taskContent();
+        Typed typed = Typed.replay(context.events(), target);
         builder.put(PREFIX + ERRORS_PER_100, typed.characterKeys() == 0 ? 0.0
                 : typed.wrongKeys() * 100.0 / typed.characterKeys());
+        putErrorFeatures(TextEntryErrors.analyze(context.events(), target), builder);
 
         AbstractFeatureExtractor.putMouseFeatures(categorized, builder);
         return builder
@@ -180,6 +199,31 @@ public class ParagraphFeatureExtractor implements FeatureExtractor {
                 .put(PREFIX + TURKISH_DWELL_MEAN_MS, AbstractFeatureExtractor.mean(turkishDwells))
                 .put(PREFIX + PAUSES_PER_100, keyDowns == 0 ? 0.0 : pauses * 100.0 / keyDowns)
                 .put(PREFIX + PAUSE_TOTAL_MS, pauseTotal);
+    }
+
+    /**
+     * Hizalamaya dayalı hata özellikleri ({@link TextEntryErrors}). Basış oranları 100 karakter basışında;
+     * düzeltilmeyen hata 100 karakter son metinde. Süreler medyan (az örnek, uç değer), hata sonrası aralık
+     * ortalama. {@code postErrorSlowdown}: hata sonrası aralık / tüm basış aralıklarının medyanı. Süre ve ritim
+     * özelliklerinin örneği yoksa (hata ya da düzeltilen hata yok) değer eksiktir (NaN,
+     * {@link FeatureVector#MAY_BE_MISSING}); oranlar her zaman tanımlıdır.
+     */
+    static void putErrorFeatures(TextEntryErrors.Result r, FeatureVector.Builder builder) {
+        double perPress = r.characterKeys() == 0 ? 0.0 : 100.0 / r.characterKeys();
+        double postError = r.postErrorIntervals().isEmpty() ? Double.NaN
+                : AbstractFeatureExtractor.mean(r.postErrorIntervals());
+        double typicalInterval = median(r.intervals());
+        builder.put(PREFIX + ALIGNED_ERRORS_PER_100, r.errorKeys() * perPress)
+                .put(PREFIX + BACKSPACES_PER_100, r.deletionKeys() * perPress)
+                .put(PREFIX + CORRECTED_ERRORS_PER_100, r.correctedErrors() * perPress)
+                .put(PREFIX + UNCORRECTED_ERRORS_PER_100,
+                        r.finalLength() == 0 ? 0.0 : r.uncorrectedErrors() * 100.0 / r.finalLength())
+                .put(PREFIX + CONSECUTIVE_ERRORS_PER_100, r.consecutiveErrors() * perPress)
+                .put(PREFIX + ERROR_NOTICE_MS, r.noticeMs().isEmpty() ? Double.NaN : median(r.noticeMs()))
+                .put(PREFIX + ERROR_FIX_MS, r.fixMs().isEmpty() ? Double.NaN : median(r.fixMs()))
+                .put(PREFIX + POST_ERROR_INTERVAL_MS, postError)
+                .put(PREFIX + POST_ERROR_SLOWDOWN,
+                        Double.isNaN(postError) || typicalInterval <= 0 ? Double.NaN : postError / typicalInterval);
     }
 
     private static boolean isLetterKey(NewInteractionEvent e) {
