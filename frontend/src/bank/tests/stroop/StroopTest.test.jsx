@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import StroopTest from './StroopTest';
-import { COLORS, FEEDBACK_MS, FIXATION_MS, PRACTICE, TIMEOUT_MS, TRIALS } from './stroop';
+import { COLORS, FEEDBACK_MS, FIXATION_MS, PRACTICE, TIMEOUT_MS, TRIALS, stroopWord } from './stroop';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 let root;
@@ -114,4 +114,13 @@ test('uyaran çizilmeden basılan tuş cevap sayılmaz', async () => {
   await advance(20);
   await act(async () => press(keyFor(PRACTICE[0].ink)));
   expect(container.textContent).toContain('Doğru');
+});
+
+test('İngilizce içerik: kelimeler İngilizce, kayıt biçimi aynı', async () => {
+  await render({ onComplete: vi.fn(), language: 'en' });
+  await act(async () => button('Başla').click());
+  await untilStimulus();
+  const word = container.querySelector('[data-testid="stroop-word"]').textContent;
+  expect(word).toBe(stroopWord(PRACTICE[0].word, 'en'));
+  expect(['RED', 'GREEN', 'BLUE', 'YELLOW']).toContain(word);
 });

@@ -848,6 +848,13 @@
   padding: var(--nid-space-8, 32px);
 }
 
+.not-found-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+
 .not-found-card h1 {
   margin: 0;
 }

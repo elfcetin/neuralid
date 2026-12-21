@@ -1,18 +1,24 @@
 import { useId } from 'react';
 import { formatPercent, useWidth } from './useWidth';
+import { useLang, useText } from '../../i18n/language';
+import { STATS_TEXT } from '../statsText';
+
 
 const ROW = 30;
 const BAR = 14;
 const LABEL = 128;
 
-const DECISIONS = [
-  { key: 'allow', label: 'Kimlik doğrulandı', className: 'chart-decision-allow' },
-  { key: 'stepUp', label: 'Şüpheli', className: 'chart-decision-stepup' },
-  { key: 'block', label: 'Reddedildi', className: 'chart-decision-block' },
+const DECISION_CLASSES = [
+  { key: 'allow', className: 'chart-decision-allow' },
+  { key: 'stepUp', className: 'chart-decision-stepup' },
+  { key: 'block', className: 'chart-decision-block' },
 ];
 
 // Son kararın dağılımı: grup başına %100 yığılmış çubuk. rows: [{ key, label, decisions, total }]
 function DecisionBars({ rows }) {
+  const tx = useText(STATS_TEXT);
+  const { lang } = useLang();
+  const DECISIONS = DECISION_CLASSES.map((d) => ({ ...d, label: tx.decisions[d.key] }));
   const [ref, width] = useWidth();
   const id = useId();
   const narrow = width < 420;
@@ -24,7 +30,7 @@ function DecisionBars({ rows }) {
   return (
     <figure className="chart" ref={ref}>
       <svg width={width} height={height} role="img" aria-labelledby={`${id}-t`}>
-        <title id={`${id}-t`}>Son kararların gruba göre dağılımı</title>
+        <title id={`${id}-t`}>{tx.decisionChartTitle}</title>
         {rows.map((row, ri) => {
           let offset = 0;
           const top = ri * rowH + (narrow ? 18 : (ROW - BAR) / 2);
@@ -52,7 +58,7 @@ function DecisionBars({ rows }) {
           <div key={row.key}>
             <dt>{row.label}</dt>
             <dd>
-              {DECISIONS.map((d) => `${formatPercent(row.total > 0 ? (row.decisions[d.key] / row.total) * 100 : 0)} ${d.label.toLocaleLowerCase('tr')}`).join(' · ')}
+              {DECISIONS.map((d) => `${formatPercent(row.total > 0 ? (row.decisions[d.key] / row.total) * 100 : 0, lang)} ${d.label.toLocaleLowerCase(lang)}`).join(' · ')}
             </dd>
           </div>
         ))}

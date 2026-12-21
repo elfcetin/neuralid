@@ -17,14 +17,42 @@ const MESSAGES = Object.freeze({
   SESSION_NOT_FINISHED: 'Oturumda bitirilmemiş test var. Yeniden giriş yapın.',
 });
 
-export function errorMessage(err) {
+const MESSAGES_EN = Object.freeze({
+  INVALID_CREDENTIALS: 'Wrong username or password.',
+  USERNAME_TAKEN: 'An account with this code already exists. If you took part before, sign in; if this is your '
+    + 'first time, go back to the start and get a new code.',
+  ACTOR_MISMATCH: 'You can only create an account with your own participant code.',
+  CONSENT_REQUIRED: 'Consent is required to continue.',
+  VALIDATION: 'The information entered is not valid. Check it and try again.',
+  TOO_MANY_ATTEMPTS: 'Too many failed attempts.',
+  CHALLENGE_EXPIRED: 'The code has expired. Request a new one.',
+  BANK_SESSION_CLOSED: 'Your session has closed. Please sign in again.',
+  BANK_SESSION_NOT_FOUND: 'Your session was not found. Please sign in again.',
+  SEGMENT_OUT_OF_ORDER: 'The tests must be done in order. Please sign in again.',
+  STEP_UP_DISABLED: 'SMS verification is currently off.',
+  SESSION_NOT_FINISHED: 'A test in this session is unfinished. Please sign in again.',
+});
+
+const OTHER = Object.freeze({
+  tr: {
+    wrongCode: (left) => (typeof left === 'number' ? `Kod hatalı. ${left} deneme hakkınız kaldı.` : 'Kod hatalı.'),
+    unexpected: 'Beklenmeyen bir hata oluştu. Tekrar deneyin.',
+    network: 'Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.',
+  },
+  en: {
+    wrongCode: (left) => (typeof left === 'number'
+      ? `Wrong code. ${left} ${left === 1 ? 'attempt' : 'attempts'} left.` : 'Wrong code.'),
+    unexpected: 'Something went wrong. Please try again.',
+    network: 'Could not reach the server. Check your connection and try again.',
+  },
+});
+
+export function errorMessage(err, lang = 'tr') {
+  const other = OTHER[lang] ?? OTHER.tr;
   if (err instanceof ApiError) {
-    if (err.code === 'WRONG_CODE') {
-      const left = err.details?.attemptsLeft;
-      return typeof left === 'number' ? `Kod hatalı. ${left} deneme hakkınız kaldı.` : 'Kod hatalı.';
-    }
-    return MESSAGES[err.code] ?? 'Beklenmeyen bir hata oluştu. Tekrar deneyin.';
+    if (err.code === 'WRONG_CODE') return other.wrongCode(err.details?.attemptsLeft);
+    return (lang === 'en' ? MESSAGES_EN : MESSAGES)[err.code] ?? other.unexpected;
   }
   // fetch ağ hatası ya da zaman aşımı
-  return 'Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.';
+  return other.network;
 }

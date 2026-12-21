@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { useText } from '../../../i18n/language';
 import MouseArena from './MouseArena';
 import MouseTestFrame from './MouseTestFrame';
 import { ARENA, TRACE, TRACE_PATH, distance, traceDone, traceStep } from './mouse';
@@ -14,28 +15,56 @@ const END = TRACE_PATH.at(-1);
  * Yoldan çok uzaklaşırsa nazik bir uyarı çıkar, test sürer. Bitişten önce bırakırsa kaldığı yerden (koyu
  * çizginin ucu) yeniden basıp devam eder.
  */
+const TEXT = {
+  tr: {
+    title: 'Çizgi takibi',
+    intro: <><strong>Başla</strong> dairesine basılı tutun ve düğmeyi bırakmadan kıvrımlı çizgiyi <strong>Bitiş</strong>e kadar izleyin.</>,
+    rules: ['Her zamanki hızınızda; çizginin biraz dışına çıkmak sorun değil.', 'Erken bırakırsanız kaldığınız yerden basılı tutup devam edebilirsiniz.'],
+    status: {
+      idle: '“Başla” dairesine basılı tutun ve çizgiyi bitişe kadar izleyin.',
+      tracing: 'Bırakmadan devam edin.',
+      paused: 'Bitişe varmadan bıraktınız. Koyu çizginin ucuna basılı tutarak kaldığınız yerden devam edin.',
+      done: 'Tamamlandı. “Devam” ile geçebilirsiniz.',
+      hintStart: 'Başlamak için “Başla” dairesinin üstüne basın.',
+      hintResume: 'Koyu çizginin ucuna basılı tutun.',
+    },
+    area: 'Çizgi takibi alanı', start: 'Başla', end: 'Bitiş',
+    off: 'Yoldan biraz uzaklaştınız; çizgiye dönüp devam edin. Test sürüyor.',
+  },
+  en: {
+    title: 'Line tracing',
+    intro: <>Press and hold on the <strong>Start</strong> circle and, without letting go, follow the curved line to <strong>End</strong>.</>,
+    rules: ['At your normal speed; going slightly off the line is fine.', 'If you let go early, press and hold where you stopped to carry on.'],
+    status: {
+      idle: 'Press and hold on the “Start” circle and follow the line to the end.',
+      tracing: 'Keep going without letting go.',
+      paused: 'You let go before the end. Press and hold on the end of the dark line to carry on from there.',
+      done: 'Done. You can move on with “Continue”.',
+      hintStart: 'To begin, press on the “Start” circle.',
+      hintResume: 'Press and hold on the end of the dark line.',
+    },
+    area: 'Line tracing area', start: 'Start', end: 'End',
+    off: 'You have moved a little off the path; go back to the line and carry on. The test is still running.',
+  },
+};
+
 function TraceTest({ index, total, busy, askDevice = false, onComplete }) {
+  const t = useText(TEXT);
   return (
-    <MouseTestFrame task="MOUSE_TRACE" title="Çizgi takibi" index={index} total={total} busy={busy}
+    <MouseTestFrame task="MOUSE_TRACE" title={t.title} index={index} total={total} busy={busy}
       askDevice={askDevice} onComplete={onComplete}
       instructions={(
         <>
-          <p>
-            <strong>Başla</strong> dairesine basılı tutun ve düğmeyi bırakmadan kıvrımlı çizgiyi{' '}
-            <strong>Bitiş</strong>e kadar izleyin.
-          </p>
-          <ul>
-            <li>Her zamanki hızınızda; çizginin biraz dışına çıkmak sorun değil.</li>
-            <li>Erken bırakırsanız kaldığınız yerden basılı tutup devam edebilirsiniz.</li>
-          </ul>
+          <p>{t.intro}</p>
+          <ul>{t.rules.map((rule) => <li key={rule}>{rule}</li>)}</ul>
         </>
       )}>
-      {(ctx) => <TraceBoard {...ctx} />}
+      {(ctx) => <TraceBoard {...ctx} t={t} />}
     </MouseTestFrame>
   );
 }
 
-function TraceBoard({ recorder, device, onDone }) {
+function TraceBoard({ recorder, device, onDone, t }) {
   const [progress, setProgress] = useState(0);
   const [phase, setPhase] = useState('idle'); // idle | tracing | paused | done
   const [off, setOff] = useState(false);
@@ -90,18 +119,18 @@ function TraceBoard({ recorder, device, onDone }) {
     recorder.add(MouseEventType.TRACE_RELEASE, s.progress);
   }
 
-  let status = '“Başla” dairesine basılı tutun ve çizgiyi bitişe kadar izleyin.';
-  if (phase === 'tracing') status = 'Bırakmadan devam edin.';
-  if (phase === 'paused') status = 'Bitişe varmadan bıraktınız. Koyu çizginin ucuna basılı tutarak kaldığınız yerden devam edin.';
-  if (phase === 'done') status = 'Tamamlandı. “Devam” ile geçebilirsiniz.';
+  let status = t.status.idle;
+  if (phase === 'tracing') status = t.status.tracing;
+  if (phase === 'paused') status = t.status.paused;
+  if (phase === 'done') status = t.status.done;
   if (hint && phase !== 'tracing') {
-    status = progress === 0 ? 'Başlamak için “Başla” dairesinin üstüne basın.' : 'Koyu çizginin ucuna basılı tutun.';
+    status = progress === 0 ? t.status.hintStart : t.status.hintResume;
   }
 
   return (
     <div className="mouse-test">
       <p className="mouse-status" aria-live="polite">{status}</p>
-      <MouseArena recorder={recorder} size={ARENA} device={device} label="Çizgi takibi alanı"
+      <MouseArena recorder={recorder} size={ARENA} device={device} label={t.area}
         onDown={handleDown} onMove={handleMove} onUp={handleUp}>
         <svg className="trace-svg" width={ARENA.width} height={ARENA.height} viewBox={`0 0 ${ARENA.width} ${ARENA.height}`}
           aria-hidden="true">
@@ -109,14 +138,14 @@ function TraceBoard({ recorder, device, onDone }) {
           <polyline className="trace-line" points={POINTS.join(' ')} />
           {progress > 0 && <polyline className="trace-done" data-testid="trace-done" points={POINTS.slice(0, progress + 1).join(' ')} />}
           <circle className="trace-start" cx={START.x} cy={START.y} r={TRACE.startRadius} />
-          <text className="trace-label" x={START.x} y={START.y + 5}>Başla</text>
+          <text className="trace-label" x={START.x} y={START.y + 5}>{t.start}</text>
           <circle className="trace-end" cx={END.x} cy={END.y} r={TRACE.startRadius} />
-          <text className="trace-label" x={END.x} y={END.y + 5}>Bitiş</text>
+          <text className="trace-label" x={END.x} y={END.y + 5}>{t.end}</text>
         </svg>
       </MouseArena>
       {off && (
         <p className="callout callout-warning mouse-off-path" role="status">
-          Yoldan biraz uzaklaştınız; çizgiye dönüp devam edin. Test sürüyor.
+          {t.off}
         </p>
       )}
     </div>

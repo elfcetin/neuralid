@@ -2,8 +2,11 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, test, vi } from 'vitest';
+import LanguageProvider from '../i18n/LanguageProvider';
 import SiteApp from './SiteApp';
-import { SYNTHETIC_NOTE } from './StatsPanel';
+import { STATS_TEXT } from './statsText';
+
+const SYNTHETIC_NOTE = STATS_TEXT.tr.synthetic;
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 let root;
@@ -48,11 +51,11 @@ function stubStats(response) {
 
 const ok = (body) => new Response(JSON.stringify(body), { status: 200 });
 
-async function render() {
+async function render(initial) {
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
-  await act(async () => root.render(<SiteApp />));
+  await act(async () => root.render(<LanguageProvider initial={initial}><SiteApp /></LanguageProvider>));
   await act(async () => {});
 }
 
@@ -140,4 +143,22 @@ test('hata: mesaj ve "Tekrar dene"', async () => {
   await act(async () => container.querySelector('.stats-retry').click());
   await act(async () => {});
   expect(container.querySelectorAll('.stats-tile')).toHaveLength(4);
+});
+
+test('İngilizce: başlık, sayı biçimi ve grafik metinleri İngilizce; düğme Türkçeye döner', async () => {
+  stubStats(ok(STATS));
+  await render('en');
+  expect(container.querySelector('h1').textContent).toBe('Create your behavioural signature');
+  expect(document.documentElement.lang).toBe('en');
+  const tiles = [...container.querySelectorAll('.stats-tile')].map((t) => t.querySelector('.stats-tile-value').textContent);
+  expect(tiles).toEqual(['12', '64', '85%', '75%']);
+  expect(text()).toContain('85% identity verified · 10% suspicious · 5% rejected');
+  expect(text()).toContain('Source: real participants in the study.');
+  expect(text()).not.toContain('Gerçek kullanıcı');
+  const toggle = container.querySelector('.lang-toggle');
+  expect(toggle.textContent).toBe('TR');
+  await act(async () => toggle.click());
+  expect(container.querySelector('h1').textContent).toBe('Davranışsal imzanızı oluşturun');
+  expect(localStorage.getItem('neuralid-lang')).toBe('tr');
+  localStorage.removeItem('neuralid-lang');
 });

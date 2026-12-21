@@ -3,9 +3,10 @@ import { EventType } from '../../logging/EventType';
 import { createEvent } from '../../logging/InteractionEvent';
 import { Logger } from '../../logging/Logger';
 import { useEventCapture } from '../../logging/useEventCapture';
+import { useText } from '../../i18n/language';
 import { KeyboardIcon } from '../../ui/icons';
 import TestFrame from '../ui/TestFrame';
-import { PARAGRAPH_FIELD, RESET_MARKER, TURKISH_Q_NOTE, compareTyped, offersRetry } from './paragraph';
+import { PARAGRAPH_FIELD, RESET_MARKER, compareTyped, offersRetry } from './paragraph';
 
 /**
  * Tasarlanmış paragraf yazma testi (PARAGRAPH). Paragraf sunucudan gelir (segment açılınca content;
@@ -20,7 +21,47 @@ import { PARAGRAPH_FIELD, RESET_MARKER, TURKISH_Q_NOTE, compareTyped, offersRetr
  *   alan yeniden açılıp odaklanınca FOCUS "paragraph" gelir.
  * - Ölçümü etkileyecek animasyon ya da gecikme yok.
  */
-function ParagraphTest({ content, index = 1, total = 1, busy, onComplete }) {
+// Klavye notu içeriğin diline göre: Türkçe paragraf Türkçe Q ister (kategoriler karakterden), İngilizce
+// paragrafta kategoriler fiziksel tuştan hesaplanır, her düzen olur (backend PhysicalKeyboard)
+const TEXT = {
+  tr: {
+    title: 'Paragraf yazma',
+    intro: <>Birazdan kısa bir paragraf göreceksiniz. Onu altındaki kutuya, <strong>her zamanki hızınızda</strong> yazın.</>,
+    keyboard: { tr: 'Bu test Türkçe Q klavye gerektirir.', en: 'Paragraf İngilizce; her klavye düzeni olur. Her oturumda aynı klavyeyi kullanın.' },
+    rules: [
+      'Hız yarışı değil; acele etmeyin, yavaşlamaya da çalışmayın.',
+      'Hata yaparsanız düzeltebilirsiniz; düzeltmeden devam etmek de sorun değil.',
+      'Kopyalayıp yapıştırmayın. Paragrafın sonuna gelince “Devam”a basın.',
+    ],
+    missing: 'Paragraf metni sunucudan gelmedi. “Devam” ile bu testi geçebilirsiniz.',
+    accuracy: (pct) => <>Yazdığınız metnin doğruluğu <strong>%{pct}</strong>. Sorun değil; isterseniz paragrafı bir kez baştan yazabilirsiniz. Ya da “Devam” ile geçebilirsiniz.</>,
+    retry: 'Baştan yaz',
+    targetLabel: 'Yazılacak paragraf',
+    inputLabel: 'Yazdığınız metin',
+    progress: (typed, totalChars) => `${typed}/${totalChars} karakter`,
+    errors: (n) => ` · ${n} farklı karakter`,
+  },
+  en: {
+    title: 'Paragraph typing',
+    intro: <>You will see a short paragraph. Type it into the box below <strong>at your normal speed</strong>.</>,
+    keyboard: { tr: 'This test requires a Turkish Q keyboard.', en: 'The paragraph is in English; any keyboard layout works. Use the same keyboard in every session.' },
+    rules: [
+      'It is not a race; don’t rush, and don’t try to slow down either.',
+      'You can correct mistakes; carrying on without correcting is fine too.',
+      'Don’t copy and paste. When you reach the end of the paragraph, press “Continue”.',
+    ],
+    missing: 'The paragraph text did not arrive from the server. You can skip this test with “Continue”.',
+    accuracy: (pct) => <>Your text was <strong>{pct}%</strong> accurate. That’s fine; you can type the paragraph again once if you like, or skip with “Continue”.</>,
+    retry: 'Type it again',
+    targetLabel: 'Paragraph to type',
+    inputLabel: 'Your text',
+    progress: (typed, totalChars) => `${typed}/${totalChars} characters`,
+    errors: (n) => ` · ${n} different ${n === 1 ? 'character' : 'characters'}`,
+  },
+};
+
+function ParagraphTest({ content, language, index = 1, total = 1, busy, onComplete }) {
+  const t = useText(TEXT);
   const areaRef = useEventCapture(Logger.getInstance());
   const [value, setValue] = useState('');
   const [retried, setRetried] = useState(false);
@@ -35,25 +76,19 @@ function ParagraphTest({ content, index = 1, total = 1, busy, onComplete }) {
 
   const instructions = (
     <>
-      <p>
-        Birazdan kısa bir paragraf göreceksiniz. Onu altındaki kutuya, <strong>her zamanki hızınızda</strong> yazın.
-      </p>
+      <p>{t.intro}</p>
       <p className="callout callout-info paragraph-keyboard-note" role="note">
         <span className="callout-icon" aria-hidden="true"><KeyboardIcon size={18} /></span>
-        <strong>{TURKISH_Q_NOTE}</strong>
+        <strong>{t.keyboard[language === 'en' ? 'en' : 'tr']}</strong>
       </p>
-      <ul>
-        <li>Hız yarışı değil; acele etmeyin, yavaşlamaya da çalışmayın.</li>
-        <li>Hata yaparsanız düzeltebilirsiniz; düzeltmeden devam etmek de sorun değil.</li>
-        <li>Kopyalayıp yapıştırmayın. Paragrafın sonuna gelince “Devam”a basın.</li>
-      </ul>
+      <ul>{t.rules.map((rule) => <li key={rule}>{rule}</li>)}</ul>
     </>
   );
 
   return (
     <div ref={areaRef}>
       <TestFrame
-        title="Paragraf yazma"
+        title={t.title}
         instructions={instructions}
         index={index}
         total={total}
@@ -62,21 +97,15 @@ function ParagraphTest({ content, index = 1, total = 1, busy, onComplete }) {
         onContinue={onComplete}
       >
         {missing ? (
-          <p className="callout callout-danger" role="alert">
-            Paragraf metni sunucudan gelmedi. “Devam” ile bu testi geçebilirsiniz.
-          </p>
+          <p className="callout callout-danger" role="alert">{t.missing}</p>
         ) : (
           <>
-            <ParagraphInput key={retried ? 'retry' : 'first'} result={result} value={value} onChange={setValue} />
+            <ParagraphInput key={retried ? 'retry' : 'first'} result={result} value={value} onChange={setValue} t={t}
+              lang={language === 'en' ? 'en' : 'tr'} />
             {offersRetry(result, retried) && (
               <div className="callout callout-warning paragraph-retry" role="status">
-                <p>
-                  Yazdığınız metnin doğruluğu <strong>%{Math.round(result.accuracy * 100)}</strong>. Sorun değil;
-                  isterseniz paragrafı bir kez baştan yazabilirsiniz. Ya da “Devam” ile geçebilirsiniz.
-                </p>
-                <button type="button" className="btn btn-ghost" onClick={handleRetry} disabled={busy}>
-                  Baştan yaz
-                </button>
+                <p>{t.accuracy(Math.round(result.accuracy * 100))}</p>
+                <button type="button" className="btn btn-ghost" onClick={handleRetry} disabled={busy}>{t.retry}</button>
               </div>
             )}
           </>
@@ -87,7 +116,8 @@ function ParagraphTest({ content, index = 1, total = 1, busy, onComplete }) {
 }
 
 // Yalnızca test başladıktan sonra bağlanır: odak burada verilir ki FOCUS olayı (alan işareti) yakalansın
-function ParagraphInput({ result, value, onChange }) {
+// lang: paragrafın dili (ekran okuyucu doğru telaffuz etsin)
+function ParagraphInput({ result, value, onChange, t, lang }) {
   const inputRef = useRef(null);
   useEffect(() => {
     inputRef.current?.focus();
@@ -99,13 +129,13 @@ function ParagraphInput({ result, value, onChange }) {
 
   return (
     <div className="paragraph-test">
-      <p className="paragraph-target" aria-label="Yazılacak paragraf" data-testid="paragraph-target"
+      <p className="paragraph-target" aria-label={t.targetLabel} data-testid="paragraph-target" lang={lang}
         onCopy={(e) => e.preventDefault()} onCut={(e) => e.preventDefault()}>
         {result.marks.map((m, i) => (
           <span key={i} className="paragraph-char" data-state={m.state}>{m.ch}</span>
         ))}
       </p>
-      <label className="field-label" htmlFor={PARAGRAPH_FIELD}>Yazdığınız metin</label>
+      <label className="field-label" htmlFor={PARAGRAPH_FIELD}>{t.inputLabel}</label>
       <textarea
         ref={inputRef}
         id={PARAGRAPH_FIELD}
@@ -125,8 +155,8 @@ function ParagraphInput({ result, value, onChange }) {
         aria-describedby="paragraph-progress"
       />
       <p id="paragraph-progress" className="field-hint paragraph-progress">
-        {result.typed}/{result.total} karakter
-        {result.errors > 0 && <> · {result.errors} farklı karakter</>}
+        {t.progress(result.typed, result.total)}
+        {result.errors > 0 && t.errors(result.errors)}
       </p>
     </div>
   );

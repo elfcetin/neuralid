@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useText } from '../../../i18n/language';
 import MouseArena from './MouseArena';
 import MouseTestFrame from './MouseTestFrame';
 import { SLIDER, SLIDER_ARENA, SLIDER_TARGETS, distance, inConfirm, sliderValue, sliderX } from './mouse';
@@ -11,28 +12,48 @@ import { MouseEventType } from './recorder';
  * Hedefler herkes için aynı sırada (mouse.js SLIDER_TARGETS). Tutamaç ve "Tamam" tarayıcının kendi denetimleri
  * değil: boyutu ve davranışı her tarayıcıda aynı olsun, basışları alan kaydetsin diye çizilir.
  */
+const TEXT = {
+  tr: {
+    title: 'Kaydırıcı',
+    intro: <>Her denemede bir <strong>hedef değer</strong> göreceksiniz. Yuvarlak tutamacı fareyle tutup sürükleyin, hedef değere getirip bırakın, sonra <strong>Tamam</strong>a basın.</>,
+    rules: (n) => [`${n} deneme var. Bıraktıktan sonra isterseniz yeniden tutup düzeltebilirsiniz.`, 'Tam tutturamazsanız sorun değil; her zamanki gibi kullanın.'],
+    done: 'Tamamlandı. “Devam” ile geçebilirsiniz.',
+    progress: (i, n) => `Deneme ${i}/${n}`,
+    area: 'Kaydırıcı alanı',
+    target: 'Hedef değer:',
+    value: 'Değer',
+    ok: 'Tamam',
+  },
+  en: {
+    title: 'Slider',
+    intro: <>In each trial you will see a <strong>target value</strong>. Grab the round handle with the mouse, drag it to the target value and release, then press <strong>OK</strong>.</>,
+    rules: (n) => [`There are ${n} trials. After releasing, you can grab the handle again to adjust it.`, 'If you can’t hit it exactly, that’s fine; use it as you normally would.'],
+    done: 'Done. You can move on with “Continue”.',
+    progress: (i, n) => `Trial ${i}/${n}`,
+    area: 'Slider area',
+    target: 'Target value:',
+    value: 'Value',
+    ok: 'OK',
+  },
+};
+
 function SliderTest({ index, total, busy, askDevice = false, onComplete }) {
+  const t = useText(TEXT);
   return (
-    <MouseTestFrame task="MOUSE_SLIDER" title="Kaydırıcı" index={index} total={total} busy={busy}
+    <MouseTestFrame task="MOUSE_SLIDER" title={t.title} index={index} total={total} busy={busy}
       askDevice={askDevice} onComplete={onComplete}
       instructions={(
         <>
-          <p>
-            Her denemede bir <strong>hedef değer</strong> göreceksiniz. Yuvarlak tutamacı fareyle tutup sürükleyin,
-            hedef değere getirip bırakın, sonra <strong>Tamam</strong>a basın.
-          </p>
-          <ul>
-            <li>{SLIDER_TARGETS.length} deneme var. Bıraktıktan sonra isterseniz yeniden tutup düzeltebilirsiniz.</li>
-            <li>Tam tutturamazsanız sorun değil; her zamanki gibi kullanın.</li>
-          </ul>
+          <p>{t.intro}</p>
+          <ul>{t.rules(SLIDER_TARGETS.length).map((rule) => <li key={rule}>{rule}</li>)}</ul>
         </>
       )}>
-      {(ctx) => <SliderBoard {...ctx} />}
+      {(ctx) => <SliderBoard {...ctx} t={t} />}
     </MouseTestFrame>
   );
 }
 
-function SliderBoard({ recorder, device, onDone }) {
+function SliderBoard({ recorder, device, onDone, t }) {
   const [trial, setTrial] = useState(0);
   const [value, setValue] = useState(SLIDER.min);
   const [dragging, setDragging] = useState(false);
@@ -88,22 +109,22 @@ function SliderBoard({ recorder, device, onDone }) {
   return (
     <div className="mouse-test">
       <p className="mouse-status" aria-live="polite">
-        {done ? 'Tamamlandı. “Devam” ile geçebilirsiniz.' : `Deneme ${trial + 1}/${SLIDER_TARGETS.length}`}
+        {done ? t.done : t.progress(trial + 1, SLIDER_TARGETS.length)}
       </p>
-      <MouseArena recorder={recorder} size={SLIDER_ARENA} device={device} label="Kaydırıcı alanı"
+      <MouseArena recorder={recorder} size={SLIDER_ARENA} device={device} label={t.area}
         onDown={handleDown} onMove={handleMove} onUp={handleUp}>
-        {!done && <p className="slider-target" data-testid="slider-target">Hedef değer: <strong>{target}</strong></p>}
+        {!done && <p className="slider-target" data-testid="slider-target">{t.target} <strong>{target}</strong></p>}
         <div className="slider-track" style={{ left: SLIDER.trackLeft, width: SLIDER.trackRight - SLIDER.trackLeft, top: SLIDER.y - 3 }} />
         <span className="slider-end" style={{ left: SLIDER.trackLeft - 40, top: SLIDER.y - 10 }}>{SLIDER.min}</span>
         <span className="slider-end" style={{ left: SLIDER.trackRight + 16, top: SLIDER.y - 10 }}>{SLIDER.max}</span>
         <span className="slider-value" data-testid="slider-value" style={{ left: thumbX - 30, top: SLIDER.y - 52 }}>{value}</span>
         <div className="slider-thumb" data-testid="slider-thumb" data-dragging={dragging || undefined}
-          role="slider" aria-label="Değer" aria-valuemin={SLIDER.min} aria-valuemax={SLIDER.max} aria-valuenow={value}
+          role="slider" aria-label={t.value} aria-valuemin={SLIDER.min} aria-valuemax={SLIDER.max} aria-valuenow={value}
           style={{ left: thumbX - SLIDER.thumb / 2, top: SLIDER.y - SLIDER.thumb / 2, width: SLIDER.thumb, height: SLIDER.thumb }} />
         {!done && (
           <div className="slider-confirm" data-testid="slider-confirm" role="button" aria-disabled={!released}
             style={{ left: SLIDER.confirm.x, top: SLIDER.confirm.y, width: SLIDER.confirm.width, height: SLIDER.confirm.height }}>
-            Tamam
+            {t.ok}
           </div>
         )}
       </MouseArena>

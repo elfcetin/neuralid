@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useText } from '../../../i18n/language';
 import MouseArena from './MouseArena';
 import MouseTestFrame from './MouseTestFrame';
 import { ARENA, TARGETS, isHit } from './mouse';
@@ -9,28 +10,42 @@ import { MouseEventType } from './recorder';
  * (pointerdown, hedefin içinde) görünür. Sıra, boyut ve uzaklıklar herkes için aynı (mouse.js TARGETS).
  * Hedefin dışına basmak kaçırma olarak kaydedilir, hedef yerinde kalır.
  */
+const TEXT = {
+  tr: {
+    title: 'Hedef tıklama',
+    intro: (n) => <>Alanda sırayla <strong>{n} daire</strong> belirecek. Her daireye <strong>hızlı ve doğru</strong> tıklayın; tıkladığınız anda sıradaki belirir.</>,
+    rules: ['İlk daire alanın ortasında: oradan başlayın.', 'Iskalarsanız sorun değil; daire yerinde kalır, yeniden tıklayın.'],
+    done: 'Tamamlandı. “Devam” ile geçebilirsiniz.',
+    progress: (i, n) => `Hedef ${i}/${n}`,
+    area: 'Hedef tıklama alanı',
+  },
+  en: {
+    title: 'Target clicking',
+    intro: (n) => <><strong>{n} circles</strong> will appear in the area one after another. Click each circle <strong>quickly and accurately</strong>; the next one appears as soon as you click.</>,
+    rules: ['The first circle is in the middle of the area: start from there.', 'If you miss, that’s fine; the circle stays where it is, click it again.'],
+    done: 'Done. You can move on with “Continue”.',
+    progress: (i, n) => `Target ${i}/${n}`,
+    area: 'Target clicking area',
+  },
+};
+
 function TargetTest({ index, total, busy, askDevice = true, onComplete }) {
+  const t = useText(TEXT);
   return (
-    <MouseTestFrame task="MOUSE_TARGET" title="Hedef tıklama" index={index} total={total} busy={busy}
+    <MouseTestFrame task="MOUSE_TARGET" title={t.title} index={index} total={total} busy={busy}
       askDevice={askDevice} onComplete={onComplete}
       instructions={(
         <>
-          <p>
-            Alanda sırayla <strong>{TARGETS.length} daire</strong> belirecek. Her daireye{' '}
-            <strong>hızlı ve doğru</strong> tıklayın; tıkladığınız anda sıradaki belirir.
-          </p>
-          <ul>
-            <li>İlk daire alanın ortasında: oradan başlayın.</li>
-            <li>Iskalarsanız sorun değil; daire yerinde kalır, yeniden tıklayın.</li>
-          </ul>
+          <p>{t.intro(TARGETS.length)}</p>
+          <ul>{t.rules.map((rule) => <li key={rule}>{rule}</li>)}</ul>
         </>
       )}>
-      {(ctx) => <TargetBoard {...ctx} />}
+      {(ctx) => <TargetBoard {...ctx} t={t} />}
     </MouseTestFrame>
   );
 }
 
-function TargetBoard({ recorder, device, onDone }) {
+function TargetBoard({ recorder, device, onDone, t }) {
   const [current, setCurrent] = useState(0);
   const done = current >= TARGETS.length;
   // Alanın efekti (MOUSE_DEVICE) önce çalışır: ilk hedef ondan sonra kaydedilir
@@ -53,9 +68,9 @@ function TargetBoard({ recorder, device, onDone }) {
   return (
     <div className="mouse-test">
       <p className="mouse-status" aria-live="polite">
-        {done ? 'Tamamlandı. “Devam” ile geçebilirsiniz.' : `Hedef ${current + 1}/${TARGETS.length}`}
+        {done ? t.done : t.progress(current + 1, TARGETS.length)}
       </p>
-      <MouseArena recorder={recorder} size={ARENA} device={device} label="Hedef tıklama alanı" onDown={handleDown}>
+      <MouseArena recorder={recorder} size={ARENA} device={device} label={t.area} onDown={handleDown}>
         {!done && (
           <div className="mouse-target" data-testid="mouse-target" data-index={current}
             style={{ left: target.x - target.d / 2, top: target.y - target.d / 2, width: target.d, height: target.d }} />

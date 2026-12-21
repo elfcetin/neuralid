@@ -138,7 +138,7 @@ async function finish() {
 }
 
 const listStates = () => [...document.querySelectorAll('.test-list li')]
-  .map((li) => `${li.querySelector('.test-step-name').textContent} · ${li.dataset.state}`);
+  .map((li) => `${li.querySelector('.test-step-name').textContent} · ${li.querySelector('.test-step-state').textContent}`);
 
 test('tema düğmesi temayı değiştirir ve seçimi saklar; sunucuya istek gitmez', async () => {
   const server = installFakeServer({ password: PASSWORD });

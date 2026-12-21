@@ -1,9 +1,12 @@
 package neuralid.backend.service.bank;
 
+import neuralid.backend.db.BankAccount;
+import neuralid.backend.db.BankAccountRepository;
 import neuralid.backend.db.BankMode;
 import neuralid.backend.db.BankSession;
 import neuralid.backend.db.BankSessionRepository;
 import neuralid.backend.db.BankSessionStatus;
+import neuralid.backend.db.ContentLanguage;
 import neuralid.backend.db.ParticipantRepository;
 import neuralid.backend.db.SessionStatus;
 import neuralid.backend.db.TaskRepository;
@@ -36,17 +39,20 @@ public class BankSessionService {
     private final TaskSessionRepository taskSessionRepository;
     private final TaskRepository taskRepository;
     private final ParticipantRepository participantRepository;
+    private final BankAccountRepository accountRepository;
     private final BatteryPlan plan;
 
     public BankSessionService(BankSessionRepository bankSessionRepository,
                               TaskSessionRepository taskSessionRepository,
                               TaskRepository taskRepository,
                               ParticipantRepository participantRepository,
+                              BankAccountRepository accountRepository,
                               BatteryPlan plan) {
         this.bankSessionRepository = bankSessionRepository;
         this.taskSessionRepository = taskSessionRepository;
         this.taskRepository = taskRepository;
         this.participantRepository = participantRepository;
+        this.accountRepository = accountRepository;
         this.plan = plan;
     }
 
@@ -157,8 +163,11 @@ public class BankSessionService {
         }
     }
 
+    // Görev hesabın içerik dilinde (V14): paragraf ve Stroop o dilin sürümü, diğer testler ortak
     private TaskSession openSegment(BankSession session, TaskType type) {
-        var task = taskRepository.findFirstByTaskTypeAndActiveTrue(type)
+        ContentLanguage language = accountRepository.findById(session.getAccountId())
+                .map(BankAccount::getLanguage).orElse(ContentLanguage.TR);
+        var task = taskRepository.findActive(type, language)
                 .orElseThrow(() -> new TaskNotFoundException(type));
         // Segment her zaman hesap sahibine yazılır; klavyedeki kişi bank_session.actor_id'de
         var owner = participantRepository.getReferenceById(session.getAccountId());

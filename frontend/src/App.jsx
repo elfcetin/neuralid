@@ -3,6 +3,7 @@ import { sendBufferedEvents } from './logging/EventBuffer';
 import { Logger } from './logging/Logger';
 import * as bankApi from './services/bankApi';
 import { errorMessage } from './bank/errors';
+import { useLang, useText } from './i18n/language';
 import { Mode, Screen, modeFromSearch, nextTest, routeAfterSegment, segmentLabel } from './bank/flow';
 import { RECORDS_OWN_EVENTS, TEST_COMPONENTS } from './bank/tests';
 import { toLogEvents } from './bank/tests/mouse/recorder';
@@ -20,8 +21,22 @@ import './bank/bank.css';
 // kaydedilir, akış hiç kesilmez. Sayfa yüklenirken bir kez okunur.
 const MODE = modeFromSearch(window.location.search);
 
-const INCOMPATIBLE_SERVER = 'Sunucu bu arayüzün sürümüyle uyumsuz (giriş cevabında test listesi yok). '
-  + 'Backend güncel kodla yeniden başlatılmalı.';
+const TEXT = {
+  tr: {
+    incompatible: 'Sunucu bu arayüzün sürümüyle uyumsuz (giriş cevabında test listesi yok). '
+      + 'Backend güncel kodla yeniden başlatılmalı.',
+    noUi: (name) => `Bu test için arayüz yok: ${name}`,
+    errorTitle: 'Bir sorun oluştu',
+    back: 'Başa dön',
+  },
+  en: {
+    incompatible: 'The server does not match this version of the app (no test list in the sign-in response). '
+      + 'The backend must be restarted with the current code.',
+    noUi: (name) => `There is no interface for this test: ${name}`,
+    errorTitle: 'Something went wrong',
+    back: 'Back to start',
+  },
+};
 
 const INITIAL = {
   screen: Screen.WELCOME,
@@ -35,6 +50,7 @@ const INITIAL = {
   completedTests: 0,
   segmentSessionId: null, // açık test segmenti
   segmentContent: null,   // açık testin içeriği (segment açılış cevabındaki content; ör. paragraf)
+  segmentLanguage: null,  // içeriğin dili ("tr" / "en", hesaba bağlı; dilden bağımsız testlerde null)
   verdict: null,          // yalnızca demo: son kapanan segmentin kararı (bitişte demo sonucu)
   challenge: null,        // SMS ekranının ilk kodu
   stepUpThen: null,       // SMS doğrulanınca gidilecek ekran
@@ -44,6 +60,8 @@ const INITIAL = {
 };
 
 function App() {
+  const t = useText(TEXT);
+  const { lang } = useLang();
   const [state, setState] = useState(INITIAL);
   const [busy, setBusy] = useState(false);
   // Çıkışta artar: önceki oturumdan hâlâ süren istekler sonuçlandığında state'e yazmasın
@@ -72,7 +90,7 @@ function App() {
     try {
       await task(isCurrent);
     } catch (err) {
-      if (isCurrent()) update({ error: errorMessage(err) });
+      if (isCurrent()) update({ error: errorMessage(err, lang) });
     } finally {
       if (isCurrent()) setBusy(false);
     }
@@ -102,11 +120,11 @@ function App() {
     if (route.screen === Screen.STEP_UP) {
       const challenge = await bankApi.startStepUp(bankSessionId);
       if (!isCurrent()) return;
-      update({ ...session, verdict, screen: Screen.STEP_UP, segmentSessionId: null, segmentContent: null, challenge, stepUpThen: route.then });
+      update({ ...session, verdict, screen: Screen.STEP_UP, segmentSessionId: null, segmentContent: null, segmentLanguage: null, challenge, stepUpThen: route.then });
       return;
     }
     update({
-      ...session, verdict, screen: route.screen, segmentSessionId: null, segmentContent: null,
+      ...session, verdict, screen: route.screen, segmentSessionId: null, segmentContent: null, segmentLanguage: null,
       challenge: null, stepUpThen: null,
     });
   }
@@ -127,7 +145,7 @@ function App() {
   function handleLoggedIn(result, username, events) {
     // Test listesi olmayan cevap eski bir backend'den gelir: boş batarya sanılıp oturum açık kalmasın
     if (!Array.isArray(result.tests)) {
-      update({ bankSessionId: result.bankSessionId, error: INCOMPATIBLE_SERVER });
+      update({ bankSessionId: result.bankSessionId, error: t.incompatible });
       return undefined;
     }
     return run(async (isCurrent) => {
@@ -153,15 +171,16 @@ function App() {
     const { bankSessionId, tests, completedTests } = state;
     const test = nextTest(tests, completedTests);
     if (!TEST_COMPONENTS[test]) {
-      update({ error: `Bu test için arayüz yok: ${segmentLabel(test)}` });
+      update({ error: t.noUi(segmentLabel(test, lang)) });
       return undefined;
     }
     return run(async (isCurrent) => {
-      const { sessionId, content } = await bankApi.startSegment(bankSessionId, test);
+      const { sessionId, content, language } = await bankApi.startSegment(bankSessionId, test);
       if (!isCurrent()) return;
       // Fare testleri olaylarını kendileri kaydeder; Logger'ın sıra numaraları onlarınkiyle çakışmasın
       if (!RECORDS_OWN_EVENTS.has(test)) Logger.getInstance().startSession(sessionId, bankApi.syncEvents);
-      update({ screen: Screen.TEST, segmentSessionId: sessionId, segmentContent: content ?? null });
+      update({ screen: Screen.TEST, segmentSessionId: sessionId, segmentContent: content ?? null,
+        segmentLanguage: language ?? null });
     });
   }
 
@@ -231,11 +250,11 @@ function App() {
     content = (
       <section className="panel" role="alert" aria-labelledby="error-title">
         <header className="panel-head">
-          <h2 id="error-title">Bir sorun oluştu</h2>
+          <h2 id="error-title">{t.errorTitle}</h2>
         </header>
         <p className="callout callout-danger">{state.error}</p>
         <div className="panel-actions">
-          <button type="button" className="btn btn-primary btn-lg" onClick={handleReset}>Başa dön</button>
+          <button type="button" className="btn btn-primary btn-lg" onClick={handleReset}>{t.back}</button>
         </div>
       </section>
     );
@@ -285,7 +304,8 @@ function App() {
       case Screen.TEST: {
         const Test = TEST_COMPONENTS[next];
         content = Test ? (
-          <Test content={state.segmentContent} index={state.completedTests + 1} total={state.tests.length}
+          <Test content={state.segmentContent} language={state.segmentLanguage}
+            index={state.completedTests + 1} total={state.tests.length}
             busy={busy} onComplete={handleTestComplete} />
         ) : null;
         break;

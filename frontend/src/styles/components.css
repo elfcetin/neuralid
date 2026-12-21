@@ -222,6 +222,37 @@
   box-shadow: var(--nid-focus-ring);
 }
 
+.lang-toggle {
+  display: inline-grid;
+  place-items: center;
+  min-width: 36px;
+  height: 36px;
+  padding: 0 var(--nid-space-2, 8px);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--nid-text-muted);
+  background: var(--nid-surface);
+  border: 1px solid var(--nid-border);
+  border-radius: var(--nid-radius-pill);
+  cursor: pointer;
+  transition: color var(--nid-duration-fast) var(--nid-ease),
+    border-color var(--nid-duration-fast) var(--nid-ease),
+    background-color var(--nid-duration-fast) var(--nid-ease);
+}
+
+.lang-toggle:hover {
+  color: var(--nid-primary);
+  border-color: var(--nid-border-strong);
+  background: var(--nid-primary-soft);
+}
+
+.lang-toggle:focus-visible {
+  outline: none;
+  box-shadow: var(--nid-focus-ring);
+}
+
 /* ---------- Karşılama ---------- */
 .welcome {
   display: flex;

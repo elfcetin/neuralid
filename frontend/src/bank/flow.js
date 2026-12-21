@@ -56,6 +56,17 @@ export const ACTION_LABELS = Object.freeze({
   BLOCK: 'Reddedildi',
 });
 
+const ACTION_LABELS_EN = Object.freeze({
+  ALLOW: 'Identity verified',
+  STEP_UP: 'Suspicious',
+  BLOCK: 'Rejected',
+});
+
+// Arayüz dilinde karar adı (analist paneli Türkçe kalır: ACTION_LABELS)
+export function actionLabel(action, lang = 'tr') {
+  return (lang === 'en' ? ACTION_LABELS_EN : ACTION_LABELS)[action];
+}
+
 // Segment (TaskType) adları. Yeni test eklenince buraya da adı yazılır. DASHBOARD ve TRANSFER eski
 // NeuralBank oturumları analist panelinde okunabilsin diye duruyor.
 export const SEGMENT_LABELS = Object.freeze({
@@ -70,6 +81,18 @@ export const SEGMENT_LABELS = Object.freeze({
   TRANSFER: 'Transfer (eski)',
 });
 
-export function segmentLabel(segment) {
-  return SEGMENT_LABELS[segment] ?? segment;
+const SEGMENT_LABELS_EN = Object.freeze({
+  LOGIN: 'Sign-in',
+  PARAGRAPH: 'Paragraph typing',
+  MOUSE_TARGET: 'Target clicking',
+  MOUSE_SLIDER: 'Slider',
+  MOUSE_TRACE: 'Line tracing',
+  DIGIT_CODE: 'Code entry',
+  STROOP: 'Stroop',
+  DASHBOARD: 'Home (legacy)',
+  TRANSFER: 'Transfer (legacy)',
+});
+
+export function segmentLabel(segment, lang = 'tr') {
+  return (lang === 'en' ? SEGMENT_LABELS_EN : SEGMENT_LABELS)[segment] ?? segment;
 }

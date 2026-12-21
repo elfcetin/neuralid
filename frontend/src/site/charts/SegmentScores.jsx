@@ -1,5 +1,7 @@
 import { useId } from 'react';
 import { useWidth } from './useWidth';
+import { useText } from '../../i18n/language';
+import { STATS_TEXT } from '../statsText';
 
 const BAR = 12;
 const ROW = 26;
@@ -10,6 +12,7 @@ const HEAD = 24;
  * Eşiğin altı profile uyumlu sayılır. segments: [{ key, label, rows: [{ key, label, className, value|null }] }]
  */
 function SegmentScores({ segments, threshold }) {
+  const tx = useText(STATS_TEXT);
   const [ref, width] = useWidth();
   const id = useId();
   const labelW = width < 420 ? 96 : 128;
@@ -25,7 +28,7 @@ function SegmentScores({ segments, threshold }) {
   return (
     <figure className="chart" ref={ref}>
       <svg width={width} height={height} role="img" aria-labelledby={`${id}-t`}>
-        <title id={`${id}-t`}>Test başına ortalama davranış skoru; eşik {threshold}</title>
+        <title id={`${id}-t`}>{tx.segmentChartTitle(threshold)}</title>
         {segments.map((segment, si) => {
           const y0 = offsets[si];
           return (
@@ -43,11 +46,11 @@ function SegmentScores({ segments, threshold }) {
                           <rect className={`chart-bar ${row.className}`} x={labelW} y={y} width={Math.max(2, x(row.value) - labelW)}
                             height={BAR} rx={BAR / 2} />
                           <text className="chart-value" x={width} y={y + BAR / 2} dy="0.32em" textAnchor="end">
-                            {row.value.toLocaleString('tr-TR', { maximumFractionDigits: 2 })}
+                            {row.value.toLocaleString(tx.locale, { maximumFractionDigits: 2 })}
                           </text>
                         </>
                       )
-                      : <text className="chart-muted" x={labelW + 8} y={y + BAR / 2} dy="0.32em">5 kişiden az, gösterilmiyor</text>}
+                      : <text className="chart-muted" x={labelW + 8} y={y + BAR / 2} dy="0.32em">{tx.fewPeople}</text>}
                   </g>
                 );
               })}
@@ -59,14 +62,13 @@ function SegmentScores({ segments, threshold }) {
         </g>
       </svg>
       <p className="chart-note">
-        Kesikli çizgi doğrulama eşiği ({threshold.toLocaleString('tr-TR')}): skor bunun altındaysa davranış
-        hesabın profiline uyumlu sayılır. Düşük skor = profile yakın.
+        {tx.thresholdNote(threshold.toLocaleString(tx.locale))}
       </p>
       <table className="visually-hidden">
-        <caption>Test başına ortalama davranış skoru</caption>
+        <caption>{tx.segmentCaption}</caption>
         <tbody>
           {segments.flatMap((s) => s.rows.map((r) => (
-            <tr key={`${s.key}-${r.key}`}><th scope="row">{s.label}, {r.label}</th><td>{r.value ?? 'gösterilmiyor'}</td></tr>
+            <tr key={`${s.key}-${r.key}`}><th scope="row">{s.label}, {r.label}</th><td>{r.value ?? tx.notShown}</td></tr>
           )))}
         </tbody>
       </table>
