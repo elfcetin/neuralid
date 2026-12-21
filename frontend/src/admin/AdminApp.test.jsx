@@ -244,6 +244,10 @@ test('oturum detayı segment segment skor, kural puanı, risk, aksiyon ve nedenl
   ]);
   // Toplam risk girişteki en yüksek değerde tutuldu: hangi segmentten geldiği nedenlerde
   expect(text()).toContain('En yüksek 598 En yüksek risk Giriş segmentinde: 598 korunuyor (bu segmentten sonra hesaplanan 412)');
+  // Girişteki sapma yalnızca giriş segmentinin nedenlerinde; sonraki segmentte tekrar etmez
+  const reasonBlocks = [...document.querySelectorAll('.admin-reasons')].map((d) => d.textContent);
+  expect(reasonBlocks.filter((t) => t.includes('Şifre yazma ritmi'))).toHaveLength(1);
+  expect(reasonBlocks.find((t) => t.startsWith('Transfer') || t.includes('En yüksek risk'))).not.toContain('Şifre yazma ritmi');
   expect(text()).toContain('Kural +350 Giriş: Şifre yazılmadı, yapıştırıldı');
   expect(text()).toContain('Karar yok.');
   expect(text()).toContain(SESSION.account);       // detayda tam kimlik

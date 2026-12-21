@@ -238,8 +238,8 @@ class RiskEngineTest {
     void featureReasonIsReadable() {
         RiskReason reason = RiskEngine.topFeatures(TaskType.LOGIN, scored(4.7), DEFAULTS.reasons()).getFirst();
         assertEquals("Şifre yazma ritmi", reason.label());
-        assertEquals("Şifre yazma ritmi: 212 ms, profilde 118 ms (4,7 MAD uzak)", reason.text());
-        assertEquals("Şifre yazma ritmi: 212 ms, profilde 118 ms (en az 10 MAD uzak)",
+        assertEquals("Şifre yazma ritmi: 212 ms, profil ortalaması 118 ms (4,7 MAD uzak)", reason.text());
+        assertEquals("Şifre yazma ritmi: 212 ms, profil ortalaması 118 ms (en az 10 MAD uzak)",
                 RiskEngine.topFeatures(TaskType.LOGIN, scored(10), DEFAULTS.reasons()).getFirst().text());
     }
 

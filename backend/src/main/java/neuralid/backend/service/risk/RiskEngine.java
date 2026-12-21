@@ -154,7 +154,7 @@ final class RiskEngine {
     private static RiskReason toReason(TaskType segment, ScaledManhattan.Contribution c) {
         String label = FeatureLabels.label(c.feature());
         boolean capped = c.contribution() >= ScaledManhattan.MAX_FEATURE_CONTRIBUTION;
-        String text = "%s: %s, profilde %s (%s%s MAD uzak)".formatted(label,
+        String text = "%s: %s, profil ortalaması %s (%s%s MAD uzak)".formatted(label,
                 FeatureLabels.value(c.feature(), c.value()), FeatureLabels.value(c.feature(), c.mean()),
                 capped ? "en az " : "", FeatureLabels.number(c.contribution(), 1));
         return RiskReason.feature(segment, c.feature(), label, c.contribution(), c.value(), c.mean(), text);

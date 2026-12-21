@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { deviceLabel, formatDateTime, formatScore, genuineLabel, segmentLabel, shortId } from './format.js';
+import { deviceLabel, formatDateTime, formatScore, genuineLabel, segmentLabel, sessionStatusLabel, shortId } from './format.js';
 
 test('kimlik ilk 8 karakterle kısaltılır', () => {
   expect(shortId('9b1e2f3a-0000-4000-8000-000000000001')).toBe('9b1e2f3a…');
@@ -34,4 +34,12 @@ test('fare testlerinin segment adları', () => {
   expect(segmentLabel('MOUSE_TRACE')).toBe('Çizgi takibi');
   expect(segmentLabel('DIGIT_CODE')).toBe('Kod girişi');
   expect(segmentLabel('STROOP')).toBe('Stroop');
+});
+
+test('oturum durumu: sunucu durdurduysa ya da DEMO son kararı BLOCK ise "Engellendi"', () => {
+  expect(sessionStatusLabel({ status: 'BLOCKED', mode: 'DEMO', finalAction: 'STEP_UP' })).toBe('Engellendi');
+  expect(sessionStatusLabel({ status: 'ACTIVE', mode: 'DEMO', finalAction: 'BLOCK' })).toBe('Engellendi');
+  expect(sessionStatusLabel({ status: 'COMPLETED', mode: 'DEMO', finalAction: 'BLOCK' })).toBe('Engellendi');
+  expect(sessionStatusLabel({ status: 'ACTIVE', mode: 'COLLECTION', finalAction: 'BLOCK' })).toBe('Açık');
+  expect(sessionStatusLabel({ status: 'ACTIVE', mode: 'DEMO', finalAction: 'ALLOW' })).toBe('Açık');
 });
