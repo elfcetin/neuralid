@@ -30,8 +30,18 @@ python3 -m venv .venv
 .venv/bin/python neuralbank_eval.py --behavior-threshold 3.0 --step-up-at 500 --min-attackers 3
 ```
 
-`export.sh` segment başına bir satır yazar: yalnızca **COLLECTION** oturumları, risk kararı olan
-ve **ENROLLING olmayan** segmentler. Sütunlar: `participant_id` (hesap sahibi), `actor`
+`export.sh` segment başına bir satır yazar: risk kararı olan ve **ENROLLING olmayan** segmentler, her iki
+modda (COLLECTION, DEMO); `in_profile` sütunu segmentin profili kuran oturumlardan biri olup olmadığını söyler.
+Başka bir veritabanı için `DB_NAME`, `DB_USER`, `OUT_FILE` ortam değişkenleri.
+
+`neuralbank_eval.py` mevcut bataryayı değerlendirir: `LOGIN`, `PARAGRAPH`, `DIGIT_CODE`, `MOUSE_TARGET`,
+`MOUSE_SLIDER`, `MOUSE_TRACE`, `STROOP` (davranış skoru) ve birleşik `SESSION` (toplam risk). Her kırılımda FAR,
+FRR, EER, ROC-AUC ve mevcut eşikte precision / recall / F1 (pozitif sınıf saldırgan). Varsayılan yalnızca
+COLLECTION; DEMO için `--modes COLLECTION,DEMO`. Profili kuran oturumlar (ENROLLING ya da `in_profile`)
+değerlendirmeye hiç girmez. Gerçek ve sentetik veri ayrı dosyalara yazılır (`neuralbank_eval_<kaynak>.*`);
+gerçek veride hesap ya da gerçek kullanıcı oturumu azsa tabloda **VERİ YETERSİZ** uyarısı çıkar.
+
+Aşağıdaki eski açıklama LOGIN / DASHBOARD / TRANSFER içindir; kırılımlar artık yukarıdaki gibidir. Sütunlar: `participant_id` (hesap sahibi), `actor`
 (klavyedeki kişi), `genuine`, `mode`, `bank_session_id`, `session_id`, `segment`, `submitted_at`,
 `profile_status`, `behavior_score`, `segment_risk`, `rule_points`, `risk_score`, `action`,
 `rules_fired`, `feature_names`, `features`. `load.py` bunları tipler (`genuine` → bool, skorlar →

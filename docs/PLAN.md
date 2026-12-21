@@ -84,7 +84,7 @@ LOGIN segmenti (kullanıcı adı + şifre, yalnızca kategori ve zamanlama, BCry
 - **Sınırlılık (imleç):** istemci imleç hareketini (ok tuşları, fareyle tıklama) ve seçip silmeyi ayrı kaydetmez. Hata ölçümleri (`errorsPer100` ve hizalamaya dayalı olanlar) yazmayı hep metnin sonunda varsayar: metnin ortasında yapılan bir düzeltme sonda yapılmış gibi izlenir, seçip silme tek silme sayılır. Şimdilik çözülmedi.
 - **Admin:** segment adı "Paragraf yazma"; oturum detayında özet: yakın / orta / uzak ortalama geçiş, uzak/yakın oranı, hata oranı (`segments[].summary`).
 - **Varsayılan olarak açık**, fare testleriyle birlikte (ağırlıklar yukarıda "Oturumun yapısı"). Yalnızca paragraf için: `neuralbank.battery.tests=PARAGRAPH`, `LOGIN=0.4`, `PARAGRAPH=0.6`, fare testleri `0`.
-- **Açık:** `analysis/neuralbank_eval.py` segment listesine `PARAGRAPH` henüz eklenmedi.
+- **Analiz:** `analysis/neuralbank_eval.py` mevcut bataryanın 7 testini ve birleşik `SESSION` riskini değerlendirir (algo-v2).
 
 ### Fare testleri (`MOUSE_TARGET`, `MOUSE_SLIDER`, `MOUSE_TRACE`)
 

@@ -1,16 +1,19 @@
 """NeuralBank: gerçek kullanıcı ile saldırgan arasında skor dağılımı, EER ve eşik.
 
-Girdi export.sh'nin CSV'si (load.load_vectors). Yalnızca COLLECTION oturumları ve ENROLLING
-olmayan segmentler kullanılır (export.sh zaten böyle süzer; burada da yeniden süzülür).
+Girdi export.sh'nin CSV'si (load.load_vectors). Yalnızca --modes'taki oturumlar (varsayılan COLLECTION;
+DEMO kararları uygulanmış, akış müdahaleyle değişmiş olabilir) ve ENROLLING olmayan segmentler kullanılır.
+Profil ile değerlendirme kesinlikle ayrıdır: profili kuran oturumlar (ENROLLING ya da export.sh'nin
+in_profile sütunu) değerlendirmeye girmez.
 
-Kırılımlar:
-  * LOGIN, DASHBOARD, TRANSFER: segmentin davranış skoru (Scaled Manhattan, behavior_score).
-    Skorlanamamış (UNSCORED, skor boş) segmentler atlanır.
-  * SESSION: oturumun toplam riski (0–1000) = son segmentinin birikimli risk_score'u. Kural
-    puanlarını da içerir.
+Kırılımlar (mevcut batarya):
+  * LOGIN, PARAGRAPH, DIGIT_CODE, MOUSE_TARGET, MOUSE_SLIDER, MOUSE_TRACE, STROOP: segmentin davranış skoru
+    (Scaled Manhattan, behavior_score). Skorlanamamış (UNSCORED, skor boş) segmentler atlanır.
+  * SESSION (birleşik): oturumun toplam riski (0–1000) = gönderilme sırasıyla son segmentinin birikimli
+    risk_score'u. Kural puanlarını da içerir.
 
 Pozitif sınıf saldırgandır; karar kuralı "skor ≥ eşik → reddet". FRR = reddedilen gerçek
-kullanıcı oranı, FAR = kabul edilen saldırgan oranı. EER ve eşiği verify.compute_eer ile,
+kullanıcı oranı, FAR = kabul edilen saldırgan oranı. Mevcut eşikte ayrıca precision (reddedilenlerin
+saldırgan oranı), recall (= 1 − FAR, yakalanan saldırgan) ve F1. EER ve eşiği verify.compute_eer ile,
 tüm hesaplar birlikte (pooled) hesaplanır: hesap başına saldırgan sayısı kişi başı EER için çok az.
 
 EER eşiği bir kalibrasyon önerisidir: segmentlerde neuralid.verification.threshold'un (segment
@@ -26,8 +29,10 @@ Kullanım:
   python neuralbank_eval.py                      # data/vectors.csv, yalnızca gerçek katılımcılar
   python neuralbank_eval.py --source synthetic   # yalnızca simüle katılımcılar
   python neuralbank_eval.py --source all         # hepsi
+  python neuralbank_eval.py --modes COLLECTION,DEMO   # DEMO oturumları da
   python neuralbank_eval.py --fake               # CSV olmadan bellekte sahte veriyle uçtan uca deneme
-Çıktılar out/ altında: neuralbank_eval.{csv,md}, neuralbank_roc.png, neuralbank_scores.png
+Çıktılar out/ altında, kaynağa göre ayrı: neuralbank_eval_<kaynak>.{csv,md}, neuralbank_roc_<kaynak>.png,
+neuralbank_scores_<kaynak>.png (kaynak: real, synthetic, all, fake)
 """
 from __future__ import annotations
 
@@ -43,15 +48,17 @@ from load import DEFAULT_CSV, load_vectors
 from verify import compute_eer
 
 OUT_DIR = Path(__file__).resolve().parent / "out"
-SEGMENTS = ("LOGIN", "DASHBOARD", "TRANSFER")
+SEGMENTS = ("LOGIN", "PARAGRAPH", "DIGIT_CODE", "MOUSE_TARGET", "MOUSE_SLIDER", "MOUSE_TRACE", "STROOP")
+MODES = ("COLLECTION", "DEMO")
 SESSION = "SESSION"
 SCOPES = (*SEGMENTS, SESSION)
 MIN_ATTACKERS = 3
 REQUIRED = ["participant_id", "actor", "genuine", "mode", "bank_session_id", "segment", "profile_status",
             "behavior_score", "risk_score"]
 
-# Referans kategorik palet (dataviz), kırılım başına sabit sıra
-SCOPE_COLORS = {"LOGIN": "#257de0", "DASHBOARD": "#f47230", "TRANSFER": "#00b894", SESSION: "#f2a600"}
+# Referans kategorik palet (dataviz, açık tema), kırılım başına sabit sıra
+SCOPE_COLORS = dict(zip(SCOPES, ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2",
+                                 "#ec4647")))
 GENUINE_COLOR, ATTACKER_COLOR = "#257de0", "#f47230"
 TEXT, MUTED, GRID = "#191919", "#666666", "#e5e5e5"
 
@@ -72,12 +79,26 @@ def filter_source(df: pd.DataFrame, source: str) -> pd.DataFrame:
     return df[synthetic if source == "synthetic" else ~synthetic]
 
 
-def select_rows(df: pd.DataFrame) -> pd.DataFrame:
-    """COLLECTION oturumlarının ENROLLING olmayan segmentleri."""
+def select_rows(df: pd.DataFrame, modes=("COLLECTION",)) -> pd.DataFrame:
+    """Seçilen modlardaki oturumların değerlendirme segmentleri: ENROLLING ve profili kuran (in_profile)
+    segmentler hariç."""
     missing = [c for c in REQUIRED if c not in df.columns]
     if missing:
         raise ValueError(f"NeuralBank sütunları eksik: {missing} (export.sh'nin yeni sürümüyle dışa aktarın)")
-    return df[(df["mode"] == "COLLECTION") & (df["profile_status"] != "ENROLLING")].copy()
+    unknown = set(modes) - set(MODES)
+    if unknown:
+        raise ValueError(f"Bilinmeyen mod: {sorted(unknown)}")
+    keep = df["mode"].isin(modes) & (df["profile_status"] != "ENROLLING")
+    if "in_profile" in df.columns:
+        keep &= ~df["in_profile"].astype(bool)
+    return df[keep].copy()
+
+
+def profile_overlap(df: pd.DataFrame) -> int:
+    """Profili kuran ama ENROLLING olmayan segment sayısı (0 olmalı; varsa değerlendirmeden atılır)."""
+    if "in_profile" not in df.columns:
+        return 0
+    return int((df["in_profile"].astype(bool) & (df["profile_status"] != "ENROLLING")).sum())
 
 
 def session_totals(df: pd.DataFrame) -> pd.DataFrame:
@@ -85,7 +106,11 @@ def session_totals(df: pd.DataFrame) -> pd.DataFrame:
     if df.empty:
         return pd.DataFrame(columns=["bank_session_id", "participant_id", "actor", "genuine", "risk_score",
                                      "last_segment", "n_segments"])
-    order = df["segment"].map({s: i for i, s in enumerate(SEGMENTS)}).fillna(len(SEGMENTS))
+    # Gönderilme sırası; zaman yoksa bataryadaki sıra
+    if "submitted_at" in df.columns:
+        order = df["submitted_at"]
+    else:
+        order = df["segment"].map({s: i for i, s in enumerate(SEGMENTS)}).fillna(len(SEGMENTS))
     ordered = df.assign(_order=order).sort_values(["bank_session_id", "_order"], kind="stable")
     grouped = ordered.groupby("bank_session_id", sort=False)
     last = grouped.tail(1).set_index("bank_session_id")
@@ -111,6 +136,19 @@ def scope_scores(df: pd.DataFrame, scope: str) -> pd.DataFrame:
 
 
 # --------------------------------------------------------------------------- metrikler
+
+def classification(genuine, attacker, threshold: float) -> dict[str, float]:
+    """Verilen eşikte pozitif sınıf (saldırgan) için precision, recall, F1. Tanımsızsa NaN."""
+    g, a = np.asarray(genuine, float), np.asarray(attacker, float)
+    tp = int(np.sum(a >= threshold))      # yakalanan saldırgan
+    fp = int(np.sum(g >= threshold))      # reddedilen gerçek kullanıcı
+    fn = int(np.sum(a < threshold))       # kabul edilen saldırgan
+    precision = tp / (tp + fp) if tp + fp else float("nan")
+    recall = tp / (tp + fn) if tp + fn else float("nan")
+    f1 = (2 * precision * recall / (precision + recall)
+          if not (np.isnan(precision) or np.isnan(recall)) and precision + recall > 0 else float("nan"))
+    return {"precision": precision, "recall": recall, "f1": f1}
+
 
 def operating_point(genuine, attacker, threshold: float) -> tuple[float, float]:
     """Verilen eşikte (FRR, FAR); bir sınıf boşsa o oran NaN."""
@@ -173,10 +211,18 @@ def evaluate_scope(scope: str, frame: pd.DataFrame, current_threshold: float,
 
 
 def evaluate(df: pd.DataFrame, behavior_threshold: float = 3.0, step_up_at: float = 500,
-             min_attackers: int = MIN_ATTACKERS) -> tuple[list[ScopeEval], list[str]]:
-    """Dört kırılımın sonuçları ve genel uyarılar (kırılım uyarıları ScopeEval.warnings'te)."""
-    rows = select_rows(df)
+             min_attackers: int = MIN_ATTACKERS, modes=("COLLECTION",)) -> tuple[list[ScopeEval], list[str]]:
+    """Kırılımların (7 test + SESSION) sonuçları ve genel uyarılar (kırılım uyarıları ScopeEval.warnings'te)."""
+    rows = select_rows(df, modes)
     notes = []
+    overlap = profile_overlap(df[df["mode"].isin(modes)])
+    if overlap:
+        notes.append(f"{overlap} segment hem profili kuruyor hem skorlanmış görünüyor; değerlendirmeden atıldı.")
+    genuine_n = int(rows.loc[rows["genuine"].astype(bool), "bank_session_id"].nunique())
+    accounts = int(rows["participant_id"].nunique())
+    if genuine_n < min_attackers or accounts < 2:
+        notes.append(f"VERİ YETERSİZ: {accounts} hesap, {genuine_n} gerçek kullanıcı oturumu. EER, AUC ve eşik "
+                     "önerisi istatistiksel olarak anlamlı değil; yalnızca tek tek skorlar yorumlanabilir.")
     attacker_sessions = rows.loc[~rows["genuine"].astype(bool), "bank_session_id"].nunique()
     if attacker_sessions < min_attackers:
         notes.append(f"Toplam {attacker_sessions} saldırgan oturumu var (en az {min_attackers} önerilir): "
@@ -202,12 +248,15 @@ def results_table(evals: list[ScopeEval]) -> pd.DataFrame:
     rows = []
     for e in evals:
         frr, far = e.current_frr_far
+        cls = classification(e.genuine, e.attacker, e.current_threshold)
         rows.append({
             "scope": e.scope, "score": e.score_name, "n_accounts": e.n_accounts,
             "n_attacker_sessions": e.n_attacker_sessions,
             **_stats(e.genuine, "genuine"), **_stats(e.attacker, "attacker"),
             "eer": e.eer, "eer_threshold": e.eer_threshold, "auc": e.auc,
             "current_threshold": e.current_threshold, "frr_at_current": frr, "far_at_current": far,
+            "precision_at_current": cls["precision"], "recall_at_current": cls["recall"],
+            "f1_at_current": cls["f1"],
         })
     return pd.DataFrame(rows)
 
@@ -225,11 +274,14 @@ def _fmt(value, kind: str = "num") -> str:
 def to_markdown(table: pd.DataFrame, warnings: list[str], title: str) -> str:
     lines = [f"# {title}", "",
              "Karar kuralı: skor ≥ eşik → reddet. FRR: reddedilen gerçek kullanıcı, FAR: kabul edilen saldırgan. "
-             "Segmentlerde davranış skoru (Scaled Manhattan), SESSION'da oturumun toplam riski (0–1000).", ""]
+             "Segmentlerde davranış skoru (Scaled Manhattan), SESSION'da (birleşik) oturumun toplam riski (0–1000). "
+             "Precision, recall ve F1 mevcut eşikte, pozitif sınıf saldırgan. Profili kuran oturumlar "
+             "değerlendirmeye girmez.", ""]
     if warnings:
         lines += ["**Uyarılar**", ""] + [f"- {w}" for w in warnings] + [""]
     header = ["Kırılım", "Hesap", "Saldırgan oturum", "Gerçek n", "Gerçek ort. (medyan)", "Saldırgan n",
-              "Saldırgan ort. (medyan)", "EER", "EER eşiği", "AUC", "Mevcut eşik", "FRR @ mevcut", "FAR @ mevcut"]
+              "Saldırgan ort. (medyan)", "EER", "EER eşiği", "ROC-AUC", "Mevcut eşik", "FRR @ mevcut", "FAR @ mevcut",
+              "Precision", "Recall", "F1"]
     lines += ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
     for _, r in table.iterrows():
         lines.append("| " + " | ".join([
@@ -238,6 +290,7 @@ def to_markdown(table: pd.DataFrame, warnings: list[str], title: str) -> str:
             _fmt(r["n_attacker"], "int"), f"{_fmt(r['attacker_mean'])} ({_fmt(r['attacker_median'])})",
             _fmt(r["eer"], "pct"), _fmt(r["eer_threshold"]), _fmt(r["auc"]), _fmt(r["current_threshold"]),
             _fmt(r["frr_at_current"], "pct"), _fmt(r["far_at_current"], "pct"),
+            _fmt(r["precision_at_current"]), _fmt(r["recall_at_current"]), _fmt(r["f1_at_current"]),
         ]) + " |")
     return "\n".join(lines) + "\n"
 
@@ -294,7 +347,7 @@ def plot_distributions(evals: list[ScopeEval], path: Path, title: str) -> None:
     import matplotlib.pyplot as plt
     from matplotlib.ticker import MaxNLocator
 
-    fig, axes = plt.subplots(2, 2, figsize=(10, 7))
+    fig, axes = plt.subplots(2, 4, figsize=(18, 7.5))
     for ax, e in zip(axes.ravel(), evals):
         values = np.r_[e.genuine, e.attacker]
         _style(ax)
@@ -325,13 +378,15 @@ def plot_distributions(evals: list[ScopeEval], path: Path, title: str) -> None:
 
 # --------------------------------------------------------------------------- CLI
 
-def write_outputs(evals: list[ScopeEval], warnings: list[str], out_dir: Path, title: str) -> dict[str, Path]:
+def write_outputs(evals: list[ScopeEval], warnings: list[str], out_dir: Path, title: str,
+                  tag: str = "real") -> dict[str, Path]:
+    """Çıktılar kaynağa göre ayrı dosyalarda (tag: real, synthetic, all, fake)."""
     out_dir.mkdir(parents=True, exist_ok=True)
     paths = {
-        "csv": out_dir / "neuralbank_eval.csv",
-        "md": out_dir / "neuralbank_eval.md",
-        "roc": out_dir / "neuralbank_roc.png",
-        "scores": out_dir / "neuralbank_scores.png",
+        "csv": out_dir / f"neuralbank_eval_{tag}.csv",
+        "md": out_dir / f"neuralbank_eval_{tag}.md",
+        "roc": out_dir / f"neuralbank_roc_{tag}.png",
+        "scores": out_dir / f"neuralbank_scores_{tag}.png",
     }
     table = results_table(evals)
     table.to_csv(paths["csv"], index=False)
@@ -355,13 +410,17 @@ def main(argv=None) -> int:
     p.add_argument("--step-up-at", type=float, default=500, help="mevcut neuralbank.risk.step-up-at")
     p.add_argument("--min-attackers", type=int, default=MIN_ATTACKERS,
                    help="bundan az saldırgan oturumunda uyarı verilir")
+    p.add_argument("--modes", default="COLLECTION",
+                   help="virgülle ayrılmış oturum modları: COLLECTION (varsayılan), DEMO")
     args = p.parse_args(argv)
+    modes = tuple(m.strip().upper() for m in args.modes.split(",") if m.strip())
 
     source = "real" if args.source == "csv" else args.source
     if args.fake:
         from synthetic import generate_neuralbank
         df = generate_neuralbank()
         title = "bellekte sahte veri"
+        tag = "fake"
         print("UYARI: bellekte üretilen sahte veri; sonuçlar yalnızca pipeline'ın çalıştığını gösterir.\n")
     else:
         df = load_vectors(args.csv)
@@ -369,11 +428,13 @@ def main(argv=None) -> int:
             raise SystemExit(f"{args.csv} içinde synthetic sütunu yok: export.sh'nin yeni sürümüyle dışa aktarın")
         df = filter_source(df, source)
         title = f"{args.csv.name} ({SOURCE_TITLES[source]})"
+        tag = source
         if source != "real":
             print("UYARI: sentetik veri dahil; gerçek insan verisinin yerine geçmez, eşik kalibrasyonu için "
                   "kullanmayın.\n")
 
-    evals, warnings = evaluate(df, args.behavior_threshold, args.step_up_at, args.min_attackers)
+    title += f", modlar: {', '.join(modes)}"
+    evals, warnings = evaluate(df, args.behavior_threshold, args.step_up_at, args.min_attackers, modes)
     warnings = warnings + [w for e in evals for w in e.warnings]
     for w in warnings:
         print(f"UYARI: {w}")
@@ -381,8 +442,9 @@ def main(argv=None) -> int:
     table = results_table(evals)
     with pd.option_context("display.width", 200, "display.max_columns", None):
         print(table[["scope", "n_genuine", "n_attacker", "n_attacker_sessions", "eer", "eer_threshold", "auc",
-                     "current_threshold", "frr_at_current", "far_at_current"]].to_string(index=False))
-    paths = write_outputs(evals, warnings, args.out, title)
+                     "current_threshold", "frr_at_current", "far_at_current", "precision_at_current",
+                     "recall_at_current", "f1_at_current"]].to_string(index=False))
+    paths = write_outputs(evals, warnings, args.out, title, tag)
     print("\nÇıktılar: " + ", ".join(str(p) for p in paths.values()))
     return 0
 

@@ -85,8 +85,10 @@ if __name__ == "__main__":
 
 # --------------------------------------------------------------------------- NeuralBank
 
-NEURALBANK_SEGMENTS = ("LOGIN", "DASHBOARD", "TRANSFER")
-_SEGMENT_WEIGHTS = {"LOGIN": 0.35, "DASHBOARD": 0.15, "TRANSFER": 0.5}
+# Mevcut batarya ve backend'in varsayılan ağırlıkları (application.properties, neuralbank.risk.weights)
+NEURALBANK_SEGMENTS = ("LOGIN", "PARAGRAPH", "DIGIT_CODE", "MOUSE_TARGET", "MOUSE_SLIDER", "MOUSE_TRACE", "STROOP")
+_SEGMENT_WEIGHTS = {"LOGIN": 0.2, "PARAGRAPH": 0.25, "DIGIT_CODE": 0.15, "MOUSE_TARGET": 0.1, "MOUSE_SLIDER": 0.1,
+                    "MOUSE_TRACE": 0.1, "STROOP": 0.1}
 
 
 def generate_neuralbank(n_accounts: int = 8, genuine_per_account: int = 2, attacks_per_account: int = 1,
