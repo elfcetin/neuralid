@@ -93,6 +93,12 @@ const SEGMENT_LABELS_EN = Object.freeze({
   TRANSFER: 'Transfer (legacy)',
 });
 
+// Risk nedeninin metni: sunucu her nedeni Türkçe (text) ve İngilizce (textEn) yazar. textEn'den önce
+// kaydedilmiş nedenlerde yalnızca text var.
+export function reasonText(reason, lang = 'tr') {
+  return (lang === 'en' && reason.textEn) || reason.text;
+}
+
 export function segmentLabel(segment, lang = 'tr') {
   return (lang === 'en' ? SEGMENT_LABELS_EN : SEGMENT_LABELS)[segment] ?? segment;
 }

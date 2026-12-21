@@ -142,6 +142,7 @@ Segmenti kapatır. Özellik çıkarma, doğrulama ve risk hesabı **bu istek iç
 ```
 
 - `score`: bu segmentten sonraki birikimli risk (0–1000). `segmentScore`: segmentin Scaled Manhattan skoru; profil yokken `null`, bu durumda risk yalnızca kurallardan gelir.
+- `text` Türkçe, `textEn` aynı açıklamanın İngilizcesidir; arayüz seçili dile göre birini gösterir (`flow.reasonText`). `textEn` eklenmeden önce kaydedilmiş nedenlerde yoktur, o zaman `text` gösterilir. Örneklerde kısalık için yalnızca `text` var.
 - `reasons`: önce bu segmentin en çok sapan özellikleri, sonra oturumda o ana kadar tetiklenen kurallar. Kural başına tek neden vardır ve bir kez puan verir; `segments` tetiklendiği segmentlerdir, metinde de yazar.
 - Toplam risk oturum içinde düşmez (`neuralbank.risk.monotonic`, varsayılan `true`): `score = max(önceki toplam risk, bu segmentten sonra hesaplanan)`. Önceki değer korunduysa `reasons` bir `PEAK` nedeniyle başlar; `segments` en yüksek değere ilk ulaşılan segment, `riskScore` o değerdir. Ardından o segmentin özellik nedenleri, sonra bu segmentinkiler ve kurallar gelir:
 

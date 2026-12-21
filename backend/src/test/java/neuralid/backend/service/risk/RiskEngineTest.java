@@ -54,7 +54,7 @@ class RiskEngineTest {
 
     private static RiskAssessment previous(TaskType segment, Integer segmentRisk, int rulePoints) {
         List<RiskReason> rules = rulePoints == 0 ? List.of()
-                : List.of(RiskReason.rule(TaskType.LOGIN, RiskRule.PASTE_PASSWORD, rulePoints, "x"));
+                : List.of(RiskReason.rule(TaskType.LOGIN, RiskRule.PASTE_PASSWORD, rulePoints, "x", "x"));
         ProfileStatus status = segmentRisk == null ? ProfileStatus.ENROLLING : ProfileStatus.SCORED;
         return new RiskAssessment(segment, status, null, segmentRisk, rulePoints, 0, RiskAction.ALLOW,
                 List.of(), rules);

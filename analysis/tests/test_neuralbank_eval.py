@@ -217,3 +217,43 @@ def test_old_csv_without_synthetic_column_is_all_real(tmp_path):
     assert main(["--csv", str(csv), "--source", "csv", "--out", str(tmp_path / "o")]) == 0
     with pytest.raises(SystemExit, match="synthetic sütunu yok"):
         main(["--csv", str(csv), "--source", "synthetic", "--out", str(tmp_path / "o2")])
+
+
+# ------------------------------------------------------------------------ içerik dili
+
+def test_languages_are_never_pooled_silently(tmp_path, capsys):
+    from load import filter_language, languages_in
+    df = generate_neuralbank(n_accounts=6, genuine_per_account=3, attacks_per_account=2)
+    accounts = sorted(df["participant_id"].unique())
+    english = set(accounts[:3])
+    df["language"] = df["participant_id"].map(lambda a: "EN" if a in english else "TR")
+    csv = tmp_path / "vectors.csv"
+    _write_csv(df, csv)
+
+    loaded = load_vectors(csv)
+    assert "language" not in feature_columns(loaded)
+    assert languages_in(loaded) == ["en", "tr"]
+    en, lang = filter_language(loaded, "en")
+    assert lang == "en" and set(en["participant_id"]) == english
+    tr, _ = filter_language(loaded, "tr")
+    assert len(en) + len(tr) == len(loaded)
+
+    # İki dil varken dil seçmeden çalışmaz; seçince yalnız o dil
+    with pytest.raises(SystemExit, match="--language"):
+        main(["--csv", str(csv), "--out", str(tmp_path / "x")])
+    assert main(["--csv", str(csv), "--language", "en", "--out", str(tmp_path / "en")]) == 0
+    assert "dil: en" in (tmp_path / "en" / "neuralbank_eval.md").read_text(encoding="utf-8")
+    assert main(["--csv", str(csv), "--language", "all", "--out", str(tmp_path / "all")]) == 0
+    assert "Türkçe ve İngilizce hesaplar birlikte" in capsys.readouterr().out
+
+
+def test_old_csv_without_language_column_is_turkish(tmp_path):
+    from load import filter_language
+    df = generate_neuralbank(n_accounts=2, genuine_per_account=3, attacks_per_account=1)
+    csv = tmp_path / "old.csv"
+    _write_csv(df, csv)
+    loaded = load_vectors(csv)
+    assert filter_language(loaded, None)[1] == "tr"
+    assert len(filter_language(loaded, "tr")[0]) == len(loaded)
+    assert filter_language(loaded, "en")[0].empty
+    assert main(["--csv", str(csv), "--out", str(tmp_path / "o")]) == 0

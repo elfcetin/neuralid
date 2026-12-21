@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useLang, useText } from '../../i18n/language';
-import { actionLabel, riskLevel, segmentLabel } from '../flow';
+import { actionLabel, reasonText, riskLevel, segmentLabel } from '../flow';
 
 const TEXT = {
   tr: {
@@ -76,7 +76,7 @@ function DecisionPanel({ risk, t, lang }) {
       </table>
       <p className="risk-panel-title">{t.reasons}</p>
       {risk.reasons.length > 0
-        ? <ul>{risk.reasons.map((r) => <li key={`${r.kind}-${r.segments?.join() ?? ''}-${r.feature ?? r.rule ?? ''}`}>{r.text}</li>)}</ul>
+        ? <ul>{risk.reasons.map((r) => <li key={`${r.kind}-${r.segments?.join() ?? ''}-${r.feature ?? r.rule ?? ''}`}>{reasonText(r, lang)}</li>)}</ul>
         : <p className="risk-panel-note">{t.noReasons}</p>}
       <p className="risk-panel-note">{t.thresholds(risk.stepUpAt, risk.blockAt)}</p>
     </div>
