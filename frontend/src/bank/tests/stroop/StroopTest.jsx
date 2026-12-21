@@ -1,10 +1,36 @@
 import { useEffect, useRef, useState } from 'react';
+import { useLang, useText } from '../../../i18n/language';
 import TestFrame from '../../ui/TestFrame';
 import { createRecorder } from '../mouse/recorder';
 import {
   COLORS, COLOR_ORDER, FEEDBACK_MS, FIXATION_MS, KEY_COLORS, PRACTICE, Phase, StroopEventType, TIMEOUT_MS, TRIALS,
-  responseValue, stimulusValue,
+  colorName, responseValue, stimulusValue, stroopWord,
 } from './stroop';
+
+const TEXT = {
+  tr: {
+    intro: <>Ekranda bir renk adı göreceksiniz. Kelimeyi değil, <strong>yazının rengini</strong> söyleyen tuşa basın; olabildiğince <strong>hızlı ve doğru</strong>.</>,
+    example: (word) => <>Örnek: {word} mavi yazılmışsa J'ye basın.</>,
+    practice: (n) => `Önce kısa bir alıştırma var (doğru/yanlış gösterilir), sonra ${n} deneme.`,
+    fingers: 'Parmaklarınızı D, F, J ve K tuşlarının üstünde tutun.',
+    keys: 'Tuşlar',
+    pause: 'Alıştırma bitti. Asıl denemelerde doğru/yanlış gösterilmez; aynı hızda ve dikkatle devam edin.',
+    startTest: 'Asıl denemelere başla',
+    done: 'Tamamlandı. “Devam” ile geçebilirsiniz.',
+    practiceLabel: 'Alıştırma', trialLabel: 'Deneme', correct: 'Doğru', wrong: 'Yanlış',
+  },
+  en: {
+    intro: <>You will see the name of a colour. Press the key for the <strong>colour of the text</strong>, not the word; as <strong>quickly and accurately</strong> as you can.</>,
+    example: (word) => <>Example: if {word} is written in blue, press J.</>,
+    practice: (n) => `First there is a short practice (right/wrong is shown), then ${n} trials.`,
+    fingers: 'Keep your fingers on the D, F, J and K keys.',
+    keys: 'Keys',
+    pause: 'Practice is over. In the real trials right/wrong is not shown; carry on at the same speed and with care.',
+    startTest: 'Start the real trials',
+    done: 'Done. You can move on with “Continue”.',
+    practiceLabel: 'Practice', trialLabel: 'Trial', correct: 'Correct', wrong: 'Wrong',
+  },
+};
 
 /**
  * Stroop (STROOP). Bir renk adı (KIRMIZI, YEŞİL, MAVİ, SARI) aynı ya da başka renkte yazılır; katılımcı
@@ -16,21 +42,21 @@ import {
  * uyaran ekrana çizildiği karede (requestAnimationFrame zamanı), tuşlar KeyboardEvent.timeStamp ile. Tepki
  * süresi sunucuda uyaran ile cevap arasından hesaplanır. Basılı tutulan tuşun tekrarları yok sayılır.
  */
-function StroopTest({ index = 1, total = 1, busy, onComplete }) {
+// language: içeriğin dili (kelimeler); arayüz dili talimat ve tuş açıklamasında
+function StroopTest({ language, index = 1, total = 1, busy, onComplete }) {
+  const t = useText(TEXT);
+  const words = language === 'en' ? 'en' : 'tr';
   const [recorder] = useState(() => createRecorder('STROOP'));
   const [done, setDone] = useState(false);
 
   const instructions = (
     <>
-      <p>
-        Ekranda bir renk adı göreceksiniz. Kelimeyi değil, <strong>yazının rengini</strong> söyleyen tuşa
-        basın; olabildiğince <strong>hızlı ve doğru</strong>.
-      </p>
-      <KeyLegend />
+      <p>{t.intro}</p>
+      <KeyLegend label={t.keys} />
       <ul>
-        <li>Örnek: <span className="stroop-inline" style={{ color: COLORS.B.ink }}>KIRMIZI</span> mavi yazılmışsa J'ye basın.</li>
-        <li>Önce kısa bir alıştırma var (doğru/yanlış gösterilir), sonra {TRIALS.length} deneme.</li>
-        <li>Parmaklarınızı D, F, J ve K tuşlarının üstünde tutun.</li>
+        <li>{t.example(<span className="stroop-inline" style={{ color: COLORS.B.ink }}>{stroopWord('R', words)}</span>)}</li>
+        <li>{t.practice(TRIALS.length)}</li>
+        <li>{t.fingers}</li>
       </ul>
     </>
   );
@@ -38,19 +64,20 @@ function StroopTest({ index = 1, total = 1, busy, onComplete }) {
   return (
     <TestFrame title="Stroop" instructions={instructions} index={index} total={total} busy={busy}
       canContinue={done} onContinue={() => onComplete(recorder.snapshot())}>
-      <StroopBoard recorder={recorder} onDone={() => setDone(true)} />
+      <StroopBoard recorder={recorder} onDone={() => setDone(true)} t={t} words={words} />
     </TestFrame>
   );
 }
 
-function KeyLegend() {
+function KeyLegend({ label }) {
+  const { lang } = useLang();
   return (
-    <ul className="stroop-legend" aria-label="Tuşlar">
+    <ul className="stroop-legend" aria-label={label}>
       {COLOR_ORDER.map((c) => (
         <li key={c}>
           <kbd>{COLORS[c].label}</kbd>
           <span className="stroop-swatch" style={{ background: COLORS[c].ink }} aria-hidden="true" />
-          {COLORS[c].name}
+          {colorName(c, lang)}
         </li>
       ))}
     </ul>
@@ -58,7 +85,7 @@ function KeyLegend() {
 }
 
 // Aşamalar: practice → pause → test → done. Bir denemenin adımları: fixation → stimulus → (feedback) → iti
-function StroopBoard({ recorder, onDone }) {
+function StroopBoard({ recorder, onDone, t, words }) {
   const [phase, setPhase] = useState('practice');
   const [trialIndex, setTrialIndex] = useState(0);
   const [step, setStep] = useState('fixation');
@@ -151,36 +178,34 @@ function StroopBoard({ recorder, onDone }) {
   if (phase === 'pause') {
     return (
       <div className="stroop-test">
-        <p className="callout callout-info" role="status">
-          Alıştırma bitti. Asıl denemelerde doğru/yanlış gösterilmez; aynı hızda ve dikkatle devam edin.
-        </p>
-        <KeyLegend />
+        <p className="callout callout-info" role="status">{t.pause}</p>
+        <KeyLegend label={t.keys} />
         <div className="panel-actions">
-          <button type="button" className="btn btn-primary" onClick={startTest}>Asıl denemelere başla</button>
+          <button type="button" className="btn btn-primary" onClick={startTest}>{t.startTest}</button>
         </div>
       </div>
     );
   }
   if (phase === 'done') {
-    return <p className="callout callout-success" role="status">Tamamlandı. “Devam” ile geçebilirsiniz.</p>;
+    return <p className="callout callout-success" role="status">{t.done}</p>;
   }
 
   return (
     <div className="stroop-test">
       <p className="stroop-progress">
-        {phase === 'practice' ? 'Alıştırma' : 'Deneme'} {trialIndex + 1}/{trials.length}
+        {phase === 'practice' ? t.practiceLabel : t.trialLabel} {trialIndex + 1}/{trials.length}
       </p>
       <div className="stroop-stage" data-testid="stroop-stage" data-step={step} aria-live="off">
         {step === 'fixation' && <span className="stroop-fixation" aria-hidden="true">+</span>}
         {step === 'stimulus' && (
           <span className="stroop-word" data-testid="stroop-word" data-ink={trial.ink}
             style={{ color: COLORS[trial.ink].ink }}>
-            {COLORS[trial.word].word}
+            {stroopWord(trial.word, words)}
           </span>
         )}
         {step === 'feedback' && (
           <span className="stroop-feedback" data-correct={lastCorrect ? 'true' : 'false'}>
-            {lastCorrect ? 'Doğru' : 'Yanlış'}
+            {lastCorrect ? t.correct : t.wrong}
           </span>
         )}
       </div>

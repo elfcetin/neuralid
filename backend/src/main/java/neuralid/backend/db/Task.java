@@ -28,6 +28,10 @@ public class Task {
     @Column(nullable = false)
     private boolean active;
 
+    // İçerik dili (V14): dile bağlı görevlerde (PARAGRAPH, STROOP) TR ya da EN; dilden bağımsızlarda null
+    @Enumerated(EnumType.STRING)
+    private ContentLanguage language;
+
     protected Task() {
         // JPA için gerekli boş constructor
     }
@@ -38,4 +42,5 @@ public class Task {
     public String getContent() { return content; }
     public String getCorrectAnswer() { return correctAnswer; }
     public boolean isActive() { return active; }
+    public ContentLanguage getLanguage() { return language; }
 }

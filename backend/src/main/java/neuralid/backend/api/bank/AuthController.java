@@ -1,5 +1,6 @@
 package neuralid.backend.api.bank;
 
+import neuralid.backend.db.ContentLanguage;
 import neuralid.backend.config.AdminToken;
 import neuralid.backend.db.TaskSession;
 import neuralid.backend.service.bank.BankError;
@@ -44,8 +45,8 @@ public class AuthController {
             throw new BankException(BankError.SYNTHETIC_FORBIDDEN,
                     "synthetic participants require a valid " + AdminToken.HEADER);
         }
-        UUID participantId = authService.register(
-                request.username(), request.password(), request.actorCode(), request.consentGiven(), synthetic);
+        UUID participantId = authService.register(request.username(), request.password(), request.actorCode(),
+                request.consentGiven(), synthetic, ContentLanguage.from(request.language()));
         return new RegisterResponse(participantId, ParticipantIds.normalize(request.username()));
     }
 

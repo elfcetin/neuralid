@@ -312,6 +312,15 @@ Elif kendi hesabına Render uygulamasını kurarsa (github.com/apps/render/insta
 - **Bağlantı önizlemesi.** `index.html`'de açıklama ve Open Graph etiketleri; görsel `frontend/public/og.png` (1200×630). Adres değişirse `og:url` ve `og:image` güncellenmeli.
 - **Uyanık tutma.** `.github/workflows/keepalive.yml` TR 08–00 arası 10 dakikada bir `/api/health`'i çağırır (veritabanına dokunmaz). Zamanlanmış iş akışları yalnızca **varsayılan dalda** çalışır: deponun varsayılan dalı `feature/cognitive-battery` yapılmalı (ya da bu dosya `main`'e alınmalı).
 
+### İngilizce sürüm (V14)
+
+- **Arayüz dili.** Tanıtım sitesi ve katılımcı arayüzü Türkçe ve İngilizce; admin paneli Türkçe kalır. Sıra: `?lang=en|tr` bağlantısı > kişinin seçimi (`localStorage` `neuralid-lang`) > tarayıcı dili (Türkçe ise tr, değilse en). Üst çubukta TR/EN düğmesi (katılımcı arayüzünde yalnızca giriş yapılmamışken). Kod: `frontend/src/i18n/` (`useLang`, `useText`), bileşenlerde `TEXT = { tr, en }`.
+- **İçerik dili hesaba bağlı.** Kayıt anındaki arayüz dili `bank_account.language`'e yazılır (TR/EN) ve değişmez. Paragraf ve Stroop görevleri dile göre seçilir (`task.language`; dile bağlı olmayan testlerde boş). Böylece bir kişinin profili hep aynı dildeki görevlerden oluşur; arayüz dili sonradan değişse de testler değişmez. Segment cevabında `language` alanı istemciye içerik dilini söyler.
+- **İngilizce paragraf** (`ParagraphFeatureExtractor.TEXT_EN`, 380 karakter). Klavye modeli fiziksel tuş konumuna göre (`PhysicalKeyboard`, `KeyboardEvent.code`): Q, Dvorak ya da Türkçe Q fark etmez. 233 harf çifti; yakın 30, orta 126, uzak 67 (%29; sıradan İngilizcede %19), aynı el 105, el değişimi 128, aynı parmak 16. Türkçe harf sınıfı ve `turkishDwellMeanMs` İngilizcede yok. Python karşılığı `analysis/paragraph/en_keyboard.py`.
+- **İngilizce Stroop.** Aynı 24 deneme, kelimeler RED/GREEN/BLUE/YELLOW; tuşlar (D/F/J/K) aynı. Ayrı görev sürümü.
+- **Ayrı değerlendirme.** İki dilin özellikleri birbirine karıştırılmamalı: analizde `bank_account.language` (ya da `task.language`) ile ayrılır.
+- **Bilinen eksikler.** Sonuç ekranındaki nedenler (`FeatureLabels`) sunucuda Türkçe üretiliyor, İngilizce arayüzde de Türkçe görünür. Sentetik üreteç yalnızca Türkçe hesap açar.
+
 **Yedek.** Neon ücretsiz planda geri alma penceresi 6 saat; zamanlanmış snapshot yok (denendi: plan izin vermiyor). Elle snapshot alınabilir (Neon panelinde Backup & Restore; 2026-12-20'de `manual-2026-12-20-before-new-battery` alındı). Düzenli yedek `pg_dump` ile (macOS: `brew install libpq && brew link --force libpq`), depo kökünde:
 
 ```

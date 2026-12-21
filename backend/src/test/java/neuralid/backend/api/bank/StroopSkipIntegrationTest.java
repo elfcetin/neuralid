@@ -149,7 +149,7 @@ class StroopSkipIntegrationTest {
     @Test
     void shortenedTestsHaveNewTaskRows() {
         List<String> active = jdbc.queryForList(
-                "SELECT task_id::text FROM task WHERE active AND task_type IN "
+                "SELECT task_id::text FROM task WHERE active AND (language IS NULL OR language = 'TR') AND task_type IN "
                         + "('DIGIT_CODE','MOUSE_TARGET','MOUSE_SLIDER','MOUSE_TRACE','STROOP') ORDER BY task_id",
                 String.class);
         assertEquals(List.of("aaaaaaaa-0000-0000-0000-000000000008", "aaaaaaaa-0000-0000-0000-000000000011",

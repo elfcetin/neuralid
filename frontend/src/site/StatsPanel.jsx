@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { segmentLabel } from '../bank/flow';
+import { useLang, useText } from '../i18n/language';
 import { getPublicStats } from '../services/publicApi';
 import { AlertIcon } from '../ui/icons';
 import DecisionBars from './charts/DecisionBars';
@@ -7,15 +8,9 @@ import Histogram from './charts/Histogram';
 import RhythmChart from './charts/RhythmChart';
 import SegmentScores from './charts/SegmentScores';
 import { formatPercent } from './charts/useWidth';
+import { STATS_TEXT } from './statsText';
 
-export const SYNTHETIC_NOTE = 'Sentetik veri: Sistemin nasıl çalıştığını göstermek için üretilmiş simüle kullanıcılardan oluşur.';
-
-const GROUPS = Object.freeze({
-  GENUINE: { label: 'Gerçek kullanıcı', className: 'chart-genuine' },
-  ATTACKER: { label: 'Saldırgan', className: 'chart-attacker' },
-});
-
-const number = (n) => n.toLocaleString('tr-TR');
+const GROUP_CLASS = Object.freeze({ GENUINE: 'chart-genuine', ATTACKER: 'chart-attacker' });
 
 /**
  * Herkese açık istatistikler (GET /public/stats). Sunucu yalnızca toplu sayılar verir ve 5 kişiden az
@@ -23,6 +18,7 @@ const number = (n) => n.toLocaleString('tr-TR');
  * içeriyorsa üstteki not her durumda görünür ve kapatılamaz.
  */
 function StatsPanel() {
+  const t = useText(STATS_TEXT);
   const [state, setState] = useState({ status: 'loading', stats: null });
   const [attempt, setAttempt] = useState(0);
 
@@ -45,169 +41,156 @@ function StatsPanel() {
   const { status, stats } = state;
   return (
     <div className="stats" aria-busy={status === 'loading'}>
-      {stats && <DataSourceNote source={stats.dataSource} />}
-      {status === 'loading' && <StatsSkeleton />}
+      {stats && <DataSourceNote source={stats.dataSource} t={t} />}
+      {status === 'loading' && <StatsSkeleton t={t} />}
       {status === 'error' && (
         <div className="empty-state stats-empty" role="alert">
           <span className="stats-empty-icon" aria-hidden="true"><AlertIcon size={22} /></span>
-          <p className="empty-state-title">İstatistikler şu anda yüklenemedi.</p>
-          <p className="empty-state-text">Sunucuya ulaşılamadı. Biraz sonra tekrar deneyin.</p>
-          <button type="button" className="btn btn-ghost btn-small stats-retry" onClick={retry}>Tekrar dene</button>
+          <p className="empty-state-title">{t.loadErrorTitle}</p>
+          <p className="empty-state-text">{t.loadErrorText}</p>
+          <button type="button" className="btn btn-ghost btn-small stats-retry" onClick={retry}>{t.retry}</button>
         </div>
       )}
-      {status === 'ready' && (stats.enoughData ? <StatsBody stats={stats} /> : <NotEnoughData minGroupSize={stats.minGroupSize} />)}
+      {status === 'ready' && (stats.enoughData ? <StatsBody stats={stats} t={t} /> : <NotEnoughData minGroupSize={stats.minGroupSize} t={t} />)}
       <section className="card stats-card" aria-labelledby="rhythm-title">
         <header className="stats-card-head">
-          <h3 id="rhythm-title">Yazma ritmi nasıl karşılaştırılır?</h3>
-          <span className="badge badge-neutral">Temsili örnek</span>
+          <h3 id="rhythm-title">{t.rhythmTitle}</h3>
+          <span className="badge badge-neutral">{t.sample}</span>
         </header>
-        <p className="stats-card-lead">
-          Bir şifreyi yazarken tuşlar arasında geçen süreler kişiye özgü bir ritim oluşturur. Profil, kişinin
-          önceki oturumlarından çıkarılır; yeni bir deneme bu bantla karşılaştırılır.
-        </p>
+        <p className="stats-card-lead">{t.rhythmLead}</p>
         <RhythmChart />
-        <p className="chart-note">Bu grafik gerçek bir kişinin verisi değildir; yöntemi anlatmak için çizilmiştir.</p>
+        <p className="chart-note">{t.rhythmNote}</p>
       </section>
     </div>
   );
 }
 
-function DataSourceNote({ source }) {
+function DataSourceNote({ source, t }) {
   if (source === 'synthetic' || source === 'mixed') {
     return (
       <div className="data-source-note" role="note" data-source={source}>
         <span className="data-source-icon" aria-hidden="true"><AlertIcon size={18} /></span>
         <p>
-          <strong>{SYNTHETIC_NOTE}</strong>
-          {source === 'mixed' && ' Bu panel gerçek katılımcı verisiyle sentetik verinin karışımını gösteriyor.'}
+          <strong>{t.synthetic}</strong>
+          {source === 'mixed' && t.mixed}
         </p>
       </div>
     );
   }
-  return <p className="data-source-real" data-source={source}>Kaynak: çalışmaya katılan gerçek katılımcılar.</p>;
+  return <p className="data-source-real" data-source={source}>{t.real}</p>;
 }
 
-function NotEnoughData({ minGroupSize }) {
+function NotEnoughData({ minGroupSize, t }) {
   return (
     <div className="empty-state stats-empty">
       <StatsEmptyArt />
-      <p className="empty-state-title">Henüz gösterilecek kadar veri yok.</p>
-      <p className="empty-state-text">
-        Gizlilik için {minGroupSize} kişiden azından oluşan gruplar gösterilmez. Katılım arttıkça grafikler
-        burada belirecek.
-      </p>
+      <p className="empty-state-title">{t.notEnoughTitle}</p>
+      <p className="empty-state-text">{t.notEnoughText(minGroupSize)}</p>
     </div>
   );
 }
 
-function StatsSkeleton() {
+function StatsSkeleton({ t }) {
   return (
-    <div className="stats-skeleton" aria-label="İstatistikler yükleniyor">
+    <div className="stats-skeleton" aria-label={t.loading}>
       {[0, 1, 2, 3].map((i) => <div key={i} className="stats-skeleton-tile" />)}
       <div className="stats-skeleton-chart" />
     </div>
   );
 }
 
-function StatsBody({ stats }) {
+function StatsBody({ stats, t }) {
+  const { lang } = useLang();
+  const number = (n) => n.toLocaleString(t.locale);
+  const group = (kind) => ({ label: t.groups[kind], className: GROUP_CLASS[kind] });
   const { totals, groups, riskHistogram, thresholds, segments, minGroupSize } = stats;
   const visible = groups.filter((g) => !g.suppressed);
   const hidden = groups.filter((g) => g.suppressed);
   const byKind = Object.fromEntries(groups.map((g) => [g.group, g]));
-  const rate = (group, keys) => (group && !group.suppressed && group.sessions > 0
-    ? formatPercent((keys.reduce((sum, k) => sum + group.decisions[k], 0) / group.sessions) * 100)
+  const rate = (g, keys) => (g && !g.suppressed && g.sessions > 0
+    ? formatPercent((keys.reduce((sum, k) => sum + g.decisions[k], 0) / g.sessions) * 100, lang)
     : null);
 
   const series = visible.map((g) => ({
-    key: g.group, label: GROUPS[g.group].label, className: GROUPS[g.group].className,
-    counts: g.riskHistogram, total: g.sessions,
+    key: g.group, ...group(g.group), counts: g.riskHistogram, total: g.sessions,
   }));
 
   return (
     <>
       <dl className="stats-tiles">
-        <Tile label="Katılımcı" value={number(totals.participants)} />
-        <Tile label="Oturum" value={number(totals.sessions)} hint={`${number(totals.assessedSessions)} tanesinde karar var`} />
-        <Tile label="Gerçek kullanıcı doğrulandı" value={rate(byKind.GENUINE, ['allow'])}
-          hint="Hesap sahibinin kendi oturumları" />
-        <Tile label="Saldırgan yakalandı" value={rate(byKind.ATTACKER, ['stepUp', 'block'])}
-          hint="Şüpheli ya da reddedildi" />
+        <Tile label={t.participants} value={number(totals.participants)} t={t} />
+        <Tile label={t.sessions} value={number(totals.sessions)} hint={t.assessed(number(totals.assessedSessions))} t={t} />
+        <Tile label={t.genuineOk} value={rate(byKind.GENUINE, ['allow'])} hint={t.genuineHint} t={t} />
+        <Tile label={t.attackerCaught} value={rate(byKind.ATTACKER, ['stepUp', 'block'])} hint={t.attackerHint} t={t} />
       </dl>
 
       {hidden.length > 0 && (
-        <p className="stats-hidden-note">
-          {hidden.map((g) => GROUPS[g.group].label).join(' ve ')} grubu {minGroupSize} kişiden az olduğu için
-          gösterilmiyor.
-        </p>
+        <p className="stats-hidden-note">{t.hidden(hidden.map((g) => t.groups[g.group]), minGroupSize)}</p>
       )}
 
       <div className="stats-grid">
         <section className="card stats-card stats-card-wide" aria-labelledby="hist-title">
           <header className="stats-card-head">
-            <h3 id="hist-title">Risk skoru dağılımı</h3>
+            <h3 id="hist-title">{t.histTitle}</h3>
           </header>
-          <p className="stats-card-lead">
-            Her oturumun son risk skoru (0–1000). Gerçek kullanıcıların düşük, saldırganların yüksek
-            tarafta toplanması beklenir.
-          </p>
+          <p className="stats-card-lead">{t.histLead}</p>
           {series.length > 0
             ? (
               <>
                 <Histogram series={series} binWidth={riskHistogram.binWidth} binCount={riskHistogram.binCount}
                   max={riskHistogram.max} thresholds={thresholds} />
                 <ul className="chart-legend">
-                  {series.map((s) => <li key={s.key}><span className={`chart-swatch ${s.className}`} aria-hidden="true" />{s.label} ({number(s.total)} oturum)</li>)}
+                  {series.map((s) => <li key={s.key}><span className={`chart-swatch ${s.className}`} aria-hidden="true" />{s.label} ({t.sessionCount(number(s.total))})</li>)}
                 </ul>
               </>
             )
-            : <p className="chart-empty">Gösterilecek grup yok.</p>}
+            : <p className="chart-empty">{t.noGroup}</p>}
         </section>
 
         <section className="card stats-card" aria-labelledby="decision-title">
           <header className="stats-card-head">
-            <h3 id="decision-title">Karar oranları</h3>
+            <h3 id="decision-title">{t.decisionTitle}</h3>
           </header>
-          <p className="stats-card-lead">Oturumların son kararı, gruba göre.</p>
+          <p className="stats-card-lead">{t.decisionLead}</p>
           {visible.length > 0
-            ? <DecisionBars rows={visible.map((g) => ({ key: g.group, label: GROUPS[g.group].label, decisions: g.decisions, total: g.sessions }))} />
-            : <p className="chart-empty">Gösterilecek grup yok.</p>}
+            ? <DecisionBars rows={visible.map((g) => ({ key: g.group, label: t.groups[g.group], decisions: g.decisions, total: g.sessions }))} />
+            : <p className="chart-empty">{t.noGroup}</p>}
         </section>
 
         <section className="card stats-card" aria-labelledby="segment-title">
           <header className="stats-card-head">
-            <h3 id="segment-title">Test başına profil uyumu</h3>
+            <h3 id="segment-title">{t.segmentTitle}</h3>
           </header>
-          <p className="stats-card-lead">Profil oluştuktan sonra her testte ölçülen ortalama davranış skoru.</p>
+          <p className="stats-card-lead">{t.segmentLead}</p>
           {segments.length > 0
             ? (
               <SegmentScores threshold={thresholds.verificationThreshold}
                 segments={segments.map((s) => ({
                   key: s.segment,
-                  label: segmentLabel(s.segment),
+                  label: segmentLabel(s.segment, lang),
                   rows: s.groups.map((g) => ({
-                    key: g.group, label: GROUPS[g.group].label, className: GROUPS[g.group].className,
+                    key: g.group, ...group(g.group),
                     value: g.suppressed ? null : g.meanBehaviorScore,
                   })),
                 }))} />
             )
-            : <p className="chart-empty">Henüz profil karşılaştırması yok: profil için kişi başına 5 oturum gerekir.</p>}
+            : <p className="chart-empty">{t.noSegments(5)}</p>}
         </section>
       </div>
 
       <p className="stats-footnote">
-        Yalnızca toplu sayılar gösterilir; {minGroupSize} kişiden azından oluşan gruplar gizlenir.
-        Güncelleme: {new Date(stats.generatedAt).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short' })}.
+        {t.footnote(minGroupSize, new Date(stats.generatedAt).toLocaleString(t.locale, { dateStyle: 'medium', timeStyle: 'short' }))}
       </p>
     </>
   );
 }
 
-function Tile({ label, value, hint }) {
+function Tile({ label, value, hint, t }) {
   return (
     <div className="stats-tile">
       <dt>{label}</dt>
       <dd className="stats-tile-value">{value ?? '—'}</dd>
-      <dd className="stats-tile-hint">{value == null ? 'Yetersiz veri' : hint}</dd>
+      <dd className="stats-tile-hint">{value == null ? t.insufficient : hint}</dd>
     </div>
   );
 }

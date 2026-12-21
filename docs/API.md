@@ -39,10 +39,12 @@ Durum (2026-12-19, `feature/cognitive-battery`): NeuralBank'in banka senaryosu k
 
 ```json
 // istek
-{"username":"P07","password":"demo-sifre-1","actorCode":"P07","consentGiven":true}
+{"username":"P07","password":"demo-sifre-1","actorCode":"P07","consentGiven":true,"language":"tr"}
 // 201
 {"participantId":"9b1e…","username":"P07"}
 ```
+
+`language` (isteğe bağlı): testlerin içerik dili, `tr` ya da `en`. Başka bir değer ya da boş → `tr`. Hesaba yazılır (`bank_account.language`), sonradan değişmez; paragraf ve Stroop görevleri buna göre seçilir.
 
 | Durum | code | Ne zaman |
 |---|---|---|
@@ -101,8 +103,10 @@ Sıradaki testin segmentini açar.
 // istek
 {"segment":"<TEST>"}
 // 201
-{"sessionId":"d20…","segment":"<TEST>","startedAt":"…","content":"…"}
+{"sessionId":"d20…","segment":"<TEST>","startedAt":"…","content":"…","language":"tr"}
 ```
+
+`language`: içeriğin dili (`tr`, `en`; dile bağlı olmayan testlerde `null`). Hesabın diline göre seçilen görevden gelir.
 
 `content`: testin içeriği (görev satırındaki `task.content`). `PARAGRAPH`'ta yazılacak paragraf; istemci metni buradan alır, tek kaynak sunucudur. Giriş cevabındaki `loginSegment` de bu alanı taşır (anlamı yok, yok sayılır).
 

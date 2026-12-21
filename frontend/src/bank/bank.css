@@ -325,32 +325,32 @@
   color: var(--nid-text-muted);
 }
 
-.test-step[data-state="Sırada"] {
+.test-step[data-state="next"] {
   border-color: var(--nid-primary);
   box-shadow: var(--nid-focus-ring);
 }
 
-.test-step[data-state="Sırada"] .test-step-index {
+.test-step[data-state="next"] .test-step-index {
   color: var(--nid-on-primary);
   background: var(--nid-primary);
   border-color: var(--nid-primary);
 }
 
-.test-step[data-state="Sırada"] .test-step-state {
+.test-step[data-state="next"] .test-step-state {
   color: var(--nid-primary);
 }
 
-.test-step[data-state="Tamamlandı"] {
+.test-step[data-state="done"] {
   background: var(--nid-surface-sunken);
 }
 
-.test-step[data-state="Tamamlandı"] .test-step-index {
+.test-step[data-state="done"] .test-step-index {
   color: var(--nid-success);
   background: var(--nid-success-soft);
   border-color: var(--nid-success-border);
 }
 
-.test-step[data-state="Tamamlandı"] .test-step-state {
+.test-step[data-state="done"] .test-step-state {
   color: var(--nid-success);
 }
 

@@ -1,5 +1,7 @@
 package neuralid.backend.api.bank;
 
+import neuralid.backend.service.bank.ParticipantIds;
+import neuralid.backend.service.extraction.ParagraphFeatureExtractor;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
@@ -91,7 +93,7 @@ class ParagraphBatteryIntegrationTest {
     void migrationLeavesOnlyLoginAndParagraphActiveAndKeepsLegacyRows() {
         assertEquals(List.of("LOGIN", "PARAGRAPH"), jdbc.queryForList(
                 "SELECT task_type FROM task WHERE active AND task_type IN ('LOGIN', 'DASHBOARD', 'TRANSFER', 'PARAGRAPH')"
-                        + " ORDER BY task_type", String.class));
+                        + " AND (language IS NULL OR language = 'TR') ORDER BY task_type", String.class));
         // Eski satırlar silinmez, yalnızca pasif
         assertEquals(2, jdbc.queryForObject(
                 "SELECT count(*) FROM task WHERE NOT active AND task_type IN ('DASHBOARD', 'TRANSFER')", Integer.class));
@@ -114,15 +116,43 @@ class ParagraphBatteryIntegrationTest {
                 .andExpect(jsonPath("$.sessionCompleted").value(false));
 
         JsonNode paragraph = openParagraph(bank);
-        assertEquals(jdbc.queryForObject("SELECT content FROM task WHERE task_type = 'PARAGRAPH' AND active",
+        assertEquals(jdbc.queryForObject("SELECT content FROM task WHERE task_type = 'PARAGRAPH' AND active AND language = 'TR'",
                 String.class), paragraph.path("content").asString());
         assertTrue(paragraph.path("content").asString().startsWith("sisli bir kış akşamı"));
+        assertEquals("tr", paragraph.path("language").asString());
 
         complete(bank, paragraph.path("sessionId").asString())
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.nextSegment").isEmpty())
                 .andExpect(jsonPath("$.sessionCompleted").value(true));
         assertEquals("COMPLETED", statusOf(bank));
+    }
+
+    // V14: İngilizce kayıtlı hesap İngilizce paragrafı alır; dil hesapla sabit, Türkçe hesap Türkçe kalır.
+    // İngilizce paragrafın özellikleri fiziksel tuştan çıkarılır (Türkçe kategorisi yok).
+    @Test
+    void englishAccountGetsTheEnglishParagraph() throws Exception {
+        String code = register("en");
+        assertEquals("EN", jdbc.queryForObject(
+                "SELECT language FROM bank_account WHERE participant_id = ?", String.class, ownerOf(code)));
+        JsonNode login = login(code, "COLLECTION");
+        String bank = login.path("bankSessionId").asString();
+        complete(bank, login.path("loginSegment").path("sessionId").asString()).andExpect(status().isOk());
+
+        JsonNode paragraph = openParagraph(bank);
+        assertEquals(ParagraphFeatureExtractor.TEXT_EN, paragraph.path("content").asString());
+        assertEquals("en", paragraph.path("language").asString());
+        assertEquals(ParagraphFeatureExtractor.TEXT_EN, jdbc.queryForObject(
+                "SELECT content FROM task WHERE task_type = 'PARAGRAPH' AND active AND language = 'EN'", String.class));
+
+        // Bilinmeyen dil kodu Türkçe sayılır
+        String other = register("de");
+        assertEquals("TR", jdbc.queryForObject(
+                "SELECT language FROM bank_account WHERE participant_id = ?", String.class, ownerOf(other)));
+    }
+
+    private static UUID ownerOf(String code) {
+        return ParticipantIds.of(code);
     }
 
     // Arayüz akışı: giriş → paragraf → "Bitir". İki modda da oturum COMPLETED olur ve admin panelinde
@@ -323,10 +353,16 @@ class ParagraphBatteryIntegrationTest {
     }
 
     private String register() throws Exception {
+        return register(null);
+    }
+
+    // language: içerik dili ("en"); null: alan gönderilmez (varsayılan Türkçe)
+    private String register(String language) throws Exception {
         String code = "D" + CODES.incrementAndGet() + "-X";
+        String lang = language == null ? "" : ",\"language\":\"" + language + "\"";
         postJson("/api/v1/auth/register", """
-                {"username":"%s","password":"%s","actorCode":"%s","consentGiven":true}"""
-                .formatted(code, PASSWORD, code)).andExpect(status().isCreated());
+                {"username":"%s","password":"%s","actorCode":"%s","consentGiven":true%s}"""
+                .formatted(code, PASSWORD, code, lang)).andExpect(status().isCreated());
         return code;
     }
 
@@ -360,7 +396,7 @@ class ParagraphBatteryIntegrationTest {
     // Paragrafın ilk 60 karakteri ham tuşlarla. scale: basılı tutma ve tuşlar arası sürelerin çarpanı,
     // jitter: oturumlar arası küçük kayma (ms). Süreler değişken: BOT_TYPING tetiklenmez.
     private String paragraphEvents(double scale, int jitter) {
-        String text = jdbc.queryForObject("SELECT content FROM task WHERE task_type = 'PARAGRAPH' AND active",
+        String text = jdbc.queryForObject("SELECT content FROM task WHERE task_type = 'PARAGRAPH' AND active AND language = 'TR'",
                 String.class).substring(0, 60);
         StringBuilder events = new StringBuilder(
                 "{\"eventType\":\"FOCUS\",\"timestamp\":1000,\"value\":\"paragraph\",\"sequenceNo\":0}");
