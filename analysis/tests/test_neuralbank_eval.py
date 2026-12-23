@@ -284,7 +284,7 @@ def test_languages_are_never_pooled_silently(tmp_path, capsys):
     with pytest.raises(SystemExit, match="--language"):
         main(["--csv", str(csv), "--out", str(tmp_path / "x")])
     assert main(["--csv", str(csv), "--language", "en", "--out", str(tmp_path / "en")]) == 0
-    assert "dil: en" in (tmp_path / "en" / "neuralbank_eval.md").read_text(encoding="utf-8")
+    assert "dil: en" in (tmp_path / "en" / "neuralbank_eval_real_en.md").read_text(encoding="utf-8")
     assert main(["--csv", str(csv), "--language", "all", "--out", str(tmp_path / "all")]) == 0
     assert "Türkçe ve İngilizce hesaplar birlikte" in capsys.readouterr().out
 

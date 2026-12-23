@@ -28,3 +28,10 @@ services:
       # Tanıtım sitesindeki istatistikler yalnızca gerçek katılımcılardan (sentetik veri sayılmaz)
       - key: PUBLIC_STATS_REAL_ONLY
         value: "true"
+      # algo-v2: Neon'da uygulanmamış migration varken backend açılmaz (SharedDatabaseMigrationGuard).
+      # Canlıda migration'lar bilerek uygulanır (docs/PLAN.md, "algo-v2 yayın adımları").
+      - key: NEURALID_ALLOW_SHARED_DB_MIGRATION
+        value: "true"
+      # Kritik anomali katmanı: canlıda önce gölge mod (false). Uygulamak için Render'da true yapılır.
+      - key: NEURALBANK_RISK_CRITICAL_ENFORCE
+        value: "false"

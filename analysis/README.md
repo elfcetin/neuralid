@@ -63,9 +63,10 @@ float, boş → NaN) ve `task_type`'ı `segment`'in kopyası olarak ekler.
 - Bir kırılımda `--min-attackers`'tan (varsayılan 3) az saldırgan oturumu varsa uyarı verir ama
   çalışır; hiç saldırgan ya da gerçek kullanıcı skoru yoksa EER `—` (NaN) olur.
 
-Çıktılar `out/` altında: `neuralbank_eval.csv`, `neuralbank_eval.md` (sonuç tablosu ve uyarılar),
-`neuralbank_roc.png` (ROC, EER noktaları işaretli), `neuralbank_scores.png` (dağılımlar, EER ve
-mevcut eşik çizgileri).
+Çıktılar `out/` altında, adlarında kaynak etiketiyle (`real`, `synthetic`, `all`, `fake`) ve `--language`
+verildiyse dille (ör. `_real_en`): `neuralbank_eval_<etiket>.csv`, `neuralbank_eval_<etiket>.md` (sonuç tablosu
+ve uyarılar), `neuralbank_roc_<etiket>.png` (ROC, EER noktaları işaretli), `neuralbank_scores_<etiket>.png`
+(dağılımlar, EER ve mevcut eşik çizgileri).
 
 ### Türkçe ve İngilizce hesaplar ayrı değerlendirilir
 
@@ -204,7 +205,10 @@ Gerçek veri toplandıkça aynı adımlar yeniden çalıştırılır.
 
 1. Analiz edilecek veritabanı yerel olmalı (Neon'a bağlanılmaz). Ortak veriyle çalışmak için önce Neon'dan
    salt okunur `pg_dump` alınıp yerel geçici bir veritabanına yüklenir, sonra yeni algoritmayla yeniden işlenir:
-   `java -jar backend.jar reprocess --neuralid.reprocess.confirm-database=<db>` (DB_URL yerel olmalı).
+   `java -jar backend.jar reprocess --neuralid.reprocess.confirm-database=<db>` (DB_URL yerel). Önce saymak için
+   `--neuralid.reprocess.dry-run=true` (salt okunur, hiçbir şey yazmaz). Yerel olmayan / Neon veritabanında
+   ayrıca `--neuralid.reprocess.allow-shared-database=true` gerekir; yalnızca yayın adımlarında
+   (docs/PLAN.md, "algo-v2 yayın adımları").
 2. Dışa aktarım (container `neuralid-db`):
    ```bash
    DB_NAME=<db> DB_USER=<rol> ./algo_v2/export_algo.sh               # data/algo_segments.txt, algo_profiles.txt

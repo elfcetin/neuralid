@@ -90,8 +90,8 @@ LOGIN segmenti (kullanıcı adı + şifre, yalnızca kategori ve zamanlama, BCry
 - **Admin:** segment adı "Paragraf yazma"; oturum detayında özet: yakın / orta / uzak ortalama geçiş, uzak/yakın oranı, hata oranı (`segments[].summary`).
 - **Varsayılan olarak açık**, fare testleriyle birlikte (ağırlıklar yukarıda "Oturumun yapısı"). Yalnızca paragraf için: `neuralbank.battery.tests=PARAGRAPH`, `LOGIN=0.4`, `PARAGRAPH=0.6`, fare testleri `0`.
 - **Güvenilir ölçüm ("A", algo-v2 Parça C).** Tek olaydan türeyebilen hata süreleri ancak oturumda en az `ParagraphFeatureExtractor.MIN_ERROR_EVENTS` (3) olay varsa ölçülür, yoksa eksik: `errorNoticeMs`/`errorFixMs` en az 3 düzeltilmiş hatadan, `postErrorIntervalMs`/`postErrorSlowdown` en az 3 hatalı basıştan. Profile bir özellik ancak en az `neuralid.verification.min-profile-values` (3) profil oturumunda değeri varsa girer. Shrinkage ("B": `neuralid.verification.shrinkage-sessions`, kişi-içi MAD'i diğer gerçek kişilerin profil MAD medyanıyla k sözde-oturumla harmanlar) kodda var, varsayılan kapalı (0): gerçek profil sayısı şimdilik yetersiz.
-- **Kritik anomali katmanı (algo-v2 Parça C, `CriticalEngine`).** Skorlanan her özellik için robust z = (x − profil medyanı) / max(1,4826 · medyan mutlak sapma, Scaled Manhattan sapma tabanı). Seviyeler `neuralbank.risk.critical.levels.*`: 2–3 hafif, 3–4 orta, 4–6 ciddi, 6+ kritik. Aynı ölçümden türeyen özellikler bir aile (bir harf çiftinin dd/ud/ddn'i, hata oranları, hata süreleri, …) ve oturum boyunca segment+aile başına bir kez sayılır. Kurallar: 3 bağımsız ciddi → HIGH_RISK; 2 bağımsız kritik → BLOCK; 5 bağımsız orta+ → HIGH_RISK; güvenilir harf çiftinde (oturumda ≥ 5 örnek) kritik sapma → HIGH_RISK; harf geçişleri ve hata profilinde aynı anda ciddi → BLOCK. Tek gecikmeye duyarlı özellikler (duraksama, toplam süre, std, en büyük değer, Enter gecikmesi…) en fazla "orta" olur. Fare testleri ayrı: seviyeler 1,5 katı, kendi kuralı (2 bağımsız kritik → HIGH_RISK), tek başına BLOCK yok. Profil < 4 oturum, segmentte < 3 karşılaştırılabilir özellik ya da profil yoksa INSUFFICIENT_DATA. Karar oturum içinde düşmez; finalRisk = max(ağırlıklı risk, önceki risk, taban), taban HIGH_RISK 750, BLOCK 900. **Varsayılan `neuralbank.risk.critical.enforce=false` (gölge mod):** sonuç `risk_assessment.critical`'e (V14) yazılır ve analist panelinde görünür; risk ve karar değişmez. DEMO istemcisine gönderilmez. Girişte kullanıcı adı ve şifrenin yazma hızı (`flight…`, `totalTypingTimeMs`) tek aile (`typing-speed`): aynı kişinin aynı alışkanlığı. Şüpheli oturum profile eklenmez (profil yalnızca ilk K kayıt oturumundan kurulur). V14, Neon'a ancak yayına alma onayıyla uygulanmalı.
-- **Ortak veritabanı koruması (algo-v2, `SharedDatabaseMigrationGuard`).** Veritabanı adresi `neon.tech` içeriyorsa ve `NEURALID_ALLOW_SHARED_DB_MIGRATION=true` açıkça verilmemişse backend açılmaz (hiçbir bean, veri kaynağı ve Flyway oluşturulmadan; açık hata mesajıyla). Sebep: bu dalın V14 migration'ı ortak veritabanına yanlışlıkla uygulanırsa eski kodla çalışan canlı sunucunun (Render) Flyway doğrulaması bilinmeyen sürüm yüzünden açılmayabilir. Yayına alırken (V14 bilerek uygulanacaksa) Render'da bu değişken verilmeli. Analiz betikleri: `analysis/algo_v2/` (README).
+- **Kritik anomali katmanı (algo-v2 Parça C, `CriticalEngine`).** Skorlanan her özellik için robust z = (x − profil medyanı) / max(1,4826 · medyan mutlak sapma, Scaled Manhattan sapma tabanı). Seviyeler `neuralbank.risk.critical.levels.*`: 2–3 hafif, 3–4 orta, 4–6 ciddi, 6+ kritik. Aynı ölçümden türeyen özellikler bir aile (bir harf çiftinin dd/ud/ddn'i, hata oranları, hata süreleri, …) ve oturum boyunca segment+aile başına bir kez sayılır. Kurallar: 3 bağımsız ciddi → HIGH_RISK; 2 bağımsız kritik → BLOCK; 5 bağımsız orta+ → HIGH_RISK; güvenilir harf çiftinde (oturumda ≥ 5 örnek) kritik sapma → HIGH_RISK; harf geçişleri ve hata profilinde aynı anda ciddi → BLOCK. Tek gecikmeye duyarlı özellikler (duraksama, toplam süre, std, en büyük değer, Enter gecikmesi…) en fazla "orta" olur. Fare testleri ayrı: seviyeler 1,5 katı, kendi kuralı (2 bağımsız kritik → HIGH_RISK), tek başına BLOCK yok. Profil < 4 oturum, segmentte < 3 karşılaştırılabilir özellik ya da profil yoksa INSUFFICIENT_DATA. Karar oturum içinde düşmez; finalRisk = max(ağırlıklı risk, önceki risk, taban), taban HIGH_RISK 750, BLOCK 900. **Varsayılan `neuralbank.risk.critical.enforce=false` (gölge mod):** sonuç `risk_assessment.critical`'e (V15) yazılır ve analist panelinde görünür; risk ve karar değişmez. DEMO istemcisine gönderilmez. Girişte kullanıcı adı ve şifrenin yazma hızı (`flight…`, `totalTypingTimeMs`) tek aile (`typing-speed`): aynı kişinin aynı alışkanlığı. Şüpheli oturum profile eklenmez (profil yalnızca ilk K kayıt oturumundan kurulur). V15, Neon'a ancak yayın adımlarıyla uygulanır (aşağıda "algo-v2 yayın adımları"). Canlıda önce gölge mod: `NEURALBANK_RISK_CRITICAL_ENFORCE=false` (render.yaml); uygulamak için Render'da `true`.
+- **Ortak veritabanı koruması (algo-v2, `SharedDatabaseMigrationGuard`).** Backend yalnızca şu üçü birlikteyse açılmaz: veritabanı adresi `neon.tech` içeriyor, Flyway'de uygulanmamış (pending) migration var ve `NEURALID_ALLOW_SHARED_DB_MIGRATION=true` verilmemiş. Migration'lar zaten uygulanmışsa normal açılır. Denetim `Flyway` bean'i oluşturulunca, `migrate`'ten önce yapılır ve yalnızca okur (`flyway_schema_history`); engel varsa hiçbir migration çalışmaz, hata mesajı bekleyen migration'ları sayar. Sebep: bir dalın migration'ı yerelden (`.env` Neon'u gösterirken) yanlışlıkla ortak veritabanına uygulanırsa canlıdaki kod çalışırken şema ve veri değişir; geri almak yedek ister. Eski kod açılmaya devam eder (Flyway kodun bilmediği "gelecek" migration'ları varsayılan olarak yok sayar; denendi: `ab2cb27` V15'teki veritabanıyla açılıyor), ama ör. V14 yeni etkin görevler ekledi ve eski kod görevi dile bakmadan seçer. Render'da `NEURALID_ALLOW_SHARED_DB_MIGRATION=true` (render.yaml): yayında migration'lar bilerek uygulanır. Analiz betikleri: `analysis/algo_v2/` (README).
 - **Analiz:** `analysis/neuralbank_eval.py` mevcut bataryanın 7 testini ve birleşik `SESSION` riskini değerlendirir (algo-v2).
 
 ### Fare testleri (`MOUSE_TARGET`, `MOUSE_SLIDER`, `MOUSE_TRACE`)
@@ -309,6 +309,47 @@ git push -f fork origin/feature/cognitive-battery:feature/cognitive-battery
 ```
 
 Elif kendi hesabına Render uygulamasını kurarsa (github.com/apps/render/installations/new) servis ana depoya bağlanır ve bu adım kalkar. Admin token Render → neuralid → Environment → `NEURALBANK_ADMIN_TOKEN`.
+
+### algo-v2 yayın adımları
+
+`feature/algo-v2`'yi canlıya almak (Parça B paragraf özellikleri, Parça C kritik katman gölge modda, V15). Sıra önemli: **yedek → merge → deploy → yeniden işleme → kontrol**. Katılımcının oturum yapmadığı bir saatte; yeniden işleme sırasında profiller ve kararlar silinip yeniden kurulur.
+
+**0. Hazırlık.** Yerelde bütün testler geçiyor (`./mvnw test`, `npm test`, `npm run lint`, `pytest`). Neon'un migration durumu salt okunur bakılır: son sürüm V14 (`english content`) olmalı, V15 olmamalı.
+
+**1. Yedek.** İkisi birden:
+- Neon panelinde Backup & Restore → elle snapshot (ad: `manual-<tarih>-before-algo-v2`). Ücretsiz planda geri alma penceresi 6 saat; snapshot onun dışında kalır.
+- `pg_dump` dosyası (yukarıda "Yedek"; ör. `~/neuralid-yedek-<tarih>-before-algo-v2.dump`). Dosya repoya girmez; ekibin ortak sürücüsüne.
+
+**2. Merge.** `feature/algo-v2` → `feature/cognitive-battery` (yayınlanan dal), GitHub'da pull request ile, ekip onayıyla. Dikkat: algo-v2 `origin/main`'i içerir (PR #47–49: İngilizce sürüm, site hazırlığı); merge bunları da canlıya götürür. `main`'e de aynı PR ya da ayrı merge. `render.yaml`'daki iki yeni değişken merge ile gelir:
+- `NEURALID_ALLOW_SHARED_DB_MIGRATION=true`: V15'in yayında uygulanması için.
+- `NEURALBANK_RISK_CRITICAL_ENFORCE=false`: kritik katman gölge modda.
+
+Render Blueprint değişkenleri otomatik eşitlemiyorsa ikisi Render → neuralid → Environment'ta elle eklenir. **Deploy'dan önce** kontrol edin: `NEURALID_ALLOW_SHARED_DB_MIGRATION` yoksa yeni sürüm V15 beklediği için açılmaz (koruma), sağlık denetimini geçemez; Render eski sürümü çalıştırmaya devam eder.
+
+**3. Deploy.** Şu anki kurulumda fork'a kopyalama ("Şu anki kurulum" yukarıda): `git fetch origin && git push -f fork origin/feature/cognitive-battery:feature/cognitive-battery`. Render derler (5–10 dk) ve açılışta V15'i Neon'a uygular. Render loglarında beklenenler: `Ortak veritabanına 1 migration uygulanacak (NEURALID_ALLOW_SHARED_DB_MIGRATION=true): V15__critical_assessment`, `Successfully applied 1 migration`, `Veritabanı: ORTAK`. Sonra `/api/health` 200 ve `/admin` açılıyor.
+
+**4. Yeniden işleme.** Var olan oturumların vektörleri, profilleri, doğrulamaları ve risk kararları yeni algoritmayla baştan hesaplanır (ham olaylara, oturumlara ve görevlere dokunmaz). Depo kökündeki `.env` Neon'u gösterirken, deploy edilen commit'ten derlenmiş jar'la, `backend/` içinden:
+
+```
+cd backend && ./mvnw -q clean package -DskipTests
+# 4a. Kuru çalıştırma: salt okunur sayar, hiçbir şey yazmaz; "Uygulanmamış migration: yok" olmalı
+java -jar target/backend-0.0.1-SNAPSHOT.jar reprocess --neuralid.reprocess.dry-run=true \
+  --neuralid.reprocess.allow-shared-database=true --neuralid.reprocess.confirm-database=neondb
+# 4b. Gerçek çalıştırma (sayılar beklenenle uyuşuyorsa)
+java -jar target/backend-0.0.1-SNAPSHOT.jar reprocess \
+  --neuralid.reprocess.allow-shared-database=true --neuralid.reprocess.confirm-database=neondb
+```
+
+Kurallar (`ReprocessService`): veritabanı adı her zaman yazılarak onaylanır; Neon ya da yerel olmayan bir adreste ayrıca `allow-shared-database=true` gerekir. Bu bayrakla ve kuru çalıştırmada komut **migration uygulamaz** (Flyway kapalı açılır); bekleyen migration varsa gerçek çalıştırma hiçbir şeyi silmeden durur. Silme tek işlemde; yeniden hesaplama segment segment, gönderilme sırasıyla. Yerel provada (Neon kopyası, 963 segment) 16 saniye sürdü, 0 hata; Neon'a ağ üzerinden daha uzun sürer (ölçülmedi). Çıkış kodu 0 değilse (çıkarma hatası) log'daki segment kimliklerine bakılır.
+
+**5. Kontrol.**
+- Kuru çalıştırmayı tekrar: segment sayısı aynı, `risk_assessment` sayısı yeniden işlenen segment sayısına eşit.
+- Salt okunur sorgu: `select count(*) filter (where critical is not null), count(*) from risk_assessment;` (yeniden işlenen her kararda `critical` dolu), oturum başına son risk dağılımı ve `action` sayıları (ALLOW / STEP_UP / BLOCK) eskisiyle karşılaştırılır.
+- `/admin`'de birkaç oturum: "Kritik anomali (gölge mod)" paneli dolu, "nedenler" kendi segmentinde.
+- Bir gerçek oturum (collection ve demo) baştan sona; açılışta hata yok.
+- Sorun varsa geri dönüş: Render'da önceki deploy'a dönülür (eski kod V15 ile açılır) ve veri gerekiyorsa adım 1'deki snapshot'tan geri yüklenir.
+
+**Sonra.** Kritik katmanı uygulamaya almak (`NEURALBANK_RISK_CRITICAL_ENFORCE=true`) ayrı bir karar: önce gölge modda gerçek oturumlarla sonuçlar izlenir.
 
 ### Herkese açık katılım
 

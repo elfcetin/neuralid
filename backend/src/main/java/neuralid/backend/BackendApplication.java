@@ -30,10 +30,28 @@ public class BackendApplication {
 		SpringApplication.run(BackendApplication.class, args);
 	}
 
+	// Kuru çalıştırmada ve ortak veritabanı bayrağıyla reprocess migration UYGULAMAZ (Flyway kapalı): kuru çalıştırma
+	// hiçbir şey yazmaz; ortak veritabanında migration'lar deploy ile uygulanır, bekleyen varsa reprocess durur.
+	static boolean reprocessWithoutMigrations(String[] args) {
+		List<String> list = List.of(args);
+		return list.contains("--" + DRY_RUN + "=true") || list.contains("--" + ALLOW_SHARED + "=true");
+	}
+
+	static final String DRY_RUN = "neuralid.reprocess.dry-run";
+	static final String ALLOW_SHARED = "neuralid.reprocess.allow-shared-database";
+
 	private static int reprocess(String[] args) {
-		try (var context = new SpringApplicationBuilder(BackendApplication.class)
-				.web(WebApplicationType.NONE).run(args)) {
-			return context.getBean(ReprocessService.class).run().failed() == 0 ? 0 : 1;
+		var builder = new SpringApplicationBuilder(BackendApplication.class).web(WebApplicationType.NONE);
+		if (reprocessWithoutMigrations(args)) {
+			builder.properties("spring.flyway.enabled=false");
+		}
+		try (var context = builder.run(args)) {
+			ReprocessService service = context.getBean(ReprocessService.class);
+			if (List.of(args).contains("--" + DRY_RUN + "=true")) {
+				System.out.println(service.dryRun().describe());
+				return 0;
+			}
+			return service.run().failed() == 0 ? 0 : 1;
 		}
 	}
 
