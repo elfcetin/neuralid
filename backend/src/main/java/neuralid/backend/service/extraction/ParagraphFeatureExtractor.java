@@ -63,6 +63,14 @@ import static neuralid.backend.service.extraction.KeyCategories.SPACE;
  * FOCUS {@code paragraph} gönderir. Süre özellikleri iki denemeyi de kapsar; hata oranı yazılan metni baştan
  * izler.
  *
+ * <p><b>İngilizce sürüm</b> ({@link #TEXT_EN}, V14; hesabın içerik dili İngilizceyse): aynı özellikler, şu
+ * farklarla: harf çiftleri {@link #DIGRAPHS_EN}, basılı tutma harfleri {@link #DWELL_CHARACTERS_EN}; klavye
+ * kategorileri fiziksel tuştan ({@link PhysicalKeyboard}, {@code KeyboardEvent.code}) hesaplanır, böylece
+ * metin hangi klavye düzeniyle yazılırsa yazılsın uzaklıklar doğrudur; Türkçe karakter kategorisi ve
+ * {@code para_turkishDwellMeanMs} yoktur. Metin aynı kurallarla seçildi ({@code analysis/paragraph/en_keyboard.py}):
+ * uzak geçiş %29 (sıradan İngilizcede ~%19), her kategoride ≥ 15 çift. Hangi sürüm olduğu oturumun görev
+ * metninden ({@code task.content}) anlaşılır; profiller görev sürümüne bağlı olduğundan iki dil karışmaz.
+ *
  * <p>Metin değişirse özellik adları değişir: eski PARAGRAPH profilleri kullanılmaz, profil yeni metnin
  * oturumlarından yeniden kurulur ({@code VerificationService}). Metnin veritabanındaki kopyası (task.content,
  * istemciye segment açılırken verilir) V10 migration'ındadır; ikisi aynı olmalı (testler denetler). Hata
@@ -77,12 +85,23 @@ public class ParagraphFeatureExtractor implements FeatureExtractor {
             + "şehirden gelen bir gezgin kadim surları keşfetmek isteyince dik yokuşu ağır ağır aşar. "
             + "gece ilerledikçe sahil derin bir sessizliğe bürünür.";
 
+    // İngilizce sürüm (V14 task.content ile aynı; testler denetler)
+    public static final String TEXT_EN = "a misty winter evening falls on the old castle and a small lamp is lit. "
+            + "on a wooden pier an aging fisherman quietly unrolls his rope, and his cat sleeps soundly on a warm stone. "
+            + "a patterned rug hangs above the castle gate. "
+            + "a traveller from the capital walks slowly along the steep road to explore the ancient walls. "
+            + "as the night unfolds the calm harbour sinks into a deep silence.";
+
     // Bir özelliğin her oturumda dayandığı en az örnek sayısı (metinde geçme sayısı)
     public static final int MIN_OCCURRENCES = 4;
 
     // Tasarlanan harf çiftleri (küçük harf); her biri metinde en az MIN_OCCURRENCES kez geçer
     public static final List<String> DIGRAPHS = List.of(
             "la", "ar", "le", "ka", "al", "ir", "bi", "es", "de", "şa", "li");
+
+    // İngilizce metnin sık çiftleri; her biri en az MIN_OCCURRENCES kez
+    public static final List<String> DIGRAPHS_EN = List.of(
+            "he", "al", "th", "an", "is", "st", "in", "er", "on", "ca", "le");
 
     public static final String RESET_MARKER = "paragraph-reset";
     static final long SHORT_PAUSE_MS = 500;
@@ -121,16 +140,29 @@ public class ParagraphFeatureExtractor implements FeatureExtractor {
 
     // Metinde en az MIN_OCCURRENCES kez geçen harfler ve boşluk, ilk görülme sırasıyla
     public static final SequencedSet<String> DWELL_CHARACTERS = frequentCharacters(TEXT, MIN_OCCURRENCES);
+    public static final SequencedSet<String> DWELL_CHARACTERS_EN = frequentCharacters(TEXT_EN, MIN_OCCURRENCES);
 
-    // Metinde en az PairTimings.MIN_TEXT_OCCURRENCES kez geçen yönlü harf çiftleri (17; algo-v2 Parça B)
+    // Metinde en az PairTimings.MIN_TEXT_OCCURRENCES kez geçen yönlü harf çiftleri (Türkçe 17; algo-v2 Parça B).
+    // İngilizce metnin çiftleri ayrı: özellik adları metne bağlı, profil görev sürümüne bağlı olduğu için diller karışmaz.
     public static final List<int[]> TEXT_PAIRS = PairTimings.textPairs(TEXT, PairTimings.MIN_TEXT_OCCURRENCES);
+    public static final List<int[]> TEXT_PAIRS_EN = PairTimings.textPairs(TEXT_EN, PairTimings.MIN_TEXT_OCCURRENCES);
 
-    private static final List<String[]> DIGRAPH_PAIRS = DIGRAPHS.stream()
-            .map(d -> d.codePoints().mapToObj(Character::toString).toArray(String[]::new))
-            .toList();
+    private static final List<String[]> DIGRAPH_PAIRS = pairs(DIGRAPHS);
+    private static final List<String[]> DIGRAPH_PAIRS_EN = pairs(DIGRAPHS_EN);
 
     private static final List<String[]> WORD_BOUNDARY = List.of(
             new String[]{LETTER, SPACE}, new String[]{SPACE, LETTER});
+
+    private static List<String[]> pairs(List<String> digraphs) {
+        return digraphs.stream()
+                .map(d -> d.codePoints().mapToObj(Character::toString).toArray(String[]::new))
+                .toList();
+    }
+
+    /** Oturumun görev metni İngilizce sürüm mü (yoksa Türkçe; boş içerik eski oturumlarda Türkçe sayılır) */
+    public static boolean isEnglish(String taskContent) {
+        return TEXT_EN.equals(taskContent);
+    }
 
     public static String digraphMean(DigraphClass c) {
         return "digraph" + c.token() + "MeanMs";
@@ -152,13 +184,16 @@ public class ParagraphFeatureExtractor implements FeatureExtractor {
         var categoryVisits = FieldEvents.split(categorized).visits(field);
         var rawVisits = FieldEvents.split(context.events()).visits(field);
 
+        boolean english = isEnglish(context.taskContent());
+
         FeatureVector.Builder builder = FeatureVector.builder();
         CodeEntryFeatureExtractor.putFeatures(categoryVisits, field.prefix(), builder);
-        TypingFeatureExtractor.putTextFeatures(rawVisits, DWELL_CHARACTERS, DIGRAPH_PAIRS, field.prefix(), builder);
+        TypingFeatureExtractor.putTextFeatures(rawVisits, english ? DWELL_CHARACTERS_EN : DWELL_CHARACTERS,
+                english ? DIGRAPH_PAIRS_EN : DIGRAPH_PAIRS, field.prefix(), builder);
         TypingFeatureExtractor.putCategoryPairFeatures(categoryVisits, WORD_BOUNDARY, field.prefix(), builder);
 
-        putKeyboardFeatures(rawVisits, builder);
-        PairTimings.put(rawVisits, TEXT_PAIRS, PREFIX, builder);
+        putKeyboardFeatures(rawVisits, english, builder);
+        PairTimings.put(rawVisits, english ? TEXT_PAIRS_EN : TEXT_PAIRS, PREFIX, builder);
         String target = context.taskContent() == null || context.taskContent().isBlank() ? TEXT : context.taskContent();
         Typed typed = Typed.replay(context.events(), target);
         builder.put(PREFIX + ERRORS_PER_100, typed.characterKeys() == 0 ? 0.0
@@ -172,10 +207,15 @@ public class ParagraphFeatureExtractor implements FeatureExtractor {
                 .build();
     }
 
-    // Türkçe Q klavye kategorileri, Türkçe harf basılı tutma, kısa duraksamalar (ham tuşlarla)
-    private static void putKeyboardFeatures(List<List<NewInteractionEvent>> visits, FeatureVector.Builder builder) {
+    // Klavye kategorileri, Türkçe harf basılı tutma (yalnızca Türkçe), kısa duraksamalar (ham tuşlarla).
+    // Türkçe: karakter Türkçe Q düzeninde; İngilizce: fiziksel tuş (PhysicalKeyboard), Türkçe kategorisi yok.
+    private static void putKeyboardFeatures(List<List<NewInteractionEvent>> visits, boolean english,
+                                            FeatureVector.Builder builder) {
+        List<DigraphClass> classes = java.util.Arrays.stream(DigraphClass.values())
+                .filter(c -> !english || c != DigraphClass.TURKISH)
+                .toList();
         Map<DigraphClass, List<Long>> digraphs = new EnumMap<>(DigraphClass.class);
-        for (DigraphClass c : DigraphClass.values()) {
+        for (DigraphClass c : classes) {
             digraphs.put(c, new ArrayList<>());
         }
         List<Long> turkishDwells = new ArrayList<>();
@@ -194,22 +234,26 @@ public class ParagraphFeatureExtractor implements FeatureExtractor {
                     pauses++;
                     pauseTotal += Math.min(gap, MAX_PAUSE_MS);
                 }
-                if (isLetterKey(a) && isLetterKey(b) && gap >= 0 && gap <= AbstractFeatureExtractor.MAX_FLIGHT_MS) {
-                    for (DigraphClass c : TurkishQKeyboard.classify(a.value(), b.value())) {
+                if (isLetterKey(a, english) && isLetterKey(b, english) && gap >= 0
+                        && gap <= AbstractFeatureExtractor.MAX_FLIGHT_MS) {
+                    var found = english ? PhysicalKeyboard.classify(a, b) : TurkishQKeyboard.classify(a.value(), b.value());
+                    for (DigraphClass c : found) {
                         digraphs.get(c).add(gap);
                     }
                 }
             }
         }
-        for (DigraphClass c : DigraphClass.values()) {
+        for (DigraphClass c : classes) {
             builder.put(PREFIX + digraphMean(c), AbstractFeatureExtractor.mean(digraphs.get(c)))
                     .put(PREFIX + digraphMedian(c), median(digraphs.get(c)));
         }
         double near = AbstractFeatureExtractor.mean(digraphs.get(DigraphClass.NEAR));
         double far = AbstractFeatureExtractor.mean(digraphs.get(DigraphClass.FAR));
-        builder.put(PREFIX + FAR_NEAR_RATIO, near > 0 ? far / near : 0.0)
-                .put(PREFIX + TURKISH_DWELL_MEAN_MS, AbstractFeatureExtractor.mean(turkishDwells))
-                .put(PREFIX + PAUSES_PER_100, keyDowns == 0 ? 0.0 : pauses * 100.0 / keyDowns)
+        builder.put(PREFIX + FAR_NEAR_RATIO, near > 0 ? far / near : 0.0);
+        if (!english) {
+            builder.put(PREFIX + TURKISH_DWELL_MEAN_MS, AbstractFeatureExtractor.mean(turkishDwells));
+        }
+        builder.put(PREFIX + PAUSES_PER_100, keyDowns == 0 ? 0.0 : pauses * 100.0 / keyDowns)
                 .put(PREFIX + PAUSE_TOTAL_MS, pauseTotal);
     }
 
@@ -238,8 +282,9 @@ public class ParagraphFeatureExtractor implements FeatureExtractor {
                         Double.isNaN(postError) || typicalInterval <= 0 ? Double.NaN : postError / typicalInterval);
     }
 
-    private static boolean isLetterKey(NewInteractionEvent e) {
-        return e.eventType() == EventType.KEYSTROKE && TurkishQKeyboard.isLetter(e.value());
+    private static boolean isLetterKey(NewInteractionEvent e, boolean english) {
+        return e.eventType() == EventType.KEYSTROKE
+                && (english ? PhysicalKeyboard.isLetter(e) : TurkishQKeyboard.isLetter(e.value()));
     }
 
     // Türkçe harflerin basılı tutma süreleri: basış ve bırakış aynı harfle (büyük/küçük fark etmez) eşlenir

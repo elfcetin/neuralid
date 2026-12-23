@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useText } from '../../i18n/language';
 import ProgressBar from '../../ui/ProgressBar';
 
 // Her testin ortak çerçevesi: başlık, kısa talimat, ilerleme; önce "Başla", test bitince "Devam".
@@ -14,10 +15,16 @@ import ProgressBar from '../../ui/ProgressBar';
 // - "Devam" testi bitirir (App'te onComplete): canContinue false ya da busy iken kapalı.
 // - canStart false iken "Başla" kapalı (ör. fare testinde cihaz seçilmeden). className çerçeveye eklenir
 //   (ör. fare testlerinin geniş alanı için).
+const TEXT = {
+  tr: { battery: 'Batarya', unit: 'test', start: 'Başla', continue: 'Devam' },
+  en: { battery: 'Battery', unit: 'tests', start: 'Start', continue: 'Continue' },
+};
+
 function TestFrame({
   title, instructions, index, total, busy = false, canContinue = true, canStart = true,
-  onStart, onContinue, continueLabel = 'Devam', className = '', children,
+  onStart, onContinue, continueLabel, className = '', children,
 }) {
+  const t = useText(TEXT);
   const [started, setStarted] = useState(false);
 
   function handleStart() {
@@ -32,7 +39,7 @@ function TestFrame({
         <p className="eyebrow">Test {index}/{total}</p>
         <h2 id="test-frame-title">{title}</h2>
       </header>
-      <ProgressBar value={index - 1} total={total} label="Batarya" unit="test" />
+      <ProgressBar value={index - 1} total={total} label={t.battery} unit={t.unit} />
 
       {started ? (
         <>
@@ -40,7 +47,7 @@ function TestFrame({
           <div className="panel-actions">
             <button type="button" className="btn btn-primary btn-lg" onClick={onContinue}
               disabled={busy || !canContinue}>
-              {continueLabel}
+              {continueLabel ?? t.continue}
             </button>
           </div>
         </>
@@ -49,7 +56,7 @@ function TestFrame({
           <div className="test-frame-instructions">{instructions}</div>
           <div className="panel-actions">
             <button type="button" className="btn btn-primary btn-lg" onClick={handleStart} disabled={busy || !canStart}>
-              Başla
+              {t.start}
             </button>
           </div>
         </>

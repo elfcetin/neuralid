@@ -188,6 +188,51 @@
   max-width: 260px;
 }
 
+/* Katılımcı kodu: ilk kez mi, daha önce mi (iki seçenek alt alta) */
+.consent-kind {
+  display: grid;
+  gap: var(--nid-space-2);
+  margin: 0 0 var(--nid-space-4);
+  padding: 0;
+  border: 0;
+}
+
+.consent-kind legend {
+  margin-bottom: var(--nid-space-2);
+  padding: 0;
+}
+
+/* Yeni katılımcıya üretilen kod: büyük, eş genişlikli, seçilebilir */
+.consent-newcode {
+  margin: 0 0 var(--nid-space-4);
+  padding: var(--nid-space-4);
+  border: 1px dashed var(--nid-border-strong);
+  border-radius: var(--nid-radius-md);
+}
+
+.consent-newcode-label {
+  margin: 0;
+  color: var(--nid-text-muted);
+  font-size: var(--nid-text-sm);
+}
+
+.consent-newcode-value {
+  margin: var(--nid-space-1) 0 var(--nid-space-2);
+  font-family: var(--nid-font-mono);
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  user-select: all;
+}
+
+.consent-newcode .checkbox-row {
+  margin-top: var(--nid-space-3);
+}
+
+.consent-sessions {
+  margin: 0 0 var(--nid-space-5);
+}
+
 /* İsteğe bağlı seçenek (Stroop'u atlama): onay kutusunun üstünde, açıklamasıyla */
 .consent-option {
   margin: var(--nid-space-4) 0;
@@ -280,32 +325,32 @@
   color: var(--nid-text-muted);
 }
 
-.test-step[data-state="Sırada"] {
+.test-step[data-state="next"] {
   border-color: var(--nid-primary);
   box-shadow: var(--nid-focus-ring);
 }
 
-.test-step[data-state="Sırada"] .test-step-index {
+.test-step[data-state="next"] .test-step-index {
   color: var(--nid-on-primary);
   background: var(--nid-primary);
   border-color: var(--nid-primary);
 }
 
-.test-step[data-state="Sırada"] .test-step-state {
+.test-step[data-state="next"] .test-step-state {
   color: var(--nid-primary);
 }
 
-.test-step[data-state="Tamamlandı"] {
+.test-step[data-state="done"] {
   background: var(--nid-surface-sunken);
 }
 
-.test-step[data-state="Tamamlandı"] .test-step-index {
+.test-step[data-state="done"] .test-step-index {
   color: var(--nid-success);
   background: var(--nid-success-soft);
   border-color: var(--nid-success-border);
 }
 
-.test-step[data-state="Tamamlandı"] .test-step-state {
+.test-step[data-state="done"] .test-step-state {
   color: var(--nid-success);
 }
 
@@ -1053,4 +1098,46 @@
   font-weight: 800;
   background: #1c1f2b;
   border-radius: 4px;
+}
+
+/* Karşılama: oturum bilgisi ve telefon/tablet uyarısı */
+.welcome-sessions {
+  margin: var(--nid-space-5) 0 0;
+  text-align: left;
+}
+
+.welcome-desktop {
+  display: grid;
+  gap: var(--nid-space-3);
+  margin-top: var(--nid-space-5);
+  text-align: left;
+}
+
+.welcome-desktop p {
+  margin: 0;
+}
+
+.welcome-desktop-url {
+  font-family: var(--nid-font-mono);
+  font-size: var(--nid-text-sm);
+  word-break: break-all;
+}
+
+.welcome-desktop .btn {
+  justify-self: start;
+}
+
+/* Bitiş: sonraki oturum hatırlatması */
+.result-next {
+  margin: 0 0 var(--nid-space-5);
+  text-align: left;
+}
+
+.result-next p {
+  margin: 0;
+}
+
+.consent-sessions p,
+.welcome-sessions p {
+  margin: 0;
 }

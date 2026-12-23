@@ -19,8 +19,9 @@ async function allowOnExtractionFailure(request, result) {
   }
 }
 
-export function register({ username, password, actorCode, consentGiven }) {
-  return post(`${V1}/auth/register`, { username, password, actorCode, consentGiven });
+// language: testlerin içerik dili ("tr" / "en"); hesapla birlikte sabitlenir (arayüz dilinden gelir)
+export function register({ username, password, actorCode, consentGiven, language = 'tr' }) {
+  return post(`${V1}/auth/register`, { username, password, actorCode, consentGiven, language });
 }
 
 // skipStroop: onay ekranında renk görme güçlüğü bildirildi; sunucu Stroop'u oturumun sırasından çıkarır

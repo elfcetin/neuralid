@@ -1,5 +1,6 @@
 package neuralid.backend.service.risk;
 
+import neuralid.backend.db.ContentLanguage;
 import neuralid.backend.db.TaskType;
 import neuralid.backend.service.bank.ProfileStatus;
 import neuralid.backend.service.extraction.SegmentSignals;
@@ -90,7 +91,9 @@ final class RiskEngine {
         reasons.addAll(rules);
         if (enforced) {
             total = criticalAssessment.wouldBeRisk();
-            reasons.addFirst(RiskReason.critical(segment, total, criticalAssessment.explanation()));
+            reasons.addFirst(RiskReason.critical(segment, total, criticalAssessment.explanation(),
+                    "Critical anomaly layer: decision %s, total risk raised to %d (%s)."
+                            .formatted(criticalAssessment.decision(), total, action(total, risk))));
         }
 
         return new RiskAssessment(segment, profileStatus, score, segmentRisk, points - totalPoints(earlier), total,
@@ -157,6 +160,10 @@ final class RiskEngine {
         String text = "%s: %s, profil ortalaması %s (%s%s MAD uzak)".formatted(label,
                 FeatureLabels.value(c.feature(), c.value()), FeatureLabels.value(c.feature(), c.mean()),
                 capped ? "en az " : "", FeatureLabels.number(c.contribution(), 1));
-        return RiskReason.feature(segment, c.feature(), label, c.contribution(), c.value(), c.mean(), text);
+        ContentLanguage en = ContentLanguage.EN;
+        String textEn = "%s: %s, profile mean %s (%s%s MAD away)".formatted(FeatureLabels.label(c.feature(), en),
+                FeatureLabels.value(c.feature(), c.value(), en), FeatureLabels.value(c.feature(), c.mean(), en),
+                capped ? "at least " : "", FeatureLabels.number(c.contribution(), 1, en));
+        return RiskReason.feature(segment, c.feature(), label, c.contribution(), c.value(), c.mean(), text, textEn);
     }
 }

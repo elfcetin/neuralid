@@ -15,8 +15,9 @@ test('eski /?demo=1 bağlantısı aynı sorguyla /test\'e yönlenir', () => {
   expect(resolveRoute('/', '?utm=x')).toEqual({ page: Page.SITE });
 });
 
-test('önizleme yalnızca geliştirmede; bilinmeyen adres siteye düşer', () => {
-  expect(resolveRoute('/onizleme')).toEqual({ page: Page.SITE });
+test('önizleme yalnızca geliştirmede; bilinmeyen adres "sayfa bulunamadı"', () => {
+  expect(resolveRoute('/onizleme')).toEqual({ page: Page.NOT_FOUND });
   expect(resolveRoute('/onizleme', '', { dev: true })).toEqual({ page: Page.PREVIEW });
-  expect(resolveRoute('/yok')).toEqual({ page: Page.SITE });
+  expect(resolveRoute('/yok')).toEqual({ page: Page.NOT_FOUND });
+  expect(resolveRoute('/test/eski')).toEqual({ page: Page.NOT_FOUND });
 });

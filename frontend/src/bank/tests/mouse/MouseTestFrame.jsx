@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useText } from '../../../i18n/language';
 import { AlertIcon } from '../../../ui/icons';
 import TestFrame from '../../ui/TestFrame';
 import InputDeviceChoice from './InputDeviceChoice';
@@ -12,7 +13,17 @@ import { useWindowFits } from './useWindowFits';
  * küçükse uyarı, olay kaydı. Test içeriği render prop'tur: children({ recorder, device, onDone }).
  * "Devam" test bitince (onDone) açılır ve onComplete'e kaydı verir: { task, events }; App onu segment kapanmadan sunucuya gönderir.
  */
+const TEXT = {
+  tr: {
+    tooSmall: (w, h) => <>Bu test için pencere en az <strong>{w}×{h}</strong> piksel olmalı. Pencereyi büyütün ya da tarayıcının yakınlaştırmasını azaltın; test alanı kendiliğinden açılır.</>,
+  },
+  en: {
+    tooSmall: (w, h) => <>This test needs a window of at least <strong>{w}×{h}</strong> pixels. Enlarge the window or zoom the browser out; the test area will appear by itself.</>,
+  },
+};
+
 function MouseTestFrame({ task, title, instructions, askDevice = false, index = 1, total = 1, busy, onComplete, children }) {
+  const t = useText(TEXT);
   const [recorder] = useState(() => createRecorder(task));
   const [device, setDevice] = useState(loadInputDevice);
   const [done, setDone] = useState(false);
@@ -26,10 +37,7 @@ function MouseTestFrame({ task, title, instructions, askDevice = false, index = 
   const sizeWarning = !fits && (
     <div className="callout callout-warning" role="alert">
       <span className="callout-icon" aria-hidden="true"><AlertIcon size={18} /></span>
-      <p>
-        Bu test için pencere en az <strong>{MIN_WINDOW.width}×{MIN_WINDOW.height}</strong> piksel olmalı. Pencereyi
-        büyütün ya da tarayıcının yakınlaştırmasını azaltın; test alanı kendiliğinden açılır.
-      </p>
+      <p>{t.tooSmall(MIN_WINDOW.width, MIN_WINDOW.height)}</p>
     </div>
   );
 

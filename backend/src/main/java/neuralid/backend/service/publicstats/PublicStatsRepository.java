@@ -1,5 +1,6 @@
 package neuralid.backend.service.publicstats;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -12,11 +13,17 @@ import java.util.List;
  *
  * Bir oturumun kararı, admin panelindeki gibi açılış sırasına göre son kararı olan segmentinkidir.
  * Kişi = klavyedeki kişi (bank_session.actor_id). Sentetik: hesap ya da actor simüle kullanıcı.
+ *
+ * {@code neuralid.public-stats.real-only=true} (yayında, render.yaml): sentetik oturumlar hiç sayılmaz;
+ * gerçek katılımcı 5'e ulaşana kadar site "yeterli veri yok" gösterir. Yerelde kapalı (sentetik veriyle demo).
  */
 @Repository
 public class PublicStatsRepository {
 
-    private static final String SESSIONS = """
+    // Sentetik oturumu dışarıda bırakan koşul: hesap ve actor gerçek katılımcı
+    static final String REAL_ONLY = " AND NOT coalesce(pa.synthetic, false) AND NOT coalesce(pc.synthetic, false)";
+
+    private static final String SESSIONS_HEAD = """
             WITH s AS (
                 SELECT b.genuine, b.actor_id,
                        (coalesce(pa.synthetic, false) OR coalesce(pc.synthetic, false)) AS synthetic,
@@ -30,18 +37,25 @@ public class PublicStatsRepository {
                     WHERE r.bank_session_id = b.bank_session_id
                     ORDER BY ts.started_at DESC, ts.session_id DESC LIMIT 1
                 ) last ON true
-                WHERE b.mode = 'COLLECTION'
-            )
-            """;
+                WHERE b.mode = 'COLLECTION'""";
 
     private final JdbcTemplate jdbc;
+    private final String filter;
+    private final String sessions;
 
-    public PublicStatsRepository(JdbcTemplate jdbc) {
+    public PublicStatsRepository(JdbcTemplate jdbc,
+                                 @Value("${neuralid.public-stats.real-only:false}") boolean realOnly) {
         this.jdbc = jdbc;
+        this.filter = realOnly ? REAL_ONLY : "";
+        this.sessions = sessionsCte(realOnly);
+    }
+
+    static String sessionsCte(boolean realOnly) {
+        return SESSIONS_HEAD + (realOnly ? REAL_ONLY : "") + "\n)\n";
     }
 
     public Totals totals() {
-        return jdbc.queryForObject(SESSIONS + """
+        return jdbc.queryForObject(sessions + """
                 SELECT count(DISTINCT actor_id) AS people, count(*) AS sessions,
                        count(risk_score) AS assessed, count(*) FILTER (WHERE synthetic) AS synthetic_sessions
                 FROM s
@@ -51,7 +65,7 @@ public class PublicStatsRepository {
 
     // Kararı olan oturumlar, gerçek kullanıcı / saldırgan
     public List<GroupRow> groups() {
-        return jdbc.query(SESSIONS + """
+        return jdbc.query(sessions + """
                 SELECT genuine, count(DISTINCT actor_id) AS people, count(*) AS sessions,
                        count(*) FILTER (WHERE action = 'ALLOW') AS allow_count,
                        count(*) FILTER (WHERE action = 'STEP_UP') AS step_up_count,
@@ -64,7 +78,7 @@ public class PublicStatsRepository {
 
     // Son riskin histogramı: binWidth genişliğinde, son kutu 1000'i de içerir
     public List<BinRow> riskBins(int binWidth, int binCount) {
-        return jdbc.query(SESSIONS + """
+        return jdbc.query(sessions + """
                 SELECT genuine, least(risk_score / ?, ?) AS bin, count(*) AS n
                 FROM s WHERE risk_score IS NOT NULL
                 GROUP BY 1, 2
@@ -79,7 +93,10 @@ public class PublicStatsRepository {
                        avg(r.behavior_score) AS mean_score, avg(r.segment_risk) AS mean_risk
                 FROM risk_assessment r
                 JOIN bank_session b ON b.bank_session_id = r.bank_session_id
-                WHERE r.behavior_score IS NOT NULL AND b.mode = 'COLLECTION'
+                LEFT JOIN participant pa ON pa.participant_id = b.account_id
+                LEFT JOIN participant pc ON pc.participant_id = b.actor_id
+                WHERE r.behavior_score IS NOT NULL AND b.mode = 'COLLECTION'""" + filter + """
+
                 GROUP BY r.segment, b.genuine
                 ORDER BY r.segment, b.genuine DESC
                 """, (rs, i) -> new SegmentRow(rs.getString("segment"), rs.getBoolean("genuine"), rs.getInt("people"),

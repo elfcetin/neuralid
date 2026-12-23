@@ -25,8 +25,13 @@ katılımcılar, `synthetic` yalnızca simüle katılımcılar (analysis/synthet
 birlikte. Sütunu olmayan eski CSV'de tüm satırlar gerçek sayılır. Sentetik veri gerçek insan verisinin
 yerine geçmez: eşik kalibrasyonu gerçek veriyle yapılmalı.
 
+İçerik dili (--language): Türkçe ve İngilizce hesapların paragraf metni, klavye özellikleri ve Stroop
+kelimeleri farklıdır; ikisi aynı değerlendirmede karıştırılmaz. Veride tek dil varsa o kullanılır, iki dil
+varsa --language tr ya da --language en verilmelidir (`all` yalnızca karşılaştırma için, uyarıyla).
+
 Kullanım:
   python neuralbank_eval.py                      # data/vectors.csv, yalnızca gerçek katılımcılar
+  python neuralbank_eval.py --language en        # yalnızca İngilizce hesaplar
   python neuralbank_eval.py --source synthetic   # yalnızca simüle katılımcılar
   python neuralbank_eval.py --source all         # hepsi
   python neuralbank_eval.py --modes COLLECTION,DEMO   # DEMO oturumları da
@@ -44,7 +49,7 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import roc_auc_score, roc_curve
 
-from load import DEFAULT_CSV, load_vectors
+from load import DEFAULT_CSV, filter_language, load_vectors
 from verify import compute_eer
 
 OUT_DIR = Path(__file__).resolve().parent / "out"
@@ -408,6 +413,8 @@ def main(argv=None) -> int:
     p.add_argument("--behavior-threshold", type=float, default=3.0,
                    help="mevcut neuralid.verification.threshold (segmentlerde karşılaştırma için)")
     p.add_argument("--step-up-at", type=float, default=500, help="mevcut neuralbank.risk.step-up-at")
+    p.add_argument("--language", choices=["tr", "en", "all"], default=None,
+                   help="içerik dili: tr ya da en (veride iki dil varsa zorunlu); all: ikisi birlikte (önerilmez)")
     p.add_argument("--min-attackers", type=int, default=MIN_ATTACKERS,
                    help="bundan az saldırgan oturumunda uyarı verilir")
     p.add_argument("--modes", default="COLLECTION",
@@ -427,8 +434,12 @@ def main(argv=None) -> int:
         if source == "synthetic" and "synthetic" not in df.columns:
             raise SystemExit(f"{args.csv} içinde synthetic sütunu yok: export.sh'nin yeni sürümüyle dışa aktarın")
         df = filter_source(df, source)
-        title = f"{args.csv.name} ({SOURCE_TITLES[source]})"
-        tag = source
+        df, language = filter_language(df, args.language)
+        title = f"{args.csv.name} ({SOURCE_TITLES[source]}, dil: {language})"
+        tag = source if args.language is None else f"{source}_{language}"
+        if language == "all":
+            print("UYARI: Türkçe ve İngilizce hesaplar birlikte; paragraf ve Stroop özellikleri farklı metinlerden "
+                  "geliyor. Eşik kalibrasyonu için her dili ayrı değerlendirin.\n")
         if source != "real":
             print("UYARI: sentetik veri dahil; gerçek insan verisinin yerine geçmez, eşik kalibrasyonu için "
                   "kullanmayın.\n")

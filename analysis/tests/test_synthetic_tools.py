@@ -194,6 +194,61 @@ def test_paragraph_events_type_the_paragraph_with_raw_keys():
         gen.check_human(events)
 
 
+# İngilizce paragraf (V14, İngilizce hesaplara verilen görev)
+V14 = REPO / "backend/src/main/resources/db/migration/V14__english_content.sql"
+PARAGRAPH_EN = V14.read_text(encoding="utf-8").split("'PARAGRAPH', 1,")[1].split("'")[1]
+
+
+def test_english_paragraph_is_typed_on_us_layout_with_key_codes():
+    assert PARAGRAPH_EN.startswith("a misty winter evening") and len(PARAGRAPH_EN) > 300
+    board = gen.BOARDS["en"]
+    for persona_seed in range(30):
+        habits = gen.ParagraphHabits.sample(random.Random(persona_seed))
+        persona = dataclasses.replace(gen.Persona.sample(random.Random(persona_seed)), paragraph=habits)
+        creds = gen.Credentials("SYN01", "x", (), "en")
+        events = gen.paragraph_events(gen.Typist(persona, random.Random(persona_seed)), creds, 1_700_000_000_000,
+                                      PARAGRAPH_EN)
+        typed = retyped(events)
+        assert len(typed) == len(PARAGRAPH_EN)
+        wrong = [(w, t) for w, t in zip(PARAGRAPH_EN, typed) if w != t]
+        # Yanlış basılan tuş ABD Q'da komşu; Türkçe harf hiç yok
+        assert all(t in gen.neighbor_keys(w, board) for w, t in wrong)
+        assert not set(typed) & set("çğıöşüÇĞİÖŞÜ")
+        # Tarayıcı gibi: her tuş olayında fiziksel tuş kodu
+        keys = [e for e in events if e["eventType"] in ("KEYSTROKE", "KEY_UP", "DELETION")]
+        assert all(e.get("code") for e in keys), [e for e in keys if not e.get("code")][:3]
+        assert all(e["code"] == "Key" + e["value"].upper() for e in keys
+                   if e["eventType"] == "KEYSTROKE" and len(e["value"]) == 1 and e["value"].isalpha())
+        assert {e["code"] for e in keys if e["value"] == " "} == {"Space"}
+        gen.check_human(events)
+
+
+def test_english_keyboard_matches_backend_physical_keyboard():
+    """ABD Q geometrisi backend PhysicalKeyboard / en_keyboard.py ile aynı: k-i yakın, a-p uzak, ' sağ serçede."""
+    board = gen.BOARDS["en"]
+    assert board.distance("k", "i") <= 1.5
+    assert board.distance("a", "p") >= 5.0
+    assert board.keys["'"].hand == board.keys["p"].hand
+    assert board.lower("I") == "i"  # Türkçe kuralı (I → ı) İngilizcede uygulanmaz
+
+
+def test_turkish_paragraph_has_no_key_codes_and_is_unchanged_by_language_field():
+    events, _ = paragraph_session(seed=3)
+    assert not any("code" in e for e in events)
+    persona = gen.Persona.sample(random.Random(1))
+    creds_tr = gen.Credentials("SYN01", "x", (), "tr")
+    again = gen.paragraph_events(gen.Typist(persona, random.Random(3)), creds_tr, 1_700_000_000_000, PARAGRAPH)
+    assert again == events
+
+
+def test_english_users_are_seeded_and_bounded():
+    assert gen.english_users(20, 0, 42) == set()
+    chosen = gen.english_users(20, 10, 42)
+    assert len(chosen) == 10 and chosen <= set(range(20))
+    assert gen.english_users(20, 10, 42) == chosen
+    assert gen.english_users(20, 10, 7) != chosen
+
+
 def test_keyboard_positions_follow_turkish_q():
     """Üretecin tuş konumları backend TurkishQKeyboard / digraphs.py ile aynı: ı ve i ayrı tuş, virgül orta satırda."""
     assert gen.KEY_POS["ı"] == (7.5, 1.0) and gen.KEY_POS["i"] == (10.75, 2.0)

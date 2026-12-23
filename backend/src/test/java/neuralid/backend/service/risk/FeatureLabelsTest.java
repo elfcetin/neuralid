@@ -1,5 +1,6 @@
 package neuralid.backend.service.risk;
 
+import neuralid.backend.db.ContentLanguage;
 import neuralid.backend.db.TaskType;
 import neuralid.backend.service.extraction.DashboardFeatureExtractor;
 import neuralid.backend.service.extraction.ExtractionContext;
@@ -47,6 +48,39 @@ class FeatureLabelsTest {
     })
     void labels(String feature, String expected) {
         assertEquals(expected, FeatureLabels.label(feature));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "pwd_flightMeanMs | Password typing rhythm",
+            "iban_flight_LETTER_DIGIT | IBAN “letter → digit” transition time",
+            "desc_flight_COMMA_SP | Description “comma → space” transition time",
+            "firstActionLatencyMs | Time to first action",
+            "unknownFeature | unknownFeature",
+    })
+    void englishLabels(String feature, String expected) {
+        assertEquals(expected, FeatureLabels.label(feature, ContentLanguage.EN));
+    }
+
+    @Test
+    void everySegmentFeatureHasItsOwnEnglishLabel() {
+        for (FeatureExtractor extractor : List.of(new LoginFeatureExtractor(), new DashboardFeatureExtractor(),
+                new TransferFeatureExtractor())) {
+            TaskType segment = extractor.supportedTaskType();
+            String[] names = extractor.extract(new ExtractionContext(UUID.randomUUID(), segment, 0, 0, List.of())).names();
+            Set<String> labels = new HashSet<>();
+            for (String name : names) {
+                String label = FeatureLabels.label(name, ContentLanguage.EN);
+                assertNotEquals(name, label, segment + " " + name);
+                assertTrue(labels.add(label), "duplicate label: " + label);
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"3.0, 1, 3", "1.25, 1, 1.3", "0.456, 2, 0.46", "100, 0, 100", "-0.2, 0, 0"})
+    void englishNumbers(double value, int decimals, String expected) {
+        assertEquals(expected, FeatureLabels.number(value, decimals, ContentLanguage.EN));
     }
 
     @ParameterizedTest

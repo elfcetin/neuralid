@@ -17,4 +17,5 @@ export function useWidth(fallback = 560, min = 260) {
   return [ref, width];
 }
 
-export const formatPercent = (value) => `%${Math.round(value)}`;
+// Türkçede yüzde işareti önde (%40), İngilizcede sonda (40%)
+export const formatPercent = (value, lang = 'tr') => (lang === 'en' ? `${Math.round(value)}%` : `%${Math.round(value)}`);
