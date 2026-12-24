@@ -32,6 +32,7 @@ services:
       # Canlıda migration'lar bilerek uygulanır (docs/PLAN.md, "algo-v2 yayın adımları").
       - key: NEURALID_ALLOW_SHARED_DB_MIGRATION
         value: "true"
-      # Kritik anomali katmanı: canlıda önce gölge mod (false). Uygulamak için Render'da true yapılır.
+      # Kritik anomali katmanı canlıda UYGULANIYOR (ekip kararı): risk ve karar kritik kurallarla yükselir.
+      # Gölge moda dönmek için "false" (application.properties varsayılanı false; yerel geliştirme gölge mod).
       - key: NEURALBANK_RISK_CRITICAL_ENFORCE
-        value: "false"
+        value: "true"
