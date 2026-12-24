@@ -4,7 +4,10 @@ import pytest
 
 from load import feature_columns, load_vectors
 from neuralbank_eval import (
+    SCOPES,
+    SEGMENTS,
     SESSION,
+    classification,
     evaluate,
     filter_source,
     main,
@@ -56,8 +59,27 @@ def test_only_scored_collection_segments_are_used():
     rows = select_rows(df)
     assert set(rows["mode"]) == {"COLLECTION"}
     assert "ENROLLING" not in set(rows["profile_status"])
-    # 3 hesap × (2 gerçek + 1 saldırgan) oturum × 3 segment
-    assert len(rows) == 27
+    # 3 hesap × (2 gerçek + 1 saldırgan) oturum × 7 segment
+    assert len(rows) == 3 * 3 * len(SEGMENTS)
+
+    # DEMO oturumları yalnızca istenirse
+    with_demo = select_rows(df, modes=("COLLECTION", "DEMO"))
+    assert set(with_demo["mode"]) == {"COLLECTION", "DEMO"}
+    assert len(with_demo) == 3 * 4 * len(SEGMENTS)
+    with pytest.raises(ValueError, match="Bilinmeyen mod"):
+        select_rows(df, modes=("LIVE",))
+
+
+def test_profile_sessions_are_never_evaluated():
+    df = generate_neuralbank(n_accounts=3)
+    df["in_profile"] = False
+    # Bir gerçek kullanıcı segmenti profili kuruyor ama SCORED görünüyor: değerlendirmeye girmez ve uyarı verilir
+    first = df.index[df["genuine"]][0]
+    df.loc[first, "in_profile"] = True
+    rows = select_rows(df)
+    assert first not in rows.index
+    evals, notes = evaluate(df)
+    assert any("profili kuruyor" in n for n in notes)
 
 
 def test_select_rows_requires_neuralbank_columns():
@@ -66,16 +88,18 @@ def test_select_rows_requires_neuralbank_columns():
 
 
 def test_session_total_is_the_last_segments_cumulative_risk():
+    t = pd.Timestamp("2026-12-21", tz="UTC")
     df = pd.DataFrame({
         "participant_id": ["a"] * 4, "actor": ["a", "a", "a", "x"], "genuine": [True, True, True, False],
         "bank_session_id": ["b1", "b1", "b1", "b2"],
-        # sıra karışık: toplam risk TRANSFER'inki olmalı
-        "segment": ["TRANSFER", "LOGIN", "DASHBOARD", "LOGIN"],
+        # satır sırası karışık: toplam risk en son gönderilen MOUSE_TRACE'inki olmalı
+        "segment": ["MOUSE_TRACE", "LOGIN", "PARAGRAPH", "LOGIN"],
+        "submitted_at": [t + pd.Timedelta(minutes=3), t, t + pd.Timedelta(minutes=1), t],
         "risk_score": [420.0, 100.0, 300.0, 650.0],
     })
     totals = session_totals(df).set_index("bank_session_id")
     assert totals.loc["b1", "risk_score"] == 420
-    assert totals.loc["b1", "last_segment"] == "TRANSFER"
+    assert totals.loc["b1", "last_segment"] == "MOUSE_TRACE"
     assert totals.loc["b1", "n_segments"] == 3
     assert totals.loc["b2", "risk_score"] == 650
     assert not totals.loc["b2", "genuine"]
@@ -97,6 +121,22 @@ def test_operating_point():
     assert far == pytest.approx(0.25)  # 2.5 kabul edilir
 
 
+def test_classification_metrics_treat_attackers_as_positive():
+    # eşik 3: saldırgan 5, 6 yakalanır, 2.5 kaçar; gerçek 4 reddedilir
+    m = classification([1, 2, 4], [2.5, 5, 6], threshold=3)
+    assert m["precision"] == pytest.approx(2 / 3)
+    assert m["recall"] == pytest.approx(2 / 3)
+    assert m["f1"] == pytest.approx(2 / 3)
+    none = classification([1, 2], [1.5], threshold=3)   # hiçbir şey reddedilmedi
+    assert np.isnan(none["precision"]) and none["recall"] == 0 and np.isnan(none["f1"])
+
+
+def test_too_little_real_data_is_flagged():
+    df = generate_neuralbank(n_accounts=1, genuine_per_account=2, attacks_per_account=1)
+    _, notes = evaluate(df)
+    assert any(n.startswith("VERİ YETERSİZ") for n in notes)
+
+
 def test_separable_synthetic_data_gives_low_eer_and_a_threshold_between_classes():
     df = generate_neuralbank(n_accounts=10, genuine_per_account=3, attacks_per_account=2, separation=8)
     evals, notes = evaluate(df)
@@ -112,7 +152,7 @@ def test_separable_synthetic_data_gives_low_eer_and_a_threshold_between_classes(
 
 def test_overlapping_classes_give_eer_near_half():
     df = generate_neuralbank(n_accounts=20, genuine_per_account=3, attacks_per_account=3, separation=0)
-    e = _scope(evaluate(df)[0], "TRANSFER")
+    e = _scope(evaluate(df)[0], "PARAGRAPH")
     assert 0.3 < e.eer < 0.7
 
 
@@ -142,7 +182,7 @@ def test_no_attackers_gives_nan_eer_and_warning():
 def test_cli_writes_csv_markdown_and_plots(tmp_path, capsys):
     df = generate_neuralbank(n_accounts=1, genuine_per_account=3, attacks_per_account=1)
     # tek hesap: saldırgan yeni bir kişi
-    assert (~df["genuine"]).sum() == 3
+    assert (~df["genuine"]).sum() == len(SEGMENTS)
     csv = tmp_path / "vectors.csv"
     out = df.assign(
         genuine=df["genuine"].map({True: "t", False: "f"}),
@@ -157,18 +197,20 @@ def test_cli_writes_csv_markdown_and_plots(tmp_path, capsys):
     assert "UYARI" in printed and "1 saldırgan oturumu" in printed
 
     files = {p.name for p in (tmp_path / "out").iterdir()}
-    assert files == {"neuralbank_eval.csv", "neuralbank_eval.md", "neuralbank_roc.png", "neuralbank_scores.png"}
-    table = pd.read_csv(tmp_path / "out" / "neuralbank_eval.csv")
-    assert list(table["scope"]) == ["LOGIN", "DASHBOARD", "TRANSFER", "SESSION"]
-    assert {"eer", "eer_threshold", "auc", "frr_at_current", "far_at_current"} <= set(table.columns)
-    md = (tmp_path / "out" / "neuralbank_eval.md").read_text(encoding="utf-8")
-    assert md.count("\n| ") == 5 and "**Uyarılar**" in md
-    assert (tmp_path / "out" / "neuralbank_roc.png").read_bytes()[:4] == b"\x89PNG"
+    assert files == {"neuralbank_eval_real.csv", "neuralbank_eval_real.md", "neuralbank_roc_real.png",
+                     "neuralbank_scores_real.png"}
+    table = pd.read_csv(tmp_path / "out" / "neuralbank_eval_real.csv")
+    assert list(table["scope"]) == list(SCOPES)
+    assert {"eer", "eer_threshold", "auc", "frr_at_current", "far_at_current", "precision_at_current",
+            "recall_at_current", "f1_at_current"} <= set(table.columns)
+    md = (tmp_path / "out" / "neuralbank_eval_real.md").read_text(encoding="utf-8")
+    assert md.count("\n| ") == len(SCOPES) + 1 and "**Uyarılar**" in md and "VERİ YETERSİZ" in md
+    assert (tmp_path / "out" / "neuralbank_roc_real.png").read_bytes()[:4] == b"\x89PNG"
 
 
 def test_cli_runs_on_fake_data(tmp_path):
     assert main(["--fake", "--out", str(tmp_path)]) == 0
-    assert (tmp_path / "neuralbank_scores.png").exists()
+    assert (tmp_path / "neuralbank_scores_fake.png").exists()
 
 
 def _write_csv(df, path):
@@ -201,7 +243,7 @@ def test_source_filters_real_and_synthetic_rows(tmp_path, capsys):
     assert "UYARI: sentetik veri dahil" not in capsys.readouterr().out
     assert main(["--csv", str(csv), "--source", "synthetic", "--out", str(tmp_path / "syn")]) == 0
     assert "UYARI: sentetik veri dahil" in capsys.readouterr().out
-    md = (tmp_path / "syn" / "neuralbank_eval.md").read_text(encoding="utf-8")
+    md = (tmp_path / "syn" / "neuralbank_eval_synthetic.md").read_text(encoding="utf-8")
     assert "sentetik veri" in md
 
 
@@ -217,3 +259,43 @@ def test_old_csv_without_synthetic_column_is_all_real(tmp_path):
     assert main(["--csv", str(csv), "--source", "csv", "--out", str(tmp_path / "o")]) == 0
     with pytest.raises(SystemExit, match="synthetic sütunu yok"):
         main(["--csv", str(csv), "--source", "synthetic", "--out", str(tmp_path / "o2")])
+
+
+# ------------------------------------------------------------------------ içerik dili
+
+def test_languages_are_never_pooled_silently(tmp_path, capsys):
+    from load import filter_language, languages_in
+    df = generate_neuralbank(n_accounts=6, genuine_per_account=3, attacks_per_account=2)
+    accounts = sorted(df["participant_id"].unique())
+    english = set(accounts[:3])
+    df["language"] = df["participant_id"].map(lambda a: "EN" if a in english else "TR")
+    csv = tmp_path / "vectors.csv"
+    _write_csv(df, csv)
+
+    loaded = load_vectors(csv)
+    assert "language" not in feature_columns(loaded)
+    assert languages_in(loaded) == ["en", "tr"]
+    en, lang = filter_language(loaded, "en")
+    assert lang == "en" and set(en["participant_id"]) == english
+    tr, _ = filter_language(loaded, "tr")
+    assert len(en) + len(tr) == len(loaded)
+
+    # İki dil varken dil seçmeden çalışmaz; seçince yalnız o dil
+    with pytest.raises(SystemExit, match="--language"):
+        main(["--csv", str(csv), "--out", str(tmp_path / "x")])
+    assert main(["--csv", str(csv), "--language", "en", "--out", str(tmp_path / "en")]) == 0
+    assert "dil: en" in (tmp_path / "en" / "neuralbank_eval_real_en.md").read_text(encoding="utf-8")
+    assert main(["--csv", str(csv), "--language", "all", "--out", str(tmp_path / "all")]) == 0
+    assert "Türkçe ve İngilizce hesaplar birlikte" in capsys.readouterr().out
+
+
+def test_old_csv_without_language_column_is_turkish(tmp_path):
+    from load import filter_language
+    df = generate_neuralbank(n_accounts=2, genuine_per_account=3, attacks_per_account=1)
+    csv = tmp_path / "old.csv"
+    _write_csv(df, csv)
+    loaded = load_vectors(csv)
+    assert filter_language(loaded, None)[1] == "tr"
+    assert len(filter_language(loaded, "tr")[0]) == len(loaded)
+    assert filter_language(loaded, "en")[0].empty
+    assert main(["--csv", str(csv), "--out", str(tmp_path / "o")]) == 0

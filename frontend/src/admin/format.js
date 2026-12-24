@@ -26,9 +26,18 @@ export const MODE_LABELS = Object.freeze({ COLLECTION: 'Veri toplama', DEMO: 'De
 export const STATUS_LABELS = Object.freeze({
   ACTIVE: 'Açık',
   COMPLETED: 'Tamamlandı',
-  BLOCKED: 'Durduruldu',
+  BLOCKED: 'Engellendi',
   ABANDONED: 'Yarım kaldı',
 });
+
+/**
+ * Oturum durumu: sunucu durdurduysa (BLOCKED) ya da DEMO'da son karar BLOCK ise "Engellendi". SMS kapalıyken
+ * BLOCK demo akışını kesmez, oturum açık ya da tamamlanmış kalır; analist için sonuç yine engellemedir.
+ */
+export function sessionStatusLabel(s) {
+  if (s.status === 'BLOCKED' || (s.mode === 'DEMO' && s.finalAction === 'BLOCK')) return 'Engellendi';
+  return STATUS_LABELS[s.status] ?? s.status;
+}
 
 export const SEGMENT_STATUS_LABELS = Object.freeze({
   STARTED: 'Açık',

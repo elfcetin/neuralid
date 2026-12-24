@@ -219,3 +219,15 @@
 .admin-fact {
   display: contents;
 }
+
+/* Kritik anomali katmanı (gölge mod) */
+.admin-critical {
+  margin-top: 16px;
+}
+
+.admin-critical-rules,
+.admin-critical-anomalies {
+  margin: 8px 0;
+  padding-left: 18px;
+  font-size: 0.875rem;
+}

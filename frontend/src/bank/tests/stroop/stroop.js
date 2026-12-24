@@ -18,6 +18,27 @@ export const COLORS = Object.freeze({
 });
 export const COLOR_ORDER = Object.freeze(['R', 'G', 'B', 'Y']);
 
+// Ekranda yazan kelime içeriğin dilinde (hesaba bağlı, segment.language; V14). Olay değerlerinde harf kodu
+// (R G B Y) gider: sunucu dilden bağımsız çıkarır, iki dil yalnızca ayrı görev satırıdır (profiller karışmasın).
+const WORDS = Object.freeze({
+  tr: Object.freeze({ R: 'KIRMIZI', G: 'YEŞİL', B: 'MAVİ', Y: 'SARI' }),
+  en: Object.freeze({ R: 'RED', G: 'GREEN', B: 'BLUE', Y: 'YELLOW' }),
+});
+
+// Tuş açıklamasındaki renk adı arayüz dilinde
+const NAMES = Object.freeze({
+  tr: Object.freeze({ R: 'kırmızı', G: 'yeşil', B: 'mavi', Y: 'sarı' }),
+  en: Object.freeze({ R: 'red', G: 'green', B: 'blue', Y: 'yellow' }),
+});
+
+export function stroopWord(color, contentLanguage) {
+  return (WORDS[contentLanguage] ?? WORDS.tr)[color];
+}
+
+export function colorName(color, uiLanguage) {
+  return (NAMES[uiLanguage] ?? NAMES.tr)[color];
+}
+
 // Tuş (KeyboardEvent.code; klavye düzeninden bağımsız) → renk
 export const KEY_COLORS = Object.freeze(Object.fromEntries(COLOR_ORDER.map((c) => [COLORS[c].key, c])));
 

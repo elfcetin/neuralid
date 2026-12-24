@@ -26,12 +26,23 @@ python3 -m venv .venv
 .venv/bin/python neuralbank_eval.py           # data/vectors.csv, yalnızca gerçek katılımcılar
 .venv/bin/python neuralbank_eval.py --source synthetic          # yalnızca simüle katılımcılar (synthetic/generate.py)
 .venv/bin/python neuralbank_eval.py --source all                # gerçek + sentetik
+.venv/bin/python neuralbank_eval.py --language en               # yalnızca İngilizce hesaplar
 .venv/bin/python neuralbank_eval.py --fake                      # CSV olmadan bellekte sahte veriyle deneme
 .venv/bin/python neuralbank_eval.py --behavior-threshold 3.0 --step-up-at 500 --min-attackers 3
 ```
 
-`export.sh` segment başına bir satır yazar: yalnızca **COLLECTION** oturumları, risk kararı olan
-ve **ENROLLING olmayan** segmentler. Sütunlar: `participant_id` (hesap sahibi), `actor`
+`export.sh` segment başına bir satır yazar: risk kararı olan ve **ENROLLING olmayan** segmentler, her iki
+modda (COLLECTION, DEMO); `in_profile` sütunu segmentin profili kuran oturumlardan biri olup olmadığını söyler.
+Başka bir veritabanı için `DB_NAME`, `DB_USER`, `OUT_FILE` ortam değişkenleri.
+
+`neuralbank_eval.py` mevcut bataryayı değerlendirir: `LOGIN`, `PARAGRAPH`, `DIGIT_CODE`, `MOUSE_TARGET`,
+`MOUSE_SLIDER`, `MOUSE_TRACE`, `STROOP` (davranış skoru) ve birleşik `SESSION` (toplam risk). Her kırılımda FAR,
+FRR, EER, ROC-AUC ve mevcut eşikte precision / recall / F1 (pozitif sınıf saldırgan). Varsayılan yalnızca
+COLLECTION; DEMO için `--modes COLLECTION,DEMO`. Profili kuran oturumlar (ENROLLING ya da `in_profile`)
+değerlendirmeye hiç girmez. Gerçek ve sentetik veri ayrı dosyalara yazılır (`neuralbank_eval_<kaynak>.*`);
+gerçek veride hesap ya da gerçek kullanıcı oturumu azsa tabloda **VERİ YETERSİZ** uyarısı çıkar.
+
+Aşağıdaki eski açıklama LOGIN / DASHBOARD / TRANSFER içindir; kırılımlar artık yukarıdaki gibidir. Sütunlar: `participant_id` (hesap sahibi), `actor`
 (klavyedeki kişi), `genuine`, `mode`, `bank_session_id`, `session_id`, `segment`, `submitted_at`,
 `profile_status`, `behavior_score`, `segment_risk`, `rule_points`, `risk_score`, `action`,
 `rules_fired`, `feature_names`, `features`. `load.py` bunları tipler (`genuine` → bool, skorlar →
@@ -52,9 +63,14 @@ float, boş → NaN) ve `task_type`'ı `segment`'in kopyası olarak ekler.
 - Bir kırılımda `--min-attackers`'tan (varsayılan 3) az saldırgan oturumu varsa uyarı verir ama
   çalışır; hiç saldırgan ya da gerçek kullanıcı skoru yoksa EER `—` (NaN) olur.
 
-Çıktılar `out/` altında: `neuralbank_eval.csv`, `neuralbank_eval.md` (sonuç tablosu ve uyarılar),
-`neuralbank_roc.png` (ROC, EER noktaları işaretli), `neuralbank_scores.png` (dağılımlar, EER ve
-mevcut eşik çizgileri).
+Çıktılar `out/` altında, adlarında kaynak etiketiyle (`real`, `synthetic`, `all`, `fake`) ve `--language`
+verildiyse dille (ör. `_real_en`): `neuralbank_eval_<etiket>.csv`, `neuralbank_eval_<etiket>.md` (sonuç tablosu
+ve uyarılar), `neuralbank_roc_<etiket>.png` (ROC, EER noktaları işaretli), `neuralbank_scores_<etiket>.png`
+(dağılımlar, EER ve mevcut eşik çizgileri).
+
+### Türkçe ve İngilizce hesaplar ayrı değerlendirilir
+
+Hesabın içerik dili (`bank_account.language`) paragraf metnini, klavye özelliklerini (İngilizcede Türkçe harf özellikleri yok, harf çiftleri fiziksel tuş konumuna göre) ve Stroop kelimelerini belirler. İki dilin vektörleri aynı modelde birleşirse özellikler farklı metinlerden geldiği için sonuç anlamsız olur. `export.sh` `language` sütununu yazar; veride iki dil varsa `neuralbank_eval.py` ve `verify.py` `--language tr` ya da `--language en` istemeden çalışmaz. Eşik kalibrasyonu her dil için ayrı yapılır; İngilizce katılımcı azsa İngilizce sonuçlar yalnızca gösterge sayılmalı. Sütunu olmayan eski CSV'de hepsi Türkçe sayılır.
 
 ## Kişi bazlı doğrulama (verify.py)
 
@@ -64,6 +80,7 @@ mevcut eşik çizgileri).
 
 # 2) Değerlendir
 .venv/bin/python verify.py --source csv --enroll 3
+.venv/bin/python verify.py --source csv --language en               # yalnızca İngilizce hesaplar
 .venv/bin/python verify.py --source synthetic --enroll 3            # varsayılan: 20 kişi, 15 oturum, noise 0.5
 .venv/bin/python verify.py --source synthetic --noise 3 --users 30  # zorlaştır
 
@@ -179,3 +196,32 @@ prosedürü serbestçe kullanılabilir; yazarlar yayınlarda makaleye atıf yap�
 nezaketen, veriyle sonuç yayımlayanların kendilerine haber vermesini rica ediyor.
 Açık bir lisans metni (ör. CC) yok; bu yüzden veriyi repo'ya koymuyor, kaynağından
 indiriyoruz.
+
+## algo-v2 karşılaştırması (`algo_v2/`)
+
+Backend'in Scaled Manhattan skorunun ve kritik anomali katmanının (gölge mod) Python eşi; leave-one-out,
+birleştirme yöntemleri, gölge mod tabloları ve eşik analizi. Hepsi yalnızca okur. Veri repoya girmez (`data/`).
+Gerçek veri toplandıkça aynı adımlar yeniden çalıştırılır.
+
+1. Analiz edilecek veritabanı yerel olmalı (Neon'a bağlanılmaz). Ortak veriyle çalışmak için önce Neon'dan
+   salt okunur `pg_dump` alınıp yerel geçici bir veritabanına yüklenir, sonra yeni algoritmayla yeniden işlenir:
+   `java -jar backend.jar reprocess --neuralid.reprocess.confirm-database=<db>` (DB_URL yerel). Önce saymak için
+   `--neuralid.reprocess.dry-run=true` (salt okunur, hiçbir şey yazmaz). Yerel olmayan / Neon veritabanında
+   ayrıca `--neuralid.reprocess.allow-shared-database=true` gerekir; yalnızca yayın adımlarında
+   (docs/PLAN.md, "algo-v2 yayın adımları").
+2. Dışa aktarım (container `neuralid-db`):
+   ```bash
+   DB_NAME=<db> DB_USER=<rol> ./algo_v2/export_algo.sh               # data/algo_segments.txt, algo_profiles.txt
+   DB_NAME=<db> DB_USER=<rol> OUT_FILE=data/vectors_new.csv ./export.sh
+   ```
+3. Çalıştırma (`analysis/` içinden):
+   ```bash
+   .venv/bin/python algo_v2/algo_report.py validate        # önce: Python eşi = Java (0 fark olmalı)
+   .venv/bin/python algo_v2/algo_report.py report --label <kimlik_öneki>=<Ad> ...
+   .venv/bin/python algo_v2/algo_report.py variants         # paragraf: shrinkage k = 0 / 4 / 8
+   .venv/bin/python algo_v2/thresholds.py --vectors data/vectors_new.csv [--compare data/vectors_old.csv]
+   ```
+   `report`: gerçek oturumlar (hesap sahibinin doğrulamaları, saldırılar, profil oturumlarının LOO'su) için
+   ağırlıklı ortalama / en yüksek segment / ilk 2 ortalaması / "≥2 segment ≥500" ve kritik karar; sentetik
+   veride her yöntemin FRR/FAR'ı ve fare testi yanlış alarmları. `--label` adları yalnızca ekrana yazılır.
+4. `validate` fark gösterirse backend'deki kural/aile/taban değişmiştir: `critical_mirror.py` güncellenmeli.

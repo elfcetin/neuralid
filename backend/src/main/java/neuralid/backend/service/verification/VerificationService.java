@@ -35,6 +35,10 @@ public class VerificationService {
     private final SessionVerificationRepository verificationRepository;
     private final int enrollSessions;
     private final double threshold;
+    private final ParagraphWeights paragraphWeights;
+    private final int minProfileValues;
+    private final int shrinkageSessions;
+    private final boolean shrinkageRealOnly;
 
     public VerificationService(TaskSessionRepository taskSessionRepository,
                                ParticipantRepository participantRepository,
@@ -42,7 +46,11 @@ public class VerificationService {
                                ParticipantProfileRepository profileRepository,
                                SessionVerificationRepository verificationRepository,
                                @Value("${neuralid.verification.enroll-sessions:5}") int enrollSessions,
-                               @Value("${neuralid.verification.threshold:3.0}") double threshold) {
+                               @Value("${neuralid.verification.threshold:3.0}") double threshold,
+                               ParagraphWeights paragraphWeights,
+                               @Value("${neuralid.verification.min-profile-values:3}") int minProfileValues,
+                               @Value("${neuralid.verification.shrinkage-sessions:0}") int shrinkageSessions,
+                               @Value("${neuralid.verification.shrinkage-real-only:true}") boolean shrinkageRealOnly) {
         if (enrollSessions < 1) {
             throw new IllegalArgumentException("neuralid.verification.enroll-sessions must be at least 1");
         }
@@ -53,6 +61,84 @@ public class VerificationService {
         this.verificationRepository = verificationRepository;
         this.enrollSessions = enrollSessions;
         this.threshold = threshold;
+        this.paragraphWeights = paragraphWeights;
+        this.minProfileValues = Math.max(1, minProfileValues);
+        this.shrinkageSessions = Math.max(0, shrinkageSessions);
+        this.shrinkageRealOnly = shrinkageRealOnly;
+    }
+
+    /**
+     * Gölge mod (kritik anomali) için girdi: oturumun vektörü ve profili kuran oturumların vektörleri. Profil yoksa
+     * ya da adlar uyuşmuyorsa boş.
+     */
+    public record ProfileSamples(TaskType taskType, String[] names, double[] x, List<double[]> samples,
+                                 double[] populationMads, int shrinkageSessions, int minProfileValues) {
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<ProfileSamples> profileSamples(UUID sessionId) {
+        SessionVerification v = verificationRepository.findById(sessionId).orElse(null);
+        BehaviorVector vector = behaviorVectorRepository.findBySessionId(sessionId).orElse(null);
+        if (v == null || vector == null) {
+            return Optional.empty();
+        }
+        ParticipantProfile profile = profileRepository
+                .findById(new ParticipantProfile.Key(v.getParticipantId(), v.getTaskType())).orElse(null);
+        if (profile == null || !Arrays.equals(profile.getFeatureNames(), vector.getFeatureNames())) {
+            return Optional.empty();
+        }
+        List<double[]> samples = Arrays.stream(profile.getSessionIds())
+                .map(id -> behaviorVectorRepository.findBySessionId(id).map(BehaviorVector::getFeatures).orElse(null))
+                .filter(java.util.Objects::nonNull)
+                .filter(f -> f.length == vector.getFeatureNames().length)
+                .toList();
+        return Optional.of(new ProfileSamples(v.getTaskType(), vector.getFeatureNames(), vector.getFeatures(),
+                samples, populationMads(profile), shrinkageSessions, minProfileValues));
+    }
+
+    /**
+     * Skorda kullanılan sapma: profilin MAD'i, shrinkage açıksa ({@code neuralid.verification.shrinkage-sessions}
+     * > 0) diğer kişilerin aynı görevdeki profillerinin MAD medyanıyla harmanlanmış hâli.
+     */
+    double[] scoringMads(ParticipantProfile profile) {
+        return ScaledManhattan.shrink(profile.getMads(), populationMads(profile), profile.getSessionIds().length,
+                shrinkageSessions);
+    }
+
+    // Diğer kişilerin (aynı görev ve özellik adları; real-only ise sentetik olmayan) profil MAD'lerinin medyanı;
+    // shrinkage kapalıysa ya da başka profil yoksa null
+    private double[] populationMads(ParticipantProfile profile) {
+        if (shrinkageSessions <= 0) {
+            return null;
+        }
+        List<double[]> others = profileRepository.findAll().stream()
+                .filter(p -> p.getTaskType() == profile.getTaskType())
+                .filter(p -> !p.getParticipantId().equals(profile.getParticipantId()))
+                .filter(p -> Arrays.equals(p.getFeatureNames(), profile.getFeatureNames()))
+                .filter(p -> !shrinkageRealOnly
+                        || !participantRepository.findSynthetic(p.getParticipantId()).orElse(false))
+                .map(p -> {
+                    double[] mads = p.getMads();
+                    double[] means = p.getMeans();
+                    for (int i = 0; i < mads.length; i++) {
+                        if (Double.isNaN(means[i])) {
+                            mads[i] = Double.NaN;
+                        }
+                    }
+                    return mads;
+                })
+                .toList();
+        if (others.isEmpty()) {
+            return null;
+        }
+        double[] result = new double[profile.getFeatureNames().length];
+        for (int i = 0; i < result.length; i++) {
+            final int k = i;
+            double[] col = others.stream().mapToDouble(m -> m[k]).filter(d -> !Double.isNaN(d)).sorted().toArray();
+            result[i] = col.length == 0 ? Double.NaN
+                    : col.length % 2 == 1 ? col[col.length / 2] : (col[col.length / 2 - 1] + col[col.length / 2]) / 2;
+        }
+        return result;
     }
 
     public int getEnrollSessions() {
@@ -61,6 +147,10 @@ public class VerificationService {
 
     public double getThreshold() {
         return threshold;
+    }
+
+    public ParagraphWeights getParagraphWeights() {
+        return paragraphWeights;
     }
 
     /**
@@ -158,7 +248,8 @@ public class VerificationService {
             return;
         }
 
-        double score = ScaledManhattan.score(taskType, names, vector.getFeatures(), profile.getMeans(), profile.getMads());
+        double score = ScaledManhattan.score(taskType, names, vector.getFeatures(), profile.getMeans(),
+                scoringMads(profile), paragraphWeights);
         SessionVerification result = SessionVerification.verified(
                 sessionId, participantId, taskType, profile.getSessionIds().length, score, threshold);
         verificationRepository.save(result);
@@ -191,7 +282,7 @@ public class VerificationService {
             throw new IllegalStateException("Feature names do not match the profile: " + sessionId);
         }
         return ScaledManhattan.contributions(v.getTaskType(), vector.getFeatureNames(), vector.getFeatures(),
-                profile.getMeans(), profile.getMads());
+                profile.getMeans(), scoringMads(profile), paragraphWeights);
     }
 
     @Transactional(readOnly = true)
@@ -210,9 +301,10 @@ public class VerificationService {
         return taskSessionRepository.findTaskIdBySessionId(sessionIds[0]).map(taskId::equals).orElse(true);
     }
 
-    private static ParticipantProfile buildProfile(UUID participantId, TaskType taskType, String[] names,
-                                                   List<BehaviorVector> vectors) {
-        ScaledManhattan.Stats stats = ScaledManhattan.fit(vectors.stream().map(BehaviorVector::getFeatures).toList());
+    private ParticipantProfile buildProfile(UUID participantId, TaskType taskType, String[] names,
+                                            List<BehaviorVector> vectors) {
+        ScaledManhattan.Stats stats = ScaledManhattan.fit(vectors.stream().map(BehaviorVector::getFeatures).toList(),
+                minProfileValues);
         UUID[] sessionIds = vectors.stream().map(BehaviorVector::getSessionId).toArray(UUID[]::new);
         return new ParticipantProfile(participantId, taskType, names, stats.means(), stats.mads(), sessionIds);
     }

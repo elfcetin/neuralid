@@ -66,7 +66,8 @@ class VerificationServiceTest {
         verifications = mock(SessionVerificationRepository.class);
         ParticipantRepository participants = mock(ParticipantRepository.class);
 
-        service = new VerificationService(sessions, participants, vectors, profiles, verifications, K, THRESHOLD);
+        service = new VerificationService(sessions, participants, vectors, profiles, verifications, K, THRESHOLD,
+                new ParagraphWeights(0.45, 0.25, 0.10, 0.10, 0.10), 3, 0, true);
 
         when(vectors.findForParticipant(eq(participantId), any(), eq(SessionStatus.PROCESSED))).thenReturn(processed);
         when(profiles.findById(any())).thenAnswer(inv -> Optional.ofNullable(storedProfile.get()));
@@ -154,6 +155,18 @@ class VerificationServiceTest {
         SessionVerification v = savedVerification();
         assertEquals(VerificationStatus.REJECTED, v.getStatus());
         assertEquals(7.5, v.getScore(), EPS);
+    }
+
+    // Şüpheli (reddedilen) oturum profile kendiliğinden eklenmez: profil yalnızca ilk K kayıt oturumundan kurulur
+    @Test
+    void suspiciousSessionIsNotAddedToTheProfile() {
+        givenProfile();
+        UUID current = process(NAMES, 8, 60);
+
+        service.verify(current);
+
+        assertEquals(VerificationStatus.REJECTED, savedVerification().getStatus());
+        org.mockito.Mockito.verify(profiles, org.mockito.Mockito.never()).save(any());
     }
 
     @Test

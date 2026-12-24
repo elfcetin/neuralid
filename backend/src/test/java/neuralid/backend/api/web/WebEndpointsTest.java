@@ -41,6 +41,14 @@ class WebEndpointsTest {
         }
 
         @Test
+        void unknownApiAddressKeepsJson404() throws Exception {
+            // Test sınıf yolunda static/index.html yok: sayfa adresleri de JSON 404 alır; yayında index.html döner
+            mockMvc.perform(get("/api/v1/olmayan"))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.status").value(404));
+        }
+
+        @Test
         void corsIsOffByDefault() throws Exception {
             mockMvc.perform(get("/api/health").header("Origin", "https://baska.example"))
                     .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));

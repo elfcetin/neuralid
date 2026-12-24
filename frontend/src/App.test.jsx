@@ -16,6 +16,7 @@ const pageText = () => document.body.textContent;
 
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  window.localStorage.removeItem('neuralid-participant-code');   // onam ekranı kodu hatırlar
 });
 
 afterEach(async () => {
@@ -105,6 +106,7 @@ async function click(label) {
 
 async function giveConsent(code) {
   await click('Başla');
+  await act(async () => $('consent-kind-returning').click());
   await fill('actor-code', code);
   expect(pageText()).toContain('Bu çalışma Türkçe Q klavye gerektirir.');
   await act(async () => $('consent-checkbox').click());
@@ -136,7 +138,7 @@ async function finish() {
 }
 
 const listStates = () => [...document.querySelectorAll('.test-list li')]
-  .map((li) => `${li.querySelector('.test-step-name').textContent} · ${li.dataset.state}`);
+  .map((li) => `${li.querySelector('.test-step-name').textContent} · ${li.querySelector('.test-step-state').textContent}`);
 
 test('tema düğmesi temayı değiştirir ve seçimi saklar; sunucuya istek gitmez', async () => {
   const server = installFakeServer({ password: PASSWORD });
@@ -559,6 +561,9 @@ test('kod girişi testi: kodlar sunucudan gelir, rakamlar ham kaydedilir; bitiş
   expect(events.filter((e) => e.eventType === 'KEYSTROKE').map((e) => e.value).join('')).toBe('736431Enter');
   await finish();
   expect([...document.querySelectorAll('.result-completed li')].map((li) => li.textContent.trim())).toEqual(['Kod girişi']);
+  // Bir sonraki oturum için hatırlatma: kendi kodu ve oturum sayısı
+  expect(document.querySelector('.result-next').textContent).toContain('QXZ-91');
+  expect(document.querySelector('.result-next').textContent).toContain('en az 5 oturum');
 });
 
 test('paragraf yazma testi: listede adıyla görünür, metin sunucudan gelir, tuşlar ham kaydedilir; Bitir sonra açılır', async () => {

@@ -3,6 +3,7 @@ package neuralid.backend.service.bank;
 import neuralid.backend.db.BankAccount;
 import neuralid.backend.db.BankAccountRepository;
 import neuralid.backend.db.BankMode;
+import neuralid.backend.db.ContentLanguage;
 import neuralid.backend.db.ParticipantRepository;
 import neuralid.backend.db.TaskSession;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -48,6 +49,13 @@ public class AuthService {
     @Transactional
     public UUID register(String username, String password, String actorCode, Boolean consentGiven,
                          boolean synthetic) {
+        return register(username, password, actorCode, consentGiven, synthetic, ContentLanguage.TR);
+    }
+
+    // language: testlerin içerik dili (V14), hesapla birlikte sabitlenir; arayüz dilinden gelir
+    @Transactional
+    public UUID register(String username, String password, String actorCode, Boolean consentGiven,
+                         boolean synthetic, ContentLanguage language) {
         requireConsent(consentGiven);
         if (!ParticipantIds.isValid(username)) {
             throw new BankException(BankError.VALIDATION, "username must match ^[A-Z0-9-]{2,20}$");
@@ -71,7 +79,7 @@ public class AuthService {
         }
         participantRepository.recordConsent(participantId, consentGiven);
         try {
-            accountRepository.saveAndFlush(new BankAccount(participantId, passwordEncoder.encode(password)));
+            accountRepository.saveAndFlush(new BankAccount(participantId, passwordEncoder.encode(password), language));
         } catch (DataIntegrityViolationException e) {
             // Aynı anda gelen ikinci kayıt isteği
             throw usernameTaken();

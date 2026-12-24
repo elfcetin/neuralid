@@ -40,14 +40,15 @@ public class RiskService {
                        InteractionEventRepository eventRepository,
                        RiskAssessmentRepository assessmentRepository,
                        VerificationService verificationService,
-                       RiskProperties properties) {
+                       RiskProperties properties,
+                       CriticalProperties critical) {
         this.taskSessionRepository = taskSessionRepository;
         this.bankSessionRepository = bankSessionRepository;
         this.verificationRepository = verificationRepository;
         this.eventRepository = eventRepository;
         this.assessmentRepository = assessmentRepository;
         this.verificationService = verificationService;
-        this.config = new RiskConfig(verificationService.getThreshold(), properties);
+        this.config = new RiskConfig(verificationService.getThreshold(), properties, critical);
     }
 
     // Etkin ayarlar (analist paneli; salt okunur)
@@ -113,6 +114,9 @@ public class RiskService {
         // Yalnızca önceki segmentler: yeniden skorlamada sonrakilerin satırı da vardır
         List<RiskAssessment> previous = assessmentRepository.findBefore(session.getBankSessionId(), sessionId);
         SegmentSignals signals = SegmentSignals.of(segment, eventRepository.findBySessionIdOrdered(sessionId));
-        return RiskEngine.assess(segment, profileStatus, contributions, signals, previous, config);
+        CriticalEngine.SegmentResult critical = CriticalEngine.evaluate(segment, profileStatus,
+                profileStatus == ProfileStatus.SCORED ? verificationService.profileSamples(sessionId).orElse(null)
+                        : null, config.critical());
+        return RiskEngine.assess(segment, profileStatus, contributions, signals, previous, config, critical);
     }
 }

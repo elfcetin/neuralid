@@ -7,8 +7,6 @@ export const PARAGRAPH_FIELD = 'paragraph';
 // yazılan metni baştan izleyerek hesaplar; süre özellikleri iki denemeyi de kapsar.
 export const RESET_MARKER = 'paragraph-reset';
 
-// Paragraf talimatındaki not (onay ekranında "Bu çalışma …" diye yazar); tuş konumları ve kategoriler Türkçe Q'ya göre
-export const TURKISH_Q_NOTE = 'Bu test Türkçe Q klavye gerektirir.';
 
 // Paragraf sonunda doğruluk bunun altındaysa nazik bir uyarı ve bir kez "Baştan yaz" hakkı
 export const LOW_ACCURACY = 0.8;

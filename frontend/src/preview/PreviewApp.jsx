@@ -26,6 +26,9 @@ import './preview.css';
 const noop = () => {};
 
 // Fare testleri henüz bataryada değil (Aşama A): "Devam"a basınca kayıt sunucuya gitmez, burada özetlenir
+// İçerik dili (paragraf, Stroop) önizlemede ?icerik=en ile seçilir; arayüz dili ?lang= ile
+const contentLanguage = () => (new URLSearchParams(window.location.search).get('icerik') === 'en' ? 'en' : 'tr');
+
 function MousePreview({ Test, ...props }) {
   const [recording, setRecording] = useState(null);
   if (!recording) return <Test index={1} total={3} onComplete={setRecording} {...props} />;
@@ -107,8 +110,8 @@ const SCREENS = [
     key: 'paragraf', label: 'Test: paragraf yazma',
     // Metnin asıl kaynağı backend (ParagraphFeatureExtractor.TEXT); önizlemede kısaltılmış örnek
     render: () => (
-      <ParagraphTest index={1} total={3} onComplete={noop}
-        content="Sabah erkenden kalkıp pencereyi açtım. Hava serin, sokaklar henüz sessizdi." />
+      <ParagraphTest index={1} total={3} onComplete={noop} language={contentLanguage()}
+        content={contentLanguage() === 'en' ? 'We met at the station and walked to the old harbour together.' : 'Sabah erkenden kalkıp pencereyi açtım. Hava serin, sokaklar henüz sessizdi.'} />
     ),
   },
   {
@@ -119,8 +122,8 @@ const SCREENS = [
   { key: 'fare-hedef', label: 'Test: hedef tıklama', render: () => <MousePreview Test={TargetTest} askDevice /> },
   { key: 'fare-slider', label: 'Test: kaydırıcı', render: () => <MousePreview Test={SliderTest} /> },
   { key: 'fare-cizgi', label: 'Test: çizgi takibi', render: () => <MousePreview Test={TraceTest} /> },
-  { key: 'stroop', label: 'Test: Stroop', render: () => <MousePreview Test={StroopTest} /> },
-  { key: 'bitis', label: 'Bitiş (veri toplama)', render: () => <DonePage completed={['PARAGRAPH', 'DIGIT_CODE', 'MOUSE_TARGET', 'STROOP']} onRestart={noop} /> },
+  { key: 'stroop', label: 'Test: Stroop', render: () => <MousePreview Test={StroopTest} language={contentLanguage()} /> },
+  { key: 'bitis', label: 'Bitiş (veri toplama)', render: () => <DonePage completed={['PARAGRAPH', 'DIGIT_CODE', 'MOUSE_TARGET', 'STROOP']} actorCode="NID-7K3QP" onRestart={noop} /> },
   { key: 'sonuc-allow', label: 'Sonuç: Kimlik doğrulandı', render: () => <DonePage verdict="ALLOW" reasons={[]} segments={RISK.segments} onRestart={noop} /> },
   { key: 'sonuc-stepup', label: 'Sonuç: Şüpheli', render: () => <DonePage verdict="STEP_UP" reasons={RISK.reasons} segments={RISK.segments} onRestart={noop} /> },
   {

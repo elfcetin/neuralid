@@ -1,26 +1,36 @@
-import { InputDevice, SAME_DEVICE_NOTE } from './inputDevice';
+import { useText } from '../../../i18n/language';
+import { InputDevice } from './inputDevice';
 
-const OPTIONS = [
-  { value: InputDevice.MOUSE, label: 'Fare' },
-  { value: InputDevice.TRACKPAD, label: 'Trackpad (dokunmatik yüzey)' },
-];
+const TEXT = {
+  tr: {
+    legend: 'Fare mi, trackpad mi kullanıyorsunuz?',
+    options: { [InputDevice.MOUSE]: 'Fare', [InputDevice.TRACKPAD]: 'Trackpad (dokunmatik yüzey)' },
+    hint: 'Her oturumda aynı cihazı kullanın. Fare testleri bu cihazla yapılır.',
+  },
+  en: {
+    legend: 'Are you using a mouse or a trackpad?',
+    options: { [InputDevice.MOUSE]: 'Mouse', [InputDevice.TRACKPAD]: 'Trackpad (touchpad)' },
+    hint: 'Use the same device in every session. The mouse tests are done with this device.',
+  },
+};
 
 // "Fare mi, trackpad mi kullanıyorsunuz?" seçimi ve aynı cihaz notu. idPrefix: aynı sayfada iki kez
 // kullanılırsa radyo kimlikleri çakışmasın.
 function InputDeviceChoice({ value, onChange, idPrefix = 'input-device' }) {
+  const t = useText(TEXT);
   return (
     <fieldset className="device-choice">
-      <legend>Fare mi, trackpad mi kullanıyorsunuz?</legend>
+      <legend>{t.legend}</legend>
       <div className="device-choice-options">
-        {OPTIONS.map((o) => (
-          <label key={o.value} className="checkbox-row" htmlFor={`${idPrefix}-${o.value}`}>
-            <input id={`${idPrefix}-${o.value}`} type="radio" name={idPrefix} value={o.value}
-              checked={value === o.value} onChange={() => onChange(o.value)} />
-            <span>{o.label}</span>
+        {[InputDevice.MOUSE, InputDevice.TRACKPAD].map((device) => (
+          <label key={device} className="checkbox-row" htmlFor={`${idPrefix}-${device}`}>
+            <input id={`${idPrefix}-${device}`} type="radio" name={idPrefix} value={device}
+              checked={value === device} onChange={() => onChange(device)} />
+            <span>{t.options[device]}</span>
           </label>
         ))}
       </div>
-      <p className="field-hint">{SAME_DEVICE_NOTE} Fare testleri bu cihazla yapılır.</p>
+      <p className="field-hint">{t.hint}</p>
     </fieldset>
   );
 }

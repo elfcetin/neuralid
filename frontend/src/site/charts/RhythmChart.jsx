@@ -1,5 +1,8 @@
 import { useId } from 'react';
 import { useWidth } from './useWidth';
+import { useText } from '../../i18n/language';
+import { STATS_TEXT } from '../statsText';
+
 
 const HEIGHT = 200;
 const M = { top: 16, right: 12, bottom: 30, left: 44 };
@@ -15,6 +18,7 @@ const OTHER_PERSON = [96, 188, 102, 160, 214, 120, 176, 151, 92, 205, 131, 174];
  * birinin denemesi. Açıkça temsili olarak etiketlenir.
  */
 function RhythmChart() {
+  const tx = useText(STATS_TEXT);
   const [ref, width] = useWidth();
   const id = useId();
   const plotW = width - M.left - M.right;
@@ -30,7 +34,7 @@ function RhythmChart() {
   return (
     <figure className="chart" ref={ref}>
       <svg width={width} height={HEIGHT} role="img" aria-labelledby={`${id}-t`}>
-        <title id={`${id}-t`}>Temsili yazma ritmi: aynı kişinin denemesi profil bandının içinde, başka birininki dışında</title>
+        <title id={`${id}-t`}>{tx.rhythmChartTitle}</title>
         {[100, 150, 200].map((t) => (
           <g key={t}>
             <line className="chart-grid" x1={M.left} x2={width - M.right} y1={y(t)} y2={y(t)} />
@@ -42,13 +46,13 @@ function RhythmChart() {
         <path className="chart-line chart-line-genuine" d={line(SAME_PERSON)} />
         <path className="chart-line chart-line-attacker" d={line(OTHER_PERSON)} />
         <line className="chart-axis" x1={M.left} x2={width - M.right} y1={M.top + plotH} y2={M.top + plotH} />
-        <text className="chart-tick" x={M.left} y={HEIGHT - 10}>1. tuş</text>
-        <text className="chart-tick" x={width - M.right} y={HEIGHT - 10} textAnchor="end">{PROFILE.length}. tuş</text>
+        <text className="chart-tick" x={M.left} y={HEIGHT - 10}>{tx.firstKey}</text>
+        <text className="chart-tick" x={width - M.right} y={HEIGHT - 10} textAnchor="end">{tx.nthKey(PROFILE.length)}</text>
       </svg>
       <ul className="chart-legend">
-        <li><span className="chart-swatch chart-swatch-band" aria-hidden="true" />Profil (ortalama ± yayılım)</li>
-        <li><span className="chart-swatch chart-genuine" aria-hidden="true" />Aynı kişi, yeni deneme</li>
-        <li><span className="chart-swatch chart-attacker" aria-hidden="true" />Başka biri</li>
+        <li><span className="chart-swatch chart-swatch-band" aria-hidden="true" />{tx.band}</li>
+        <li><span className="chart-swatch chart-genuine" aria-hidden="true" />{tx.sameNew}</li>
+        <li><span className="chart-swatch chart-attacker" aria-hidden="true" />{tx.someoneElse}</li>
       </ul>
     </figure>
   );

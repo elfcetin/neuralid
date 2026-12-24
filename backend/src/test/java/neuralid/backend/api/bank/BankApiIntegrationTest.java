@@ -277,6 +277,7 @@ class BankApiIntegrationTest {
                 .andExpect(jsonPath("$.risk.reasons[0].rule").value("PASTE_IN_TEST"))
                 .andExpect(jsonPath("$.risk.reasons[0].points").value(150))
                 .andExpect(jsonPath("$.risk.reasons[0].feature").doesNotExist())
+                .andExpect(jsonPath("$.risk.reasons[2].textEn").value(org.hamcrest.Matchers.startsWith("Sign-in: The password was pasted, not typed")))
                 // Önceki segmentte tetiklenen kural da kararın nedenidir
                 .andExpect(jsonPath("$.risk.reasons[2].rule").value("PASTE_PASSWORD"))
                 .andExpect(jsonPath("$.risk.reasons[2].segments[0]").value("LOGIN"));

@@ -13,6 +13,7 @@ EER, genuine (pozitif değil) ve impostor (pozitif) skorlarından hesaplanır.
 Kullanım:
   python verify.py --source synthetic --enroll 3
   python verify.py --source csv --enroll 3
+  python verify.py --source csv --language en   # yalnızca İngilizce hesaplar (veride iki dil varsa zorunlu)
 """
 from __future__ import annotations
 
@@ -27,7 +28,7 @@ from sklearn.metrics import roc_curve
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import OneClassSVM
 
-from load import DEFAULT_CSV, META_COLUMNS, load_vectors
+from load import DEFAULT_CSV, META_COLUMNS, filter_language, load_vectors
 
 OUT_DIR = Path(__file__).resolve().parent / "out"
 TASK_SCOPES = ("ALL", "LOGIC", "MATH", "PUZZLE", "TYPING", "MOUSE", "CODE_ENTRY")
@@ -313,6 +314,8 @@ def main(argv=None) -> None:
     p.add_argument("--source", choices=["synthetic", "csv"], default="synthetic")
     p.add_argument("--enroll", type=int, default=3, help="enrollment oturum sayısı (k)")
     p.add_argument("--csv", type=Path, default=DEFAULT_CSV, help="--source csv için dosya")
+    p.add_argument("--language", choices=["tr", "en"], default=None,
+                   help="--source csv: içerik dili (veride iki dil varsa zorunlu; diller karıştırılmaz)")
     p.add_argument("--users", type=int, default=20, help="sentetik: kişi sayısı")
     p.add_argument("--sessions", type=int, default=15, help="sentetik: kişi başına oturum")
     p.add_argument("--noise", type=float, default=0.5, help="sentetik: gürültü / kişiler arası std")
@@ -326,8 +329,8 @@ def main(argv=None) -> None:
         title = f"Sentetik veri (users={args.users}, sessions={args.sessions}, noise={args.noise}, k={args.enroll})"
         print("UYARI: sentetik veri — sonuçlar pipeline'ın çalıştığını gösterir, davranışsal biyometri hakkında bir şey söylemez.\n")
     else:
-        df = load_vectors(args.csv)
-        title = f"Gerçek veri ({args.csv.name}, k={args.enroll})"
+        df, language = filter_language(load_vectors(args.csv), args.language)
+        title = f"Gerçek veri ({args.csv.name}, dil: {language}, k={args.enroll})"
 
     print(f"{len(df)} oturum, {df['participant_id'].nunique()} kişi, enrollment k={args.enroll}\n")
     results = run(df, args.enroll)

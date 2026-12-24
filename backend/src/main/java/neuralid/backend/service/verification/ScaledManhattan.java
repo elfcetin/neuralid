@@ -134,6 +134,14 @@ public final class ScaledManhattan {
     // Profil: özellik başına ortalama ve MAD (MIN_MAD alt sınırıyla). Tabanlar burada değil
     // skorda uygulanır; böylece saklanan profil ham istatistik olarak kalır.
     public static Stats fit(List<double[]> samples) {
+        return fit(samples, 1);
+    }
+
+    /**
+     * {@code minPresent}: bir özelliğin profile girmesi için değeri olan (NaN olmayan) en az oturum sayısı; daha
+     * azında ortalama NaN olur ve özellik skora girmez (güvenilmez profil ölçümü, algo-v2 Parça C, "A").
+     */
+    public static Stats fit(List<double[]> samples, int minPresent) {
         if (samples.isEmpty()) {
             throw new IllegalArgumentException("At least one sample is required");
         }
@@ -144,31 +152,63 @@ public final class ScaledManhattan {
             }
         }
 
+        // Profil oturum sayısından fazlası istenemez (ör. K = 1)
+        int required = Math.min(Math.max(1, minPresent), samples.size());
+        // Eksik değerler (NaN, FeatureVector.MAY_BE_MISSING) atlanır: ortalama ve MAD yalnızca değeri olan
+        // oturumlardan. Hiçbirinde değer yoksa ortalama NaN (skorda özellik atlanır), MAD MIN_MAD.
         double[] means = new double[n];
+        int[] present = new int[n];
         for (double[] s : samples) {
             for (int i = 0; i < n; i++) {
-                means[i] += s[i];
+                if (!Double.isNaN(s[i])) {
+                    means[i] += s[i];
+                    present[i]++;
+                }
             }
         }
         for (int i = 0; i < n; i++) {
-            means[i] /= samples.size();
+            means[i] = present[i] == 0 || present[i] < required ? Double.NaN : means[i] / present[i];
         }
 
         double[] mads = new double[n];
         for (double[] s : samples) {
             for (int i = 0; i < n; i++) {
-                mads[i] += Math.abs(s[i] - means[i]);
+                if (!Double.isNaN(s[i])) {
+                    mads[i] += Math.abs(s[i] - means[i]);
+                }
             }
         }
         for (int i = 0; i < n; i++) {
-            mads[i] = Math.max(mads[i] / samples.size(), MIN_MAD);
+            mads[i] = present[i] == 0 || Double.isNaN(means[i]) ? MIN_MAD : Math.max(mads[i] / present[i], MIN_MAD);
         }
         return new Stats(means, mads);
+    }
+
+    /**
+     * Kişi-içi sapmayı kişiler arası tipik sapmayla harmanlar (shrinkage, "B"):
+     * {@code sqrt((n·mad² + k·pop²) / (n + k))}; k sözde-oturum sayısı. k ≤ 0 ya da pop NaN ise mad olduğu gibi.
+     */
+    public static double[] shrink(double[] mads, double[] population, int n, int k) {
+        if (k <= 0 || population == null) {
+            return mads;
+        }
+        double[] result = mads.clone();
+        for (int i = 0; i < mads.length; i++) {
+            double p = population[i];
+            if (!Double.isNaN(p)) {
+                result[i] = Math.sqrt((n * mads[i] * mads[i] + k * p * p) / (n + k));
+            }
+        }
+        return result;
     }
 
     public static boolean isScored(TaskType taskType, String featureName) {
         if (UNSCORED_FEATURES.contains(featureName)) {
             return false;
+        }
+        // PARAGRAPH: yalnızca bir skor grubu olan paragraf alanı özellikleri (ParagraphGroup)
+        if (taskType == TaskType.PARAGRAPH) {
+            return ParagraphGroup.of(featureName) != null;
         }
         String mousePrefix = MOUSE_TEST_PREFIXES.get(taskType);
         if (mousePrefix != null) {
@@ -185,6 +225,11 @@ public final class ScaledManhattan {
             return false;
         }
         return !(TYPING_TASKS.contains(taskType) && MOUSE_FEATURES.contains(featureName));
+    }
+
+    // Skorlanan ve değeri (oturumda ve profilde) olan özellik
+    private static boolean counts(TaskType taskType, String name, double x, double mean) {
+        return isScored(taskType, name) && !Double.isNaN(x) && !Double.isNaN(mean);
     }
 
     public static double effectiveMad(String featureName, double mean, double mad) {
@@ -216,24 +261,46 @@ public final class ScaledManhattan {
         return score(contributions(taskType, names, x, means, mads));
     }
 
+    public static double score(TaskType taskType, String[] names, double[] x, double[] means, double[] mads,
+                               ParagraphWeights paragraphWeights) {
+        return score(contributions(taskType, names, x, means, mads, paragraphWeights));
+    }
+
     public static double score(List<Contribution> contributions) {
         return contributions.stream().mapToDouble(Contribution::share).sum();
     }
 
-    // Skorlanan özellikler, vektördeki sırayla
+    // Skorlanan özellikler, vektördeki sırayla. PARAGRAPH grup ağırlığı ister: diğer imzayı kullanın.
     public static List<Contribution> contributions(TaskType taskType, String[] names, double[] x,
                                                    double[] means, double[] mads) {
+        return contributions(taskType, names, x, means, mads, null);
+    }
+
+    /**
+     * PARAGRAPH'ta grup ağırlıklı ({@link ParagraphGroup}, {@link ParagraphWeights}): özelliğin payı
+     * {@code katkı / gruptaki sayılan özellik sayısı · grup ağırlığı / sayılan özelliği olan grupların ağırlık
+     * toplamı}. Diğer görevlerde alan bazında eşit (paragraphWeights kullanılmaz).
+     */
+    public static List<Contribution> contributions(TaskType taskType, String[] names, double[] x,
+                                                   double[] means, double[] mads, ParagraphWeights paragraphWeights) {
+        if (taskType == TaskType.PARAGRAPH) {
+            if (paragraphWeights == null) {
+                throw new IllegalArgumentException("PARAGRAPH scoring needs paragraph group weights");
+            }
+            return groupContributions(taskType, names, x, means, mads, paragraphWeights);
+        }
         if (x.length != names.length || x.length != means.length || x.length != mads.length) {
             throw new IllegalArgumentException("Names, vector, means and mads must have the same length");
         }
         if (x.length == 0) {
             throw new IllegalArgumentException("Cannot score an empty vector");
         }
-        // Alan → skorlanan özellik sayısı; null anahtar = ortak özellikler
+        // Alan → skorlanan özellik sayısı; null anahtar = ortak özellikler. Eksik özellik (oturumda ya da profilde
+        // NaN) sayılmaz: katkısı yoktur ve alanındaki diğerlerinin payı büyür (ağırlık yeniden normalize edilir).
         Map<BankField, Integer> sizes = new HashMap<>();
-        for (String name : names) {
-            if (isScored(taskType, name)) {
-                sizes.merge(BankField.ofFeature(name), 1, Integer::sum);
+        for (int i = 0; i < names.length; i++) {
+            if (counts(taskType, names[i], x[i], means[i])) {
+                sizes.merge(BankField.ofFeature(names[i]), 1, Integer::sum);
             }
         }
         if (sizes.isEmpty()) {
@@ -241,10 +308,37 @@ public final class ScaledManhattan {
         }
         List<Contribution> result = new ArrayList<>();
         for (int i = 0; i < x.length; i++) {
-            if (isScored(taskType, names[i])) {
+            if (counts(taskType, names[i], x[i], means[i])) {
                 double c = contribution(names[i], x[i], means[i], mads[i]);
                 int fieldSize = sizes.get(BankField.ofFeature(names[i]));
                 result.add(new Contribution(names[i], x[i], means[i], c, c / fieldSize / sizes.size()));
+            }
+        }
+        return result;
+    }
+
+    private static List<Contribution> groupContributions(TaskType taskType, String[] names, double[] x,
+                                                         double[] means, double[] mads, ParagraphWeights weights) {
+        if (x.length != names.length || x.length != means.length || x.length != mads.length) {
+            throw new IllegalArgumentException("Names, vector, means and mads must have the same length");
+        }
+        Map<ParagraphGroup, Integer> sizes = new HashMap<>();
+        for (int i = 0; i < names.length; i++) {
+            if (counts(taskType, names[i], x[i], means[i])) {
+                sizes.merge(ParagraphGroup.of(names[i]), 1, Integer::sum);
+            }
+        }
+        double weightSum = sizes.keySet().stream().mapToDouble(weights::of).sum();
+        if (sizes.isEmpty() || !(weightSum > 0)) {
+            throw new IllegalArgumentException("No scored features for " + taskType);
+        }
+        List<Contribution> result = new ArrayList<>();
+        for (int i = 0; i < x.length; i++) {
+            if (counts(taskType, names[i], x[i], means[i])) {
+                ParagraphGroup group = ParagraphGroup.of(names[i]);
+                double c = contribution(names[i], x[i], means[i], mads[i]);
+                result.add(new Contribution(names[i], x[i], means[i], c,
+                        c / sizes.get(group) * weights.of(group) / weightSum));
             }
         }
         return result;

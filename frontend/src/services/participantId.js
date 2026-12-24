@@ -27,3 +27,39 @@ export function participantUserId(raw) {
   }
   return uuidv5(code, NEURALID_NAMESPACE);
 }
+
+// Yeni katılımcıya kod: "NID-" + 5 karakter, karışabilen harf/rakamlar (0/O, 1/I/L) yok. 31^5 ≈ 28 milyon
+// olasılık; çakışma pratikte yok, olsa da kayıtta USERNAME_TAKEN ile yakalanır (sunucu aynı kodla ikinci hesabı
+// açmaz). Kurala (PARTICIPANT_CODE_PATTERN) uyar.
+export const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+
+export function generateParticipantCode(random = cryptoRandom) {
+  let body = '';
+  for (const n of random(5)) body += CODE_ALPHABET[n % CODE_ALPHABET.length];
+  return `NID-${body}`;
+}
+
+function cryptoRandom(count) {
+  return Array.from(globalThis.crypto.getRandomValues(new Uint32Array(count)));
+}
+
+// Katılımcının kendi kodu yalnızca kendi tarayıcısında hatırlanır (sonraki oturumda hazır gelsin).
+// Depolama kapalıysa (gizli sekme, ayar) sessizce vazgeçilir.
+const SAVED_CODE_KEY = 'neuralid-participant-code';
+
+export function loadSavedCode() {
+  try {
+    const code = globalThis.localStorage?.getItem(SAVED_CODE_KEY) ?? '';
+    return isValidParticipantCode(code) ? normalizeParticipantCode(code) : '';
+  } catch {
+    return '';
+  }
+}
+
+export function saveCode(code) {
+  try {
+    globalThis.localStorage?.setItem(SAVED_CODE_KEY, normalizeParticipantCode(code));
+  } catch {
+    // depolama yoksa yalnızca hatırlanmaz
+  }
+}

@@ -57,6 +57,7 @@ public class AdminSessionRepository {
                    (SELECT count(*) FROM interaction_event e WHERE e.session_id = ts.session_id) AS event_count,
                    r.profile_status, r.behavior_score, r.segment_risk, r.rule_points, r.risk_score, r.action,
                    r.rules_fired, r.reasons::text AS reasons, r.config::text AS config,
+                   r.critical::text AS critical,
                    v.feature_names, v.features
             FROM task_session ts
             JOIN task t ON t.task_id = ts.task_id
@@ -133,7 +134,8 @@ public class AdminSessionRepository {
                     reasons == null ? List.of() : List.of(json.readValue(reasons, RiskReason[].class)),
                     config == null ? null : json.readTree(config),
                     AdminMetric.summary(type, names == null ? null : (String[]) names.getArray(),
-                            values == null ? null : (Double[]) values.getArray()));
+                            values == null ? null : (Double[]) values.getArray()),
+                    rs.getString("critical") == null ? null : json.readTree(rs.getString("critical")));
         }, bankSessionId);
     }
 

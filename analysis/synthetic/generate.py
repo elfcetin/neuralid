@@ -20,6 +20,11 @@ düzeltme olasılığı, büyük harf ve alan geçişi alışkanlıkları, fare 
 aralığındadır (CMU keystroke verisine yakın: basılı kalma ~80–130 ms, geçiş ~100–300 ms) ve
 BOT_TYPING kuralını tetiklemez (her oturum gönderilmeden önce denetlenir).
 
+Dil: --english N ile N kullanıcı İngilizce hesap açar (kayıtta "language": "en"); sunucu onlara İngilizce
+paragraf ve İngilizce Stroop verir. İngilizce paragraf ABD Q geometrisiyle yazılır ve tuş olayları tarayıcı
+gibi KeyboardEvent.code taşır (backend PhysicalKeyboard koda bakar). Hangi kullanıcıların İngilizce olduğu
+tohumdan seçilir; diğer rastgele diziler değişmez (--english 0 eskisiyle aynı veriyi üretir).
+
 Akış: her kullanıcı kendi hesabını açar, 5 profil + 2 doğrulama oturumu yapar (COLLECTION).
 Sonra --attacks kadar saldırı: rastgele bir kullanıcı başka bir hesaba, şifreyi bilerek, kendi
 ritmiyle girer (actor = saldırgan).
@@ -41,6 +46,7 @@ Kullanım:
   python3 analysis/synthetic/generate.py                       # 20 kullanıcı, 20 saldırı, seed 42
   python3 analysis/synthetic/generate.py --users 30 --attacks 40 --seed 7
   python3 analysis/synthetic/generate.py --workers 8              # 8 oturum paralel (uzak veritabanında hızlı)
+  python3 analysis/synthetic/generate.py --english 10             # 20 kullanıcının 10'u İngilizce hesap
   python3 analysis/synthetic/generate.py --dry-run             # API'ye gitmeden planı ve örnek oturumu göster
 """
 from __future__ import annotations
@@ -64,6 +70,7 @@ from typing import Callable
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "paragraph"))
 import digraphs as tq  # noqa: E402  Türkçe Q klavye modeli (backend TurkishQKeyboard ile aynı)
+import en_keyboard  # noqa: E402  fiziksel (ABD Q) klavye modeli (backend PhysicalKeyboard ile aynı)
 import envfile  # noqa: E402
 
 DEFAULT_API = "http://localhost:8080"
@@ -439,6 +446,7 @@ class Credentials:
     username: str
     password: str
     far_flags: tuple[bool, ...]  # şifrenin tuş geçişi profili (tohumdan; bkz. make_password)
+    language: str = "tr"         # hesabın içerik dili: paragraf ve Stroop bu dilde gelir
 
     def __repr__(self) -> str:  # şifre hiçbir çıktıya düşmesin
         return f"Credentials(username={self.username!r}, password=***)"
@@ -483,37 +491,93 @@ def login_events(typist: Typist, creds: Credentials, start_ms: float, content: s
 # Paragraf testinde "Başla" ve "Devam" düğmelerinin yaklaşık konumu (test kartına göre, px)
 PARAGRAPH_XY = {"start": (120, 330), "continue": (120, 640)}
 PARAGRAPH_FIELD = "paragraph"
-def neighbor_keys(ch: str) -> list[str]:
+@dataclass(frozen=True)
+class Board:
+    """Paragrafın yazıldığı klavye: tuş konumları, küçük harfe çevirme ve dile özgü harfler."""
+    keys: dict
+    lower: Callable[[str], str]
+    special: frozenset           # basılı tutması ve geçişi ayrıca yavaş harfler (Türkçe ç ğ ı ö ş ü)
+    codes: bool                  # tuş olayları KeyboardEvent.code taşısın mı (İngilizce: evet)
+
+    def distance(self, a: str, b: str) -> float:
+        ka, kb = self.keys[a], self.keys[b]
+        return math.hypot(ka.x - kb.x, ka.y - kb.y)
+
+
+def _english_keys() -> dict:
+    hands = {"L": tq.LEFT, "R": tq.RIGHT}
+    return {c: tq.Key(c, x, y, hands[hand], finger) for c, (x, y, hand, finger) in en_keyboard.EN.items()}
+
+
+BOARDS = {
+    "tr": Board(tq.KEYS, tr_lower, frozenset(tq.TURKISH), codes=False),
+    "en": Board(_english_keys(), str.lower, frozenset(), codes=True),
+}
+
+# İngilizce paragraftaki karakterlerin ABD Q düzenindeki fiziksel tuşu (KeyboardEvent.code)
+EN_CODES = {" ": "Space", ",": "Comma", ".": "Period", "'": "Quote", ";": "Semicolon", "-": "Minus",
+            "/": "Slash", "Shift": "ShiftLeft", "CapsLock": "CapsLock", "Backspace": "Backspace"}
+
+
+def english_code(value: str | None) -> str | None:
+    if value is None:
+        return None
+    if value in EN_CODES:
+        return EN_CODES[value]
+    if len(value) == 1 and value.isascii() and value.isalpha():
+        return "Key" + value.upper()
+    if len(value) == 1 and value.isdigit():
+        return "Digit" + value
+    return None
+
+
+def with_english_codes(events: list[dict]) -> list[dict]:
+    """Tarayıcı gibi paragraf tuş olaylarına code ekler (DELETION → Backspace)."""
+    out = []
+    for e in events:
+        if e["eventType"] == "DELETION":
+            code = "Backspace"
+        elif e["eventType"] in ("KEYSTROKE", "KEY_UP"):
+            code = english_code(e["value"])
+        else:
+            code = None
+        out.append({**e, "code": code} if code else e)
+    return out
+
+
+def neighbor_keys(ch: str, board: Board = BOARDS["tr"]) -> list[str]:
     """Bir harfin klavyedeki komşu harfleri (mesafe ≤ 1,5): yanlış basılan tuş genelde komşudur."""
-    key = tq.KEYS.get(tr_lower(ch))
+    key = board.keys.get(board.lower(ch))
     if key is None:
         return []
-    return [c for c, k in tq.KEYS.items()
+    return [c for c, k in board.keys.items()
             if c != key.char and c.isalpha() and math.hypot(k.x - key.x, k.y - key.y) <= tq.NEAR_MAX]
 
 
-def paragraph_flight(typist: Typist, habits: ParagraphHabits, prev: str, ch: str) -> float:
+def paragraph_flight(typist: Typist, habits: ParagraphHabits, prev: str, ch: str,
+                     board: Board = BOARDS["tr"]) -> float:
     """Paragrafta KEY_UP → sonraki basış: kişinin temel ritmi + uzaklık, el, parmak ve Türkçe harf etkisi."""
     p, rng = typist.persona, typist.rng
     base = lognormal(rng, p.flight_mean * typist.drift * typist.unfamiliar, p.flight_std * typist.unfamiliar)
-    a, b = tr_lower(prev), tr_lower(ch)
-    if a in tq.KEYS and b in tq.KEYS and a.isalpha() and b.isalpha():
-        ka, kb = tq.KEYS[a], tq.KEYS[b]
-        base += habits.distance_ms * tq.distance(a, b) * rng.uniform(0.7, 1.3)
+    a, b = board.lower(prev), board.lower(ch)
+    if a in board.keys and b in board.keys and a.isalpha() and b.isalpha():
+        ka, kb = board.keys[a], board.keys[b]
+        base += habits.distance_ms * board.distance(a, b) * rng.uniform(0.7, 1.3)
         if ka.hand != kb.hand:
             base -= habits.alternation_ms * rng.uniform(0.6, 1.4)
         elif ka.finger == kb.finger and a != b:
             base += habits.same_finger_ms * rng.uniform(0.6, 1.4)
-        if b in tq.TURKISH:
+        if b in board.special:
             base += habits.turkish_ms * rng.uniform(0.6, 1.4)
     if rng.random() < p.pause_prob:
         base += rng.uniform(400, 1600)  # kısa düşünme; 2 sn'lik PAUSE eşiğinin altında
     return min(max(base, 25.0), MAX_FLIGHT_MS - 100)
 
 
-def paragraph_press(typist: Typist, habits: ParagraphHabits, log: EventLog, value: str) -> None:
+def paragraph_press(typist: Typist, habits: ParagraphHabits, log: EventLog, value: str,
+                    board: Board = BOARDS["tr"]) -> None:
     """Bir tuşa bas ve bırak; Türkçe harfte basılı tutma kişinin çarpanıyla uzar."""
-    hold = typist.hold() * (1 + habits.turkish_hold if tr_lower(value) in tq.TURKISH else 1)
+    hold = typist.hold() * (1 + habits.turkish_hold if board.lower(value) in board.special else 1)
     log.emit("KEYSTROKE", value)
     log.emit("KEY_UP", value, at=log.clock + hold)
     log.wait(Typist.hold_last(log))
@@ -532,6 +596,7 @@ def paragraph_events(typist: Typist, creds: Credentials, start_ms: float, conten
         raise SystemExit("PARAGRAPH segmentinin içeriği (paragraf) sunucudan gelmedi")
     p, rng = typist.persona, typist.rng
     habits = p.paragraph or ParagraphHabits.neutral()
+    board = BOARDS.get(creds.language, BOARDS["tr"])
     log = EventLog(clock=start_ms)
     log.wait(lognormal(rng, 4000, 1500))                                 # talimatı okuma
     move_mouse(log, typist, (rng.uniform(80, 400), rng.uniform(80, 200)), PARAGRAPH_XY["start"])
@@ -543,18 +608,18 @@ def paragraph_events(typist: Typist, creds: Credentials, start_ms: float, conten
     prev: str | None = None
     for ch in content:
         if prev is not None:
-            gap = paragraph_flight(typist, habits, prev, ch)
+            gap = paragraph_flight(typist, habits, prev, ch, board)
             if prev in ".,":
                 gap = min(gap + rng.uniform(150, 600), MAX_FLIGHT_MS - 100)
             log.wait(gap)
-        upper = ch.isalpha() and ch != tr_lower(ch)
+        upper = ch.isalpha() and ch != board.lower(ch)
         if p.caps_style == "capslock" and upper != caps_on:
             typist.press(log, "CapsLock")
             caps_on = upper
             log.wait(typist.flight(None, None))
-        neighbors = neighbor_keys(ch)
+        neighbors = neighbor_keys(ch, board)
         if neighbors and rng.random() < habits.error_prob:
-            paragraph_press(typist, habits, log, rng.choice(neighbors))  # komşu tuşa basıldı
+            paragraph_press(typist, habits, log, rng.choice(neighbors), board)  # komşu tuşa basıldı
             if rng.random() >= habits.correct_share:
                 prev = ch                                                # fark edilmedi: yanlış kalır
                 continue
@@ -566,11 +631,11 @@ def paragraph_events(typist: Typist, creds: Credentials, start_ms: float, conten
         if upper and p.caps_style == "shift":
             log.emit("KEYSTROKE", "Shift")
             log.wait(lognormal(rng, 90, 30))
-            paragraph_press(typist, habits, log, ch)
+            paragraph_press(typist, habits, log, ch, board)
             log.emit("KEY_UP", "Shift", at=log.clock + rng.uniform(20, 80))
             log.wait(log.events[-1]["timestamp"] - log.clock)
         else:
-            paragraph_press(typist, habits, log, ch if p.caps_style != "lower" else tr_lower(ch))
+            paragraph_press(typist, habits, log, ch if p.caps_style != "lower" else board.lower(ch), board)
         prev = ch
     if caps_on:
         log.wait(typist.flight(None, None))
@@ -579,7 +644,7 @@ def paragraph_events(typist: Typist, creds: Credentials, start_ms: float, conten
     log.wait(lognormal(rng, 900, 300))
     move_mouse(log, typist, PARAGRAPH_XY["start"], PARAGRAPH_XY["continue"])
     log.emit("MOUSE_CLICK", "BUTTON")
-    return log.ordered()
+    return with_english_codes(log.ordered()) if board.codes else log.ordered()
 
 
 # --------------------------------------------------------------------------- kod girişi
@@ -1541,6 +1606,11 @@ def run_jobs(api: Api, jobs: list[SessionJob], creds: list[Credentials], codes: 
     return done
 
 
+def english_users(users: int, english: int, seed: int) -> set[int]:
+    """İngilizce hesap açacak kullanıcıların sırası. Ayrı bir diziden: diğer rastgele seçimler değişmez."""
+    return set(random.Random(f"{seed}:language").sample(range(users), english))
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--users", type=int, default=20, help="sanal kullanıcı sayısı (2–999)")
@@ -1553,6 +1623,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--workers", type=int, default=4,
                    help="aynı anda çalışan oturum sayısı (varsayılan 4; 1 = sırayla). Kullanıcıların kendi oturumları "
                         "sırayla, farklı kullanıcılar paralel; saldırılar profiller kurulduktan sonra")
+    p.add_argument("--english", type=int, default=0,
+                   help="İngilizce hesap açacak kullanıcı sayısı (varsayılan 0; kalanlar Türkçe)")
     p.add_argument("--dry-run", action="store_true", help="API'ye gitmeden planı ve bir örnek oturumu göster")
     args = p.parse_args(argv)
     if not 2 <= args.users <= 999:
@@ -1561,6 +1633,8 @@ def main(argv: list[str] | None = None) -> int:
         p.error("--attacks negatif olamaz")
     if not 1 <= args.workers <= 32:
         p.error("--workers 1 ile 32 arasında olmalı")
+    if not 0 <= args.english <= args.users:
+        p.error("--english 0 ile --users arasında olmalı")
 
     rng = random.Random(args.seed)
     # Paragraf ve fare alışkanlıkları ayrı dizilerden: LOGIN olaylarının rastgele dizisi değişmesin
@@ -1572,12 +1646,14 @@ def main(argv: list[str] | None = None) -> int:
                 for i in range(args.users)]
     codes = [participant_code(i, args.users) for i in range(args.users)]
     structures = [make_password(rng) for _ in range(args.users)]
-    creds = [Credentials(code, pw, far) for code, (pw, far) in zip(codes, structures)]
+    english = english_users(args.users, args.english, args.seed)
+    creds = [Credentials(code, pw, far, "en" if i in english else "tr")
+             for i, (code, (pw, far)) in enumerate(zip(codes, structures))]
     assert all(valid_password(c.password) for c in creds)
     plan = build_plan(args.users, args.attacks, rng)
     print(f"{args.users} kullanıcı ({codes[0]}–{codes[-1]}), {len(plan)} oturum: "
           f"{args.users * PROFILE_SESSIONS} profil, {args.users * VERIFY_SESSIONS} doğrulama, {args.attacks} saldırı. "
-          f"Tohum {args.seed}.")
+          f"Tohum {args.seed}." + (f" İngilizce hesap: {len(english)}." if english else ""))
 
     if args.dry_run:
         sample = login_events(Typist(personas[0], random.Random(args.seed)), creds[0], 0)
@@ -1615,7 +1691,8 @@ def main(argv: list[str] | None = None) -> int:
     for code, c in zip(codes, creds):
         try:
             api.post("/api/v1/auth/register", {"username": code, "password": c.password, "actorCode": code,
-                                               "consentGiven": True, "synthetic": True}, admin=True)
+                                               "consentGiven": True, "synthetic": True,
+                                               "language": c.language}, admin=True)
         except ApiError as e:
             if e.code == "USERNAME_TAKEN":
                 raise SystemExit(f"{code} zaten var. Önce eski sentetik veriyi silin: "

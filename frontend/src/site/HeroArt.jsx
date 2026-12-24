@@ -3,9 +3,9 @@
 // prefers-reduced-motion'da hiç yok (site.css).
 const BARS = [34, 22, 46, 18, 30, 52, 26, 20, 40, 28, 44, 24, 36];
 
-function HeroArt() {
+function HeroArt({ label }) {
   return (
-    <svg className="hero-art" viewBox="0 0 440 340" role="img" aria-label="Yazma ritmi ve fare yörüngesini anlatan soyut çizim">
+    <svg className="hero-art" viewBox="0 0 440 340" role="img" aria-label={label}>
       <defs>
         <linearGradient id="hero-wave" x1="0" x2="1" y1="0" y2="0">
           <stop offset="0" className="hero-stop-primary" />

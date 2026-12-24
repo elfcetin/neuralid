@@ -1,4 +1,10 @@
 import { Theme } from '../theme';
+import { useText } from '../i18n/language';
+
+const TEXT = {
+  tr: { light: 'Açık temaya geç', dark: 'Koyu temaya geç' },
+  en: { light: 'Switch to light theme', dark: 'Switch to dark theme' },
+};
 
 const Sun = () => (
   <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none"
@@ -18,7 +24,8 @@ const Moon = () => (
 // Başlıktaki tema düğmesi: açık temada ay (koyuya geç), koyu temada güneş (açığa geç)
 function ThemeToggle({ theme, onToggle }) {
   const dark = theme === Theme.DARK;
-  const label = dark ? 'Açık temaya geç' : 'Koyu temaya geç';
+  const t = useText(TEXT);
+  const label = dark ? t.light : t.dark;
   return (
     <button type="button" className="theme-toggle" onClick={onToggle} aria-label={label} title={label}>
       {dark ? <Sun /> : <Moon />}

@@ -25,3 +25,14 @@ services:
       # Varsayılan admin token'la ortak veritabanına açılmaz
       - key: NEURALID_STRICT_STARTUP
         value: "true"
+      # Tanıtım sitesindeki istatistikler yalnızca gerçek katılımcılardan (sentetik veri sayılmaz)
+      - key: PUBLIC_STATS_REAL_ONLY
+        value: "true"
+      # algo-v2: Neon'da uygulanmamış migration varken backend açılmaz (SharedDatabaseMigrationGuard).
+      # Canlıda migration'lar bilerek uygulanır (docs/PLAN.md, "algo-v2 yayın adımları").
+      - key: NEURALID_ALLOW_SHARED_DB_MIGRATION
+        value: "true"
+      # Kritik anomali katmanı canlıda UYGULANIYOR (ekip kararı): risk ve karar kritik kurallarla yükselir.
+      # Gölge moda dönmek için "false" (application.properties varsayılanı false; yerel geliştirme gölge mod).
+      - key: NEURALBANK_RISK_CRITICAL_ENFORCE
+        value: "true"
