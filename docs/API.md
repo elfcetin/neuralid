@@ -103,10 +103,12 @@ Sıradaki testin segmentini açar.
 // istek
 {"segment":"<TEST>"}
 // 201
-{"sessionId":"d20…","segment":"<TEST>","startedAt":"…","content":"…","language":"tr"}
+{"sessionId":"d20…","segment":"<TEST>","startedAt":"…","content":"…","language":"tr","seenBefore":false}
 ```
 
 `language`: içeriğin dili (`tr`, `en`; dile bağlı olmayan testlerde `null`). Hesabın diline göre seçilen görevden gelir.
+
+`seenBefore`: klavyedeki kişi bu testi daha önce bitirdi mi (yarıda bırakılan sayılmaz). İstemci Stroop alıştırmasını yalnızca `false` iken zorunlu tutar.
 
 `content`: testin içeriği (görev satırındaki `task.content`). `PARAGRAPH`'ta yazılacak paragraf; istemci metni buradan alır, tek kaynak sunucudur. Giriş cevabındaki `loginSegment` de bu alanı taşır (anlamı yok, yok sayılır).
 

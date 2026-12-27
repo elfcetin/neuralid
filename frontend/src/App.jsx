@@ -50,6 +50,7 @@ const INITIAL = {
   completedTests: 0,
   segmentSessionId: null, // açık test segmenti
   segmentContent: null,   // açık testin içeriği (segment açılış cevabındaki content; ör. paragraf)
+  segmentSeenBefore: false, // kişi bu testi daha önce bitirdi mi (Stroop alıştırması yalnızca ilk seferde)
   segmentLanguage: null,  // içeriğin dili ("tr" / "en", hesaba bağlı; dilden bağımsız testlerde null)
   verdict: null,          // yalnızca demo: son kapanan segmentin kararı (bitişte demo sonucu)
   challenge: null,        // SMS ekranının ilk kodu
@@ -175,12 +176,12 @@ function App() {
       return undefined;
     }
     return run(async (isCurrent) => {
-      const { sessionId, content, language } = await bankApi.startSegment(bankSessionId, test);
+      const { sessionId, content, language, seenBefore } = await bankApi.startSegment(bankSessionId, test);
       if (!isCurrent()) return;
       // Fare testleri olaylarını kendileri kaydeder; Logger'ın sıra numaraları onlarınkiyle çakışmasın
       if (!RECORDS_OWN_EVENTS.has(test)) Logger.getInstance().startSession(sessionId, bankApi.syncEvents);
       update({ screen: Screen.TEST, segmentSessionId: sessionId, segmentContent: content ?? null,
-        segmentLanguage: language ?? null });
+        segmentLanguage: language ?? null, segmentSeenBefore: seenBefore === true });
     });
   }
 
@@ -304,7 +305,7 @@ function App() {
       case Screen.TEST: {
         const Test = TEST_COMPONENTS[next];
         content = Test ? (
-          <Test content={state.segmentContent} language={state.segmentLanguage}
+          <Test content={state.segmentContent} language={state.segmentLanguage} seenBefore={state.segmentSeenBefore}
             index={state.completedTests + 1} total={state.tests.length}
             busy={busy} onComplete={handleTestComplete} />
         ) : null;

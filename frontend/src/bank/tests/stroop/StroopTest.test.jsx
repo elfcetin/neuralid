@@ -124,3 +124,28 @@ test('İngilizce içerik: kelimeler İngilizce, kayıt biçimi aynı', async () 
   expect(word).toBe(stroopWord(PRACTICE[0].word, 'en'));
   expect(['RED', 'GREEN', 'BLUE', 'YELLOW']).toContain(word);
 });
+
+test('daha önce yapan: alıştırma atlanır, kutu boş başlar; işaretlenirse alıştırma yine gelir', async () => {
+  await render({ onComplete: vi.fn(), seenBefore: true });
+  expect(container.textContent).toContain('Bu testi daha önce yaptınız');
+  const box = container.querySelector('#stroop-want-practice');
+  expect(box.checked).toBe(false);
+  await act(async () => button('Başla').click());
+  await untilStimulus();
+  expect(container.textContent).toContain(`Deneme 1/${TRIALS.length}`);
+  expect(container.textContent).not.toContain('Alıştırma');
+  act(() => root.unmount());
+  container.remove();
+
+  await render({ onComplete: vi.fn(), seenBefore: true });
+  await act(async () => container.querySelector('#stroop-want-practice').click());
+  await act(async () => button('Başla').click());
+  await untilStimulus();
+  expect(container.textContent).toContain(`Alıştırma 1/${PRACTICE.length}`);
+});
+
+test('ilk sefer: alıştırma zorunlu, seçenek gösterilmez', async () => {
+  await render({ onComplete: vi.fn() });
+  expect(container.querySelector('#stroop-want-practice')).toBeNull();
+  expect(container.textContent).toContain('Önce kısa bir alıştırma var');
+});

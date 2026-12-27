@@ -120,6 +120,7 @@ LOGIN segmenti (kullanıcı adı + şifre, yalnızca kategori ve zamanlama, BCry
 ### Stroop (`STROOP`)
 
 - **Görev:** renk adı (KIRMIZI, YEŞİL, MAVİ, SARI) aynı ya da başka renkte yazılır; yazının **rengine** göre tuş: D kırmızı, F yeşil, J mavi, K sarı (`KeyboardEvent.code`: klavye düzeninden bağımsız). Uyaran temadan bağımsız sabit koyu zeminde.
+- **Alıştırma yalnızca ilk seferde zorunlu.** Her oturumda alıştırma gelmesi gereksizdi. Segment cevabındaki `seenBefore`, klavyedeki kişinin (`bank_session.actor_id`) bu testi daha önce bitirip bitirmediğini söyler (`TaskSessionRepository.actorHasCompleted`; yarıda bırakılan sayılmaz). Bitirdiyse alıştırma atlanır, talimatta "Yine de önce alıştırma yapmak istiyorum" kutusu çıkar, kutu boş başlar. Alıştırma zaten kaydedilmediği için özellikler değişmez; yalnızca ısınma kısalır.
 - **Akış:** 8 alıştırma (doğru/yanlış 600 ms gösterilir), ara ekran, **24 asıl deneme** (V13; önce 40). Deneme: 400 ms "+", uyaran (çizildiği karede kaydedilir), 2500 ms içinde cevap yoksa süre doldu, ardından dizideki bekleme (300–700 ms). Basılı tutulan tuşun tekrarı yok sayılır.
 - **Dizi** herkes için aynı (`stroop.js`, tohum 20261220; biçim kelime-renk-bekleme×100 ms):
   - Alıştırma: `RB3 YY3 GR5 RY6 GG3 RR4 BB3 RG4`
