@@ -22,7 +22,7 @@ const TEXT = {
 
 function TestFrame({
   title, instructions, index, total, busy = false, canContinue = true, canStart = true,
-  onStart, onContinue, continueLabel, className = '', children,
+  onStart, onContinue, continueLabel, className = '', children, extraStart,
 }) {
   const t = useText(TEXT);
   const [started, setStarted] = useState(false);
@@ -30,6 +30,12 @@ function TestFrame({
   function handleStart() {
     setStarted(true);
     onStart?.();
+  }
+
+  // İsteğe bağlı ikinci başlangıç (ör. Stroop'ta "Önce alıştırma yap"): "Başla"nın yanında, ikincil düğme
+  function handleExtraStart() {
+    extraStart.onStart();
+    handleStart();
   }
 
   return (
@@ -58,6 +64,12 @@ function TestFrame({
             <button type="button" className="btn btn-primary btn-lg" onClick={handleStart} disabled={busy || !canStart}>
               {t.start}
             </button>
+            {extraStart && (
+              <button type="button" className="btn btn-ghost btn-lg" onClick={handleExtraStart}
+                disabled={busy || !canStart}>
+                {extraStart.label}
+              </button>
+            )}
           </div>
         </>
       )}

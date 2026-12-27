@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import StroopTest from './StroopTest';
+import StroopTest, { SKIP_PRACTICE_AFTER } from './StroopTest';
 import { COLORS, FEEDBACK_MS, FIXATION_MS, PRACTICE, TIMEOUT_MS, TRIALS, stroopWord } from './stroop';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -125,11 +125,10 @@ test('İngilizce içerik: kelimeler İngilizce, kayıt biçimi aynı', async () 
   expect(['RED', 'GREEN', 'BLUE', 'YELLOW']).toContain(word);
 });
 
-test('daha önce yapan: alıştırma atlanır, kutu boş başlar; işaretlenirse alıştırma yine gelir', async () => {
+test('daha önce yapan: "Başla" doğrudan asıl denemelere; "Önce alıştırma yap" alıştırmayla başlatır', async () => {
   await render({ onComplete: vi.fn(), seenBefore: true });
   expect(container.textContent).toContain('Bu testi daha önce yaptınız');
-  const box = container.querySelector('#stroop-want-practice');
-  expect(box.checked).toBe(false);
+  expect(container.querySelector('input[type="checkbox"]')).toBeNull();   // soru yok, kutu yok
   await act(async () => button('Başla').click());
   await untilStimulus();
   expect(container.textContent).toContain(`Deneme 1/${TRIALS.length}`);
@@ -138,14 +137,36 @@ test('daha önce yapan: alıştırma atlanır, kutu boş başlar; işaretlenirse
   container.remove();
 
   await render({ onComplete: vi.fn(), seenBefore: true });
-  await act(async () => container.querySelector('#stroop-want-practice').click());
-  await act(async () => button('Başla').click());
+  await act(async () => button('Önce alıştırma yap').click());
   await untilStimulus();
   expect(container.textContent).toContain(`Alıştırma 1/${PRACTICE.length}`);
 });
 
-test('ilk sefer: alıştırma zorunlu, seçenek gösterilmez', async () => {
+test('ilk sefer: alıştırma kendiliğinden başlar, "Önce alıştırma yap" düğmesi yok', async () => {
   await render({ onComplete: vi.fn() });
-  expect(container.querySelector('#stroop-want-practice')).toBeNull();
+  expect(button('Önce alıştırma yap')).toBeUndefined();
   expect(container.textContent).toContain('Önce kısa bir alıştırma var');
+  expect(container.textContent).toContain(`${SKIP_PRACTICE_AFTER}. denemeden sonra geçebilirsiniz`);
+});
+
+test('"Alıştırmayı geç" 5. denemeden sonra açılır; basınca ara ekrana, alıştırma kaydedilmez', async () => {
+  const onComplete = vi.fn();
+  await render({ onComplete });
+  await act(async () => button('Başla').click());
+  for (const [i, t] of PRACTICE.slice(0, SKIP_PRACTICE_AFTER).entries()) {
+    await untilStimulus();
+    expect(button('Alıştırmayı geç').disabled).toBe(true);
+    await act(async () => press(keyFor(t.ink)));
+    await advance(FEEDBACK_MS);
+    await advance(t.iti);
+    if (i === SKIP_PRACTICE_AFTER - 1) break;
+  }
+  expect(container.textContent).toContain(`Alıştırma ${SKIP_PRACTICE_AFTER + 1}/${PRACTICE.length}`);
+  expect(button('Alıştırmayı geç').disabled).toBe(false);
+  await act(async () => button('Alıştırmayı geç').click());
+  expect(container.textContent).toContain('Alıştırma bitti');
+  await act(async () => button('Asıl denemelere başla').click());
+  await untilStimulus();
+  expect(container.textContent).toContain(`Deneme 1/${TRIALS.length}`);
+  expect(button('Alıştırmayı geç')).toBeUndefined();
 });
