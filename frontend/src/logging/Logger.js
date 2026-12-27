@@ -7,7 +7,7 @@ const FLUSH_INTERVAL_MS = 5000;
 const PAUSE_THRESHOLD_MS = 2000;
 const MAX_BATCH_SIZE = 500;      // backend @Size(max = 500)
 const MAX_KEEPALIVE_BATCH = 200; // keepalive gövde sınırı 64 KB, güvenli pay
-const MAX_SYNC_ATTEMPTS = 3;     // LLD: en fazla 3 deneme
+const MAX_FINAL_ATTEMPTS = 3;    // segment kapanırken parça başına; sonra hata gösterilir
 
 // Duraksamayı kesmeyen olaylar: fare hareketi ve sekmeye dönüş bir eylem değildir
 function isPassive(event) {
@@ -52,7 +52,7 @@ export class Logger {
     this.endSession().catch((err) => console.warn('[Logger] önceki oturum gönderilemedi', err));
     this.sessionId = sessionId;
     this.send = send;
-    this.syncAttempts = 0;
+    this.lastSyncFailed = false;
     this.eventsBuffer = [];
     this.sequenceNo = 0;
     this.lastEventTime = nowMs();
@@ -73,7 +73,8 @@ export class Logger {
     event.sequenceNo = this.sequenceNo++;
     this.eventsBuffer.push(event);
     if (!isPassive(event)) this.lastEventTime = event.timestamp;
-    if (this.eventsBuffer.length >= FLUSH_THRESHOLD) this.syncData();
+    // Bağlantı yokken her tuşta yeni istek atılmasın: hatadan sonra yalnızca zamanlayıcı dener
+    if (this.eventsBuffer.length >= FLUSH_THRESHOLD && !this.lastSyncFailed) this.syncData();
   }
 
   detectPause(now) {
@@ -84,6 +85,8 @@ export class Logger {
     }
   }
 
+  // Başarısız gönderimde olaylar buffer'da kalır ve zamanlayıcı yeniden dener. Asla bırakılmaz: eksik
+  // kayıtla kapanan segment profile sessizce girerdi (NID-017, NID-035).
   syncData() {
     // Gönderim sıradayken oturum kapanabilir ya da değişebilir; o yüzden hepsini şimdi yakalıyoruz.
     const sessionId = this.sessionId;
@@ -96,14 +99,9 @@ export class Logger {
       try {
         await post({ sessionID: sessionId, events: batch });
         removeSent(buffer, batch);               // sadece başarıda çıkar
-        this.syncAttempts = 0;
+        if (this.sessionId === sessionId) this.lastSyncFailed = false;
       } catch (err) {
-        this.syncAttempts = (this.syncAttempts ?? 0) + 1;
-        if (this.syncAttempts >= MAX_SYNC_ATTEMPTS) {
-          console.warn(`[Logger] ${batch.length} olay ${MAX_SYNC_ATTEMPTS} denemede gönderilemedi, bırakılıyor`, err);
-          removeSent(buffer, batch);
-          this.syncAttempts = 0;
-        }
+        if (this.sessionId === sessionId) this.lastSyncFailed = true;
         throw err;                               // hata yutulmuyor, çağıran görür
       }
     };
@@ -139,7 +137,7 @@ export class Logger {
   }
 
   // Kalan tüm olayları gönderir; çağıran segmenti kapatmadan önce bunu beklemeli. Parça başına en fazla
-  // MAX_SYNC_ATTEMPTS deneme; gönderilemezse hata fırlatır.
+  // MAX_FINAL_ATTEMPTS deneme; gönderilemezse hata fırlatır.
   async endSession() {
     if (!this.sessionId) return;
     clearInterval(this.timer);
@@ -160,7 +158,7 @@ export class Logger {
         removeSent(buffer, batch);
         attempt = 1;
       } catch (err) {
-        if (attempt++ >= MAX_SYNC_ATTEMPTS) throw err;
+        if (attempt++ >= MAX_FINAL_ATTEMPTS) throw err;
       }
     }
   }
