@@ -145,6 +145,37 @@ class StroopSkipIntegrationTest {
         admin("/api/v1/admin/sessions/" + bank).andExpect(jsonPath("$.session.stroopSkipped").value(false));
     }
 
+    // Stroop alıştırması yalnızca ilk seferde zorunlu: ikinci oturumda segment cevabı seenBefore=true der.
+    // Yarıda bırakılan Stroop sayılmaz; başka bir kişinin oturumu bu kişiyi etkilemez.
+    @Test
+    void seenBeforeIsTrueOnlyAfterTheActorFinishedTheTestOnce() throws Exception {
+        String code = register();
+        assertFalse(stroopSegment(code, false).path("seenBefore").asBoolean());   // ilk: açılıp yarıda kaldı
+        JsonNode first = stroopSegment(code, true);                               // yarıda kalan sayılmadı
+        assertFalse(first.path("seenBefore").asBoolean());
+        assertTrue(stroopSegment(code, false).path("seenBefore").asBoolean());    // bir kez bitirdikten sonra
+        assertFalse(stroopSegment(register(), false).path("seenBefore").asBoolean());
+    }
+
+    // Oturum açar, LOGIN ve DASHBOARD'u geçer, Stroop'u açar; finish ise Stroop'u da bitirir
+    private JsonNode stroopSegment(String code, boolean finish) throws Exception {
+        JsonNode login = login(code, false);
+        assertFalse(login.path("loginSegment").path("seenBefore").isMissingNode());
+        String bank = login.path("bankSessionId").asString();
+        complete(bank, login.path("loginSegment").path("sessionId").asString());
+        String dashboard = json.readTree(startSegment(bank, "DASHBOARD").andReturn().getResponse().getContentAsString())
+                .path("sessionId").asString();
+        complete(bank, dashboard);
+        JsonNode stroop = json.readTree(startSegment(bank, "STROOP").andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString());
+        if (finish) {
+            complete(bank, stroop.path("sessionId").asString()).andExpect(jsonPath("$.sessionCompleted").value(true));
+        } else {
+            mockMvc.perform(post("/api/v1/bank-sessions/{b}/end", bank));
+        }
+        return stroop;
+    }
+
     // V13: kısalan testlerin eski satırları pasif, yenileri aktif; çizgi takibi değişmedi
     @Test
     void shortenedTestsHaveNewTaskRows() {

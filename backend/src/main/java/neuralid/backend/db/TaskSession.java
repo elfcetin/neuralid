@@ -42,6 +42,10 @@ public class TaskSession {
     @Column(name = "bank_session_id")
     private UUID bankSessionId;
 
+    // Klavyedeki kişi bu testi daha önce bitirmiş mi; segment açılırken hesaplanır, saklanmaz
+    @Transient
+    private boolean seenBefore;
+
     protected TaskSession() {
         // JPA için gerekli boş constructor
     }
@@ -63,6 +67,8 @@ public class TaskSession {
     public OffsetDateTime getStartedAt() { return startedAt; }
     public OffsetDateTime getSubmittedAt() { return submittedAt; }
     public UUID getBankSessionId() { return bankSessionId; }
+    public boolean isSeenBefore() { return seenBefore; }
+    public void setSeenBefore(boolean seenBefore) { this.seenBefore = seenBefore; }
 
     public void setStatus(SessionStatus status) { this.status = status; }
     public void setSubmittedAt(OffsetDateTime submittedAt) { this.submittedAt = submittedAt; }

@@ -171,7 +171,11 @@ public class BankSessionService {
                 .orElseThrow(() -> new TaskNotFoundException(type));
         // Segment her zaman hesap sahibine yazılır; klavyedeki kişi bank_session.actor_id'de
         var owner = participantRepository.getReferenceById(session.getAccountId());
-        return taskSessionRepository.save(new TaskSession(owner, task, session.getBankSessionId()));
+        // Stroop alıştırması yalnızca ilk seferde zorunlu: istemci bunu segment cevabından öğrenir
+        boolean seenBefore = taskSessionRepository.actorHasCompleted(session.getActorId(), type);
+        TaskSession segment = taskSessionRepository.save(new TaskSession(owner, task, session.getBankSessionId()));
+        segment.setSeenBefore(seenBefore);
+        return segment;
     }
 
     private TaskType submit(UUID bankSessionId, UUID sessionId) {

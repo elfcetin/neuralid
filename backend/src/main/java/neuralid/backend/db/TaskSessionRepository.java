@@ -41,6 +41,18 @@ public interface TaskSessionRepository extends JpaRepository<TaskSession, UUID> 
     List<UUID> findCollectedSegmentIds(@Param("types") Collection<TaskType> types);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    // Klavyedeki kişi (bank_session.actor_id) bu tipteki bir testi daha önce bitirdi mi (SUBMITTED ya da
+    // sonrası; terk edilen sayılmaz). Stroop alıştırması yalnızca ilk seferde zorunlu.
+    @Query("""
+            select count(s) > 0 from TaskSession s, BankSession b
+            where s.bankSessionId = b.bankSessionId
+              and b.actorId = :actorId
+              and s.task.taskType = :type
+              and s.status in (neuralid.backend.db.SessionStatus.SUBMITTED, neuralid.backend.db.SessionStatus.PROCESSED,
+                               neuralid.backend.db.SessionStatus.FAILED)
+            """)
+    boolean actorHasCompleted(@Param("actorId") UUID actorId, @Param("type") TaskType type);
+
     @Query("select s from TaskSession s where s.bankSessionId = :bankSessionId and s.status = :status")
     List<TaskSession> findOpenSegmentsForUpdate(@Param("bankSessionId") UUID bankSessionId,
                                                 @Param("status") SessionStatus status);

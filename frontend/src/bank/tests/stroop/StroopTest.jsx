@@ -11,7 +11,11 @@ const TEXT = {
   tr: {
     intro: <>Ekranda bir renk adı göreceksiniz. Kelimeyi değil, <strong>yazının rengini</strong> söyleyen tuşa basın; olabildiğince <strong>hızlı ve doğru</strong>.</>,
     example: (word) => <>Örnek: {word} mavi yazılmışsa J'ye basın.</>,
-    practice: (n) => `Önce kısa bir alıştırma var (doğru/yanlış gösterilir), sonra ${n} deneme.`,
+    practice: (n, m) => `Önce kısa bir alıştırma var (doğru/yanlış gösterilir; ${m}. denemeden sonra geçebilirsiniz), sonra ${n} deneme.`,
+    noPractice: (n) => `Bu testi daha önce yaptınız: “Başla” ile doğrudan ${n} denemeye geçilir. İsterseniz önce alıştırma yapabilirsiniz.`,
+    practiceButton: 'Önce alıştırma yap',
+    skipPractice: 'Alıştırmayı geç',
+    skipHint: (m) => `${m}. denemeden sonra geçebilirsiniz.`,
     fingers: 'Parmaklarınızı D, F, J ve K tuşlarının üstünde tutun.',
     keys: 'Tuşlar',
     pause: 'Alıştırma bitti. Asıl denemelerde doğru/yanlış gösterilmez; aynı hızda ve dikkatle devam edin.',
@@ -22,7 +26,11 @@ const TEXT = {
   en: {
     intro: <>You will see the name of a colour. Press the key for the <strong>colour of the text</strong>, not the word; as <strong>quickly and accurately</strong> as you can.</>,
     example: (word) => <>Example: if {word} is written in blue, press J.</>,
-    practice: (n) => `First there is a short practice (right/wrong is shown), then ${n} trials.`,
+    practice: (n, m) => `First there is a short practice (right/wrong is shown; you can skip it after trial ${m}), then ${n} trials.`,
+    noPractice: (n) => `You have done this test before: “Start” takes you straight to the ${n} trials. You can practise first if you like.`,
+    practiceButton: 'Practise first',
+    skipPractice: 'Skip practice',
+    skipHint: (m) => `You can skip after trial ${m}.`,
     fingers: 'Keep your fingers on the D, F, J and K keys.',
     keys: 'Keys',
     pause: 'Practice is over. In the real trials right/wrong is not shown; carry on at the same speed and with care.',
@@ -37,17 +45,27 @@ const TEXT = {
  * yazının RENGİNE göre tuşa basar: D kırmızı, F yeşil, J mavi, K sarı (KeyboardEvent.code: klavye düzeninden
  * bağımsız). Önce 8 alıştırma (geri bildirimli), sonra 24 asıl deneme. Dizi herkes için aynı (stroop.js).
  *
+ * Alıştırma: ilk seferde kendiliğinden başlar. Kişi testi daha önce bitirdiyse (segment cevabındaki seenBefore)
+ * "Başla" doğrudan asıl denemelere geçer; alıştırma isteyen için yanında "Önce alıştırma yap" düğmesi durur
+ * (soru sorulmaz). Alıştırma sırasında "Alıştırmayı geç" {@link SKIP_PRACTICE_AFTER}. denemeden sonra açılır.
+ *
  * Yalnızca asıl denemeler kaydedilir: alıştırmanın uyaranları, cevapları ve tuşları sunucuya gitmez.
  * Olayları kendisi kaydeder (fare testleri gibi; App onları segment kapanmadan /logs/sync ile gönderir):
  * uyaran ekrana çizildiği karede (requestAnimationFrame zamanı), tuşlar KeyboardEvent.timeStamp ile. Tepki
  * süresi sunucuda uyaran ile cevap arasından hesaplanır. Basılı tutulan tuşun tekrarları yok sayılır.
  */
 // language: içeriğin dili (kelimeler); arayüz dili talimat ve tuş açıklamasında
-function StroopTest({ language, index = 1, total = 1, busy, onComplete }) {
+// Alıştırma en az bu kadar deneme sürer; sonra "Alıştırmayı geç" açılır
+export const SKIP_PRACTICE_AFTER = 5;
+
+function StroopTest({ language, seenBefore = false, index = 1, total = 1, busy, onComplete }) {
   const t = useText(TEXT);
   const words = language === 'en' ? 'en' : 'tr';
   const [recorder] = useState(() => createRecorder('STROOP'));
   const [done, setDone] = useState(false);
+  const [wantPractice, setWantPractice] = useState(false);
+  const practice = !seenBefore || wantPractice;
+  const extraStart = seenBefore ? { label: t.practiceButton, onStart: () => setWantPractice(true) } : undefined;
 
   const instructions = (
     <>
@@ -55,7 +73,7 @@ function StroopTest({ language, index = 1, total = 1, busy, onComplete }) {
       <KeyLegend label={t.keys} />
       <ul>
         <li>{t.example(<span className="stroop-inline" style={{ color: COLORS.B.ink }}>{stroopWord('R', words)}</span>)}</li>
-        <li>{t.practice(TRIALS.length)}</li>
+        <li>{seenBefore ? t.noPractice(TRIALS.length) : t.practice(TRIALS.length, SKIP_PRACTICE_AFTER)}</li>
         <li>{t.fingers}</li>
       </ul>
     </>
@@ -63,8 +81,8 @@ function StroopTest({ language, index = 1, total = 1, busy, onComplete }) {
 
   return (
     <TestFrame title="Stroop" instructions={instructions} index={index} total={total} busy={busy}
-      canContinue={done} onContinue={() => onComplete(recorder.snapshot())}>
-      <StroopBoard recorder={recorder} onDone={() => setDone(true)} t={t} words={words} />
+      canContinue={done} onContinue={() => onComplete(recorder.snapshot())} extraStart={extraStart}>
+      <StroopBoard recorder={recorder} practice={practice} onDone={() => setDone(true)} t={t} words={words} />
     </TestFrame>
   );
 }
@@ -85,8 +103,9 @@ function KeyLegend({ label }) {
 }
 
 // Aşamalar: practice → pause → test → done. Bir denemenin adımları: fixation → stimulus → (feedback) → iti
-function StroopBoard({ recorder, onDone, t, words }) {
-  const [phase, setPhase] = useState('practice');
+function StroopBoard({ recorder, practice = true, onDone, t, words }) {
+  // Board "Başla"dan sonra kurulur: alıştırma seçimi o anki haliyle başlangıç aşamasını belirler
+  const [phase, setPhase] = useState(practice ? 'practice' : 'test');
   const [trialIndex, setTrialIndex] = useState(0);
   const [step, setStep] = useState('fixation');
   const [lastCorrect, setLastCorrect] = useState(null);
@@ -210,6 +229,19 @@ function StroopBoard({ recorder, onDone, t, words }) {
         )}
       </div>
       <KeyLegend />
+      {phase === 'practice' && (
+        <div className="panel-actions stroop-skip">
+          {/* Fareyle basılır; odak düğmede kalmasın diye tuşlar (D F J K) yine pencereden dinlenir */}
+          <button type="button" className="btn btn-ghost btn-small" onClick={() => setPhase('pause')}
+            disabled={trialIndex < SKIP_PRACTICE_AFTER}
+            aria-describedby={trialIndex < SKIP_PRACTICE_AFTER ? 'stroop-skip-hint' : undefined}>
+            {t.skipPractice}
+          </button>
+          {trialIndex < SKIP_PRACTICE_AFTER && (
+            <span id="stroop-skip-hint" className="field-hint">{t.skipHint(SKIP_PRACTICE_AFTER)}</span>
+          )}
+        </div>
+      )}
     </div>
   );
 }
