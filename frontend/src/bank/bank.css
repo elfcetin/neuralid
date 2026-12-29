@@ -1127,20 +1127,7 @@
   justify-self: start;
 }
 
-/* Bitiş: profil ilerlemesi ve sonraki oturum hatırlatması */
-.result-progress {
-  margin: 0 0 var(--nid-space-4);
-  text-align: left;
-}
-
-.result-progress p {
-  margin: 0;
-}
-
-.result-progress p + p {
-  margin-top: var(--nid-space-2);
-}
-
+/* Bitiş: sonraki oturum hatırlatması */
 .result-next {
   margin: 0 0 var(--nid-space-5);
   text-align: left;
@@ -1153,4 +1140,81 @@
 .consent-sessions p,
 .welcome-sessions p {
   margin: 0;
+}
+
+/* Bitiş: "Profiliniz" kartı. Noktalar: boş = kenarlık, dolu = primary; profil oluştuysa success.
+   Yalnızca tema tokenları: açık ve koyu temada aynı kontrast kuralları (tokens.css). */
+.profile-progress {
+  margin: 0 0 var(--nid-space-5);
+  text-align: left;
+}
+
+.profile-card {
+  padding: var(--nid-space-4) var(--nid-space-5);
+  background: var(--nid-surface-sunken);
+  border: 1px solid var(--nid-border);
+  border-radius: var(--nid-radius-md);
+}
+
+.profile-card-ready {
+  background: var(--nid-success-soft);
+  border-color: var(--nid-success-border);
+}
+
+.profile-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--nid-space-3);
+}
+
+.profile-card-title {
+  margin: 0;
+  font-size: var(--nid-text-md);
+  color: var(--nid-text);
+}
+
+.profile-card-count {
+  font-size: var(--nid-text-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--nid-text-muted);
+  white-space: nowrap;
+}
+
+.profile-dots {
+  display: flex;
+  gap: var(--nid-space-2);
+  margin: var(--nid-space-3) 0;
+}
+
+.profile-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: var(--nid-radius-pill);
+  background: var(--nid-surface);
+  /* muted: boş nokta da iki temada zeminden ≥ 3:1 ayrılır (border-strong koyu temada ~1.6:1) */
+  border: 2px solid var(--nid-text-muted);
+}
+
+.profile-dot-filled {
+  background: var(--nid-primary);
+  border-color: var(--nid-primary);
+}
+
+.profile-card-ready .profile-dot-filled {
+  background: var(--nid-success);
+  border-color: var(--nid-success);
+}
+
+.profile-card-hint {
+  margin: 0;
+  font-size: var(--nid-text-sm);
+  color: var(--nid-text);
+}
+
+.profile-card-note {
+  margin: var(--nid-space-2) 0 0;
+  padding: 0 var(--nid-space-1);
+  font-size: var(--nid-text-xs);
+  color: var(--nid-text-muted);
 }

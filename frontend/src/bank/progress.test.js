@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import { progressText, trPossessive } from './progress';
+import { profileCard, trPossessive } from './progress';
 
-const label = (t) => (t === 'STROOP' ? 'Stroop' : t);
 const profile = (over) => ({
   completedSessions: 1, requiredSessions: 5, profileReady: false, completedNow: false, incompleteTests: [], ...over,
 });
+const SKIPPED = [{ test: 'STROOP', completedSessions: 0, skippedThisSession: true }];
 
 describe('trPossessive', () => {
   test.each([[0, "0'ı"], [1, "1'i"], [2, "2'si"], [3, "3'ü"], [4, "4'ü"], [5, "5'i"], [6, "6'sı"], [9, "9'u"],
@@ -13,44 +13,59 @@ describe('trPossessive', () => {
   });
 });
 
-describe('progressText', () => {
+describe('profileCard', () => {
   test('profil yoksa null', () => {
-    expect(progressText(null, 'tr', label)).toBeNull();
+    expect(profileCard(null, 'tr')).toBeNull();
+    expect(profileCard({}, 'tr')).toBeNull();
   });
 
   test('1. oturum', () => {
-    expect(progressText(profile({}), 'tr', label).summary).toBe('Profil için 5 oturumdan 1\'i tamamlandı, 4 oturum kaldı.');
-    expect(progressText(profile({}), 'en', label).summary)
-      .toBe('1 of the 5 sessions needed for your profile is complete; 4 sessions to go.');
+    expect(profileCard(profile({}), 'tr')).toEqual({
+      ready: false, title: 'Profiliniz', count: '1 / 5 oturum', done: 1, total: 5,
+      hint: '4 oturum daha yapınca profiliniz oluşacak.', progressLabel: '5 oturumdan 1\'i tamamlandı', note: null,
+    });
+    expect(profileCard(profile({}), 'en')).toMatchObject({
+      title: 'Your profile', count: '1 / 5 sessions', hint: 'Your profile will be created after 4 more sessions.',
+      progressLabel: '1 of 5 sessions completed',
+    });
   });
 
   test('4. oturum', () => {
-    expect(progressText(profile({ completedSessions: 4 }), 'tr', label).summary)
-      .toBe('Profil için 5 oturumdan 4\'ü tamamlandı, 1 oturum kaldı.');
-    expect(progressText(profile({ completedSessions: 4 }), 'en', label).summary)
-      .toBe('4 of the 5 sessions needed for your profile are complete; 1 session to go.');
+    expect(profileCard(profile({ completedSessions: 4 }), 'tr')).toMatchObject({
+      count: '4 / 5 oturum', done: 4, hint: '1 oturum daha yapınca profiliniz oluşacak.',
+    });
+    expect(profileCard(profile({ completedSessions: 4 }), 'en').hint)
+      .toBe('Your profile will be created after 1 more session.');
   });
 
-  test('5. oturum: profil oluştu', () => {
-    const p = profile({ completedSessions: 5, profileReady: true, completedNow: true });
-    expect(progressText(p, 'tr', label).summary)
-      .toBe('Profiliniz oluştu. Bundan sonraki oturumlar profilinizle karşılaştırılacak.');
-    expect(progressText(p, 'en', label).summary).toMatch(/^Your profile has been created\./);
+  test('5. oturum: tüm noktalar dolu, profil oluştu', () => {
+    const card = profileCard(profile({ completedSessions: 5, profileReady: true, completedNow: true }), 'tr');
+    expect(card).toMatchObject({
+      ready: true, title: 'Profiliniz oluştu', count: '5 / 5 oturum', done: 5,
+      hint: 'Bundan sonraki oturumlar profilinizle karşılaştırılacak.',
+    });
+    expect(profileCard(profile({ completedSessions: 5, profileReady: true, completedNow: true }), 'en'))
+      .toMatchObject({ title: 'Your profile has been created',
+        hint: 'From now on, your sessions will be compared with your profile.' });
   });
 
-  test('profil önceden hazır', () => {
-    const p = profile({ completedSessions: 5, profileReady: true });
-    expect(progressText(p, 'tr', label).summary).toBe('Profiliniz hazır; bu oturum profilinizle karşılaştırıldı.');
+  test('sonraki oturumlar: profil hazır', () => {
+    expect(profileCard(profile({ completedSessions: 5, profileReady: true }), 'tr'))
+      .toMatchObject({ title: 'Profiliniz hazır', hint: 'Bu oturum profilinizle karşılaştırıldı.', done: 5 });
   });
 
-  test('atlanan ve eksik kalan Stroop ayrıca belirtilir', () => {
-    const skipped = profile({ incompleteTests: [{ test: 'STROOP', completedSessions: 0, skippedThisSession: true }] });
-    expect(progressText(skipped, 'tr', label).tests)
-      .toEqual(['Stroop bu oturumda atlandığı için profilin bu bölümü eksik kaldı (5 oturumdan 0\'ı tamamlandı).']);
-    expect(progressText(skipped, 'en', label).tests[0]).toMatch(/^Stroop was skipped in this session/);
-    const behind = profile({ completedSessions: 5, profileReady: true, completedNow: true,
-      incompleteTests: [{ test: 'STROOP', completedSessions: 4, skippedThisSession: false }] });
-    expect(progressText(behind, 'tr', label).tests)
-      .toEqual(['Profilin Stroop bölümü eksik: 5 oturumdan 4\'ü tamamlandı.']);
+  test('Stroop bu oturumda atlandıysa küçük not; "eksik" ya da "0\'ı" denmez', () => {
+    const card = profileCard(profile({ incompleteTests: SKIPPED }), 'tr');
+    expect(card.note).toBe('Stroop\'u atladığınız için profiliniz Stroop olmadan kurulacak.');
+    expect(JSON.stringify(card)).not.toMatch(/eksik|0'ı/);
+    expect(profileCard(profile({ incompleteTests: SKIPPED }), 'en').note)
+      .toBe('Because you skipped Stroop, your profile will be built without it.');
+    expect(profileCard(profile({ completedSessions: 5, profileReady: true, completedNow: true,
+      incompleteTests: SKIPPED }), 'tr').note).toBe('Stroop\'u atladığınız için profiliniz Stroop olmadan kuruldu.');
+  });
+
+  test('Stroop bu oturumda yapıldıysa not yok', () => {
+    const behind = [{ test: 'STROOP', completedSessions: 3, skippedThisSession: false }];
+    expect(profileCard(profile({ completedSessions: 4, incompleteTests: behind }), 'tr').note).toBeNull();
   });
 });

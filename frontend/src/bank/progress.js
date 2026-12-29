@@ -1,5 +1,6 @@
-// Bitiş ekranındaki profil ilerlemesinin metni (finish / son segment cevabındaki profile). React'ten bağımsız,
-// böylece DOM'suz test edilir. Sunucu yalnızca hesap sahibinin kendi oturumunda profile döner; yoksa null.
+// Bitiş ekranındaki "Profiliniz" kartının içeriği (finish / son segment cevabındaki profile). React'ten
+// bağımsız, böylece DOM'suz test edilir. Sunucu yalnızca hesap sahibinin kendi oturumunda profile döner;
+// yoksa kart çıkmaz.
 
 // Sayıdan sonra gelen 3. tekil iyelik eki ("5 oturumdan 3'ü", "1'i", "2'si"): son okunan kelimeye göre
 const ONES = ['', 'i', 'si', 'ü', 'ü', 'i', 'sı', 'si', 'i', 'u'];
@@ -16,41 +17,59 @@ export function trPossessive(n) {
   return `${n}'${suffix}`;
 }
 
+const TEXT = {
+  tr: {
+    title: 'Profiliniz',
+    created: 'Profiliniz oluştu',
+    ready: 'Profiliniz hazır',
+    count: (done, n) => `${done} / ${n} oturum`,
+    remaining: (left) => `${left} oturum daha yapınca profiliniz oluşacak.`,
+    createdHint: 'Bundan sonraki oturumlar profilinizle karşılaştırılacak.',
+    readyHint: 'Bu oturum profilinizle karşılaştırıldı.',
+    progress: (done, n) => `${n} oturumdan ${trPossessive(done)} tamamlandı`,
+    stroopWillBe: 'Stroop\'u atladığınız için profiliniz Stroop olmadan kurulacak.',
+    stroopWas: 'Stroop\'u atladığınız için profiliniz Stroop olmadan kuruldu.',
+  },
+  en: {
+    title: 'Your profile',
+    created: 'Your profile has been created',
+    ready: 'Your profile is ready',
+    count: (done, n) => `${done} / ${n} ${n === 1 ? 'session' : 'sessions'}`,
+    remaining: (left) => `Your profile will be created after ${left} more ${left === 1 ? 'session' : 'sessions'}.`,
+    createdHint: 'From now on, your sessions will be compared with your profile.',
+    readyHint: 'This session was compared with your profile.',
+    progress: (done, n) => `${done} of ${n} sessions completed`,
+    stroopWillBe: 'Because you skipped Stroop, your profile will be built without it.',
+    stroopWas: 'Because you skipped Stroop, your profile was built without it.',
+  },
+};
+
 /**
- * Profil ilerlemesinin cümleleri.
+ * Kartın metinleri ve gösterge değerleri.
  *
- * @returns {{ summary: string, tests: string[] } | null} summary: genel durum; tests: geride kalan her test
- *   için bir cümle. profile yoksa null.
+ * @returns {{ ready: boolean, title: string, count: string, done: number, total: number, hint: string,
+ *   progressLabel: string, note: string | null } | null} note: Stroop bu oturumda atlandıysa küçük not.
+ *   profile yoksa null.
  */
-export function progressText(profile, lang, label) {
+export function profileCard(profile, lang) {
   if (!profile || typeof profile.requiredSessions !== 'number') return null;
-  const { completedSessions: done, requiredSessions: n, profileReady, completedNow } = profile;
-  const en = lang === 'en';
-  let summary;
-  if (completedNow) {
-    summary = en
-      ? 'Your profile has been created. From now on, your sessions will be compared with your profile.'
-      : 'Profiliniz oluştu. Bundan sonraki oturumlar profilinizle karşılaştırılacak.';
-  } else if (profileReady) {
-    summary = en
-      ? 'Your profile is ready; this session was compared with it.'
-      : 'Profiliniz hazır; bu oturum profilinizle karşılaştırıldı.';
-  } else {
-    const left = n - done;
-    summary = en
-      ? `${done} of the ${n} sessions needed for your profile ${done === 1 ? 'is' : 'are'} complete; ${left} ${left === 1 ? 'session' : 'sessions'} to go.`
-      : `Profil için ${n} oturumdan ${trPossessive(done)} tamamlandı, ${left} oturum kaldı.`;
+  const t = TEXT[lang === 'en' ? 'en' : 'tr'];
+  const total = profile.requiredSessions;
+  const ready = Boolean(profile.profileReady);
+  const done = ready ? total : Math.min(Math.max(profile.completedSessions ?? 0, 0), total);
+  let title = t.title;
+  let hint = t.remaining(total - done);
+  if (profile.completedNow) {
+    title = t.created;
+    hint = t.createdHint;
+  } else if (ready) {
+    title = t.ready;
+    hint = t.readyHint;
   }
-  const tests = (profile.incompleteTests ?? []).map((t) => {
-    const name = label(t.test);
-    if (t.skippedThisSession) {
-      return en
-        ? `${name} was skipped in this session, so its part of the profile is incomplete (${t.completedSessions} of ${n} sessions).`
-        : `${name} bu oturumda atlandığı için profilin bu bölümü eksik kaldı (${n} oturumdan ${trPossessive(t.completedSessions)} tamamlandı).`;
-    }
-    return en
-      ? `The ${name} part of your profile is incomplete: ${t.completedSessions} of ${n} sessions.`
-      : `Profilin ${name} bölümü eksik: ${n} oturumdan ${trPossessive(t.completedSessions)} tamamlandı.`;
-  });
-  return { summary, tests };
+  const stroopSkipped = (profile.incompleteTests ?? []).some((x) => x.test === 'STROOP' && x.skippedThisSession);
+  return {
+    ready, title, count: t.count(done, total), done, total, hint,
+    progressLabel: t.progress(done, total),
+    note: stroopSkipped ? (ready ? t.stroopWas : t.stroopWillBe) : null,
+  };
 }

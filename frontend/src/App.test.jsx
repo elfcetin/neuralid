@@ -563,7 +563,7 @@ test('kod girişi testi: kodlar sunucudan gelir, rakamlar ham kaydedilir; bitiş
   expect([...document.querySelectorAll('.result-completed li')].map((li) => li.textContent.trim())).toEqual(['Kod girişi']);
   // Bir sonraki oturum için hatırlatma: kendi kodu ve oturum sayısı
   expect(document.querySelector('.result-next').textContent).toContain('QXZ-91');
-  expect(document.querySelector('.result-next').textContent).toContain('en az 5 oturum');
+  expect(document.querySelector('.result-next').textContent).not.toContain('en az 5 oturum');
 });
 
 test('paragraf yazma testi: listede adıyla görünür, metin sunucudan gelir, tuşlar ham kaydedilir; Bitir sonra açılır', async () => {
@@ -593,37 +593,81 @@ test('paragraf yazma testi: listede adıyla görünür, metin sunucudan gelir, t
   expect(server.paths()).toContain('/api/v1/bank-sessions/b1/finish');
 });
 
-// Profil ilerlemesi: finish cevabındaki profile bitiş ekranında iki modda da görünür
-const PROGRESS_3 = { completedSessions: 3, requiredSessions: 5, profileReady: false, completedNow: false, incompleteTests: [] };
+// Profil ilerlemesi: finish cevabındaki profile bitiş ekranında "Profiliniz" kartında, iki modda da
+const PROGRESS = (over) => ({
+  completedSessions: 1, requiredSessions: 5, profileReady: false, completedNow: false, incompleteTests: [], ...over,
+});
+const card = () => document.querySelector('[data-testid="profile-progress"]');
+const filledDots = () => card().querySelectorAll('.profile-dot-filled').length;
 
-test('bitiş: profil ilerlemesi gösterilir (veri toplama)', async () => {
-  installFakeServer({ password: PASSWORD, finish: [200, { status: 'COMPLETED', profile: PROGRESS_3 }] });
+test('bitiş: 1. oturum kartı, ekran okuyucu metni ve sonraki oturum kutusu (veri toplama)', async () => {
+  installFakeServer({ password: PASSWORD, finish: [200, { status: 'COMPLETED', profile: PROGRESS() }] });
   await open();
   await logIn();
   await finish();
-  expect($('done-title').textContent).toBe('Oturum tamamlandı');
-  expect(document.querySelector('[data-testid="profile-progress"]').textContent)
-    .toBe('Profil için 5 oturumdan 3\'ü tamamlandı, 2 oturum kaldı.');
+  expect(card().querySelector('.profile-card-title').textContent).toBe('Profiliniz');
+  expect(card().querySelector('.profile-card-count').textContent).toBe('1 / 5 oturum');
+  expect(card().querySelectorAll('.profile-dot')).toHaveLength(5);
+  expect(filledDots()).toBe(1);
+  expect(card().querySelector('.profile-card-hint').textContent).toBe('4 oturum daha yapınca profiliniz oluşacak.');
+  const bar = card().querySelector('[role="progressbar"]');
+  expect(bar.getAttribute('aria-valuenow')).toBe('1');
+  expect(bar.getAttribute('aria-valuemax')).toBe('5');
+  expect(bar.getAttribute('aria-valuetext')).toBe('5 oturumdan 1\'i tamamlandı');
+  expect(bar.textContent).toBe('5 oturumdan 1\'i tamamlandı');
+  expect(card().querySelector('.profile-card-note')).toBeNull();
+  const next = document.querySelector('.result-next').textContent;
+  expect(next).toContain('Sonraki oturum:');
+  expect(next).not.toMatch(/en az 5 oturum/);
 });
 
-test('bitiş: profil bu oturumla oluştu, atlanan Stroop ayrıca belirtilir (demo)', async () => {
-  const profile = {
-    completedSessions: 5, requiredSessions: 5, profileReady: true, completedNow: true,
-    incompleteTests: [{ test: 'STROOP', completedSessions: 4, skippedThisSession: true }],
-  };
+test('bitiş: Stroop atlandıysa kartın altında küçük not', async () => {
+  const profile = PROGRESS({ completedSessions: 4,
+    incompleteTests: [{ test: 'STROOP', completedSessions: 3, skippedThisSession: true }] });
   installFakeServer({ password: PASSWORD, finish: [200, { status: 'COMPLETED', profile }] });
+  await open();
+  await logIn();
+  await finish();
+  expect(filledDots()).toBe(4);
+  expect(card().querySelector('.profile-card-note').textContent)
+    .toBe('Stroop\'u atladığınız için profiliniz Stroop olmadan kurulacak.');
+  expect(pageText()).not.toMatch(/eksik|0'ı/);
+});
+
+test('bitiş: 5. oturumda profil oluştu, kutu yeni oturum önerir', async () => {
+  const profile = PROGRESS({ completedSessions: 5, profileReady: true, completedNow: true });
+  installFakeServer({ password: PASSWORD, finish: [200, { status: 'COMPLETED', profile }] });
+  await open();
+  await logIn();
+  await finish();
+  expect(card().querySelector('.profile-card-title').textContent).toBe('Profiliniz oluştu');
+  expect(card().querySelector('.profile-card-count').textContent).toBe('5 / 5 oturum');
+  expect(filledDots()).toBe(5);
+  expect(card().querySelector('.profile-card-hint').textContent)
+    .toBe('Bundan sonraki oturumlar profilinizle karşılaştırılacak.');
+  expect(document.querySelector('.result-next').textContent)
+    .toBe('İsterseniz aynı kod ve şifreyle yeni oturumlar yapabilirsiniz.');
+});
+
+test('bitiş, demo: aynı kart sonuç tablosunun üstünde', async () => {
+  installFakeServer({
+    password: PASSWORD, riskStatus: HIGH_RISK, assessment: { action: 'ALLOW', risk: HIGH_RISK },
+    finish: [200, { status: 'COMPLETED', profile: PROGRESS({ completedSessions: 2 }) }],
+  });
   await open('?demo=1');
   await logIn();
   await finish();
-  const text = document.querySelector('[data-testid="profile-progress"]').textContent;
-  expect(text).toContain('Profiliniz oluştu. Bundan sonraki oturumlar profilinizle karşılaştırılacak.');
-  expect(text).toContain('Stroop bu oturumda atlandığı için profilin bu bölümü eksik kaldı (5 oturumdan 4\'ü tamamlandı).');
+  const table = document.querySelector('.result-segments-wrap');
+  expect(table).not.toBeNull();
+  expect(card().compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(card().querySelector('.profile-card-count').textContent).toBe('2 / 5 oturum');
+  expect(filledDots()).toBe(2);
 });
 
-test('bitiş: sunucu profile döndürmezse ilerleme kutusu yok', async () => {
+test('bitiş: sunucu profile döndürmezse kart yok', async () => {
   installFakeServer({ password: PASSWORD });
   await open();
   await logIn();
   await finish();
-  expect(document.querySelector('[data-testid="profile-progress"]')).toBeNull();
+  expect(card()).toBeNull();
 });
