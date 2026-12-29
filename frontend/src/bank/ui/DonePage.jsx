@@ -2,6 +2,7 @@ import { useLang, useText } from '../../i18n/language';
 import { actionLabel, reasonText, segmentLabel } from '../flow';
 import { AlertIcon, CheckIcon, CrossIcon } from '../../ui/icons';
 import { STUDY } from '../../study';
+import { progressText } from '../progress';
 import ResultButton from './ResultButton';
 
 // Sonucun tonu. Demo kararı: ALLOW "Kimlik doğrulandı", STEP_UP "Şüpheli", BLOCK "Reddedildi".
@@ -52,10 +53,12 @@ const TEXT = {
 // Bitiş. Demo modunda oturumun sonucu (son segmentin kararı) renkli ama sakin bir kartta, altında test
 // test sonuç tablosu (GET …/risk segments); veri toplama modunda sonuç gösterilmez, yalnızca teşekkür,
 // tamamlanan testlerin listesi ve bir sonraki oturum için hatırlatma (kod, oturum sayısı).
-// Karar nedenlerinin metni sunucudan gelir (Türkçe).
-function DonePage({ verdict, reasons = [], segments = [], completed = [], actorCode, onRestart }) {
+// Karar nedenlerinin metni sunucudan gelir (Türkçe). profile: hesabın profil ilerlemesi (finish cevabı), iki
+// modda da gösterilir; sunucu yalnızca hesap sahibinin kendi oturumunda döner.
+function DonePage({ verdict, reasons = [], segments = [], completed = [], actorCode, profile = null, onRestart }) {
   const t = useText(TEXT);
   const { lang } = useLang();
+  const progress = progressText(profile, lang, (test) => segmentLabel(test, lang));
   const label = verdict ? actionLabel(verdict, lang) : null;
   const result = label ? TONES[verdict] : null;
   const Icon = result?.Icon ?? CheckIcon;
@@ -72,6 +75,12 @@ function DonePage({ verdict, reasons = [], segments = [], completed = [], actorC
           </>
         )
         : <p className="result-text">{t.thanks}</p>}
+      {progress && (
+        <div className="callout callout-info result-progress" role="status" data-testid="profile-progress">
+          <p>{progress.summary}</p>
+          {progress.tests.map((line) => <p key={line}>{line}</p>)}
+        </div>
+      )}
       {label && segments.length > 0 && <SegmentTable segments={segments} t={t} lang={lang} />}
       {!label && completed.length > 0 && (
         <div className="result-reasons">

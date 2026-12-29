@@ -592,3 +592,38 @@ test('paragraf yazma testi: listede adıyla görünür, metin sunucudan gelir, t
   await finish();
   expect(server.paths()).toContain('/api/v1/bank-sessions/b1/finish');
 });
+
+// Profil ilerlemesi: finish cevabındaki profile bitiş ekranında iki modda da görünür
+const PROGRESS_3 = { completedSessions: 3, requiredSessions: 5, profileReady: false, completedNow: false, incompleteTests: [] };
+
+test('bitiş: profil ilerlemesi gösterilir (veri toplama)', async () => {
+  installFakeServer({ password: PASSWORD, finish: [200, { status: 'COMPLETED', profile: PROGRESS_3 }] });
+  await open();
+  await logIn();
+  await finish();
+  expect($('done-title').textContent).toBe('Oturum tamamlandı');
+  expect(document.querySelector('[data-testid="profile-progress"]').textContent)
+    .toBe('Profil için 5 oturumdan 3\'ü tamamlandı, 2 oturum kaldı.');
+});
+
+test('bitiş: profil bu oturumla oluştu, atlanan Stroop ayrıca belirtilir (demo)', async () => {
+  const profile = {
+    completedSessions: 5, requiredSessions: 5, profileReady: true, completedNow: true,
+    incompleteTests: [{ test: 'STROOP', completedSessions: 4, skippedThisSession: true }],
+  };
+  installFakeServer({ password: PASSWORD, finish: [200, { status: 'COMPLETED', profile }] });
+  await open('?demo=1');
+  await logIn();
+  await finish();
+  const text = document.querySelector('[data-testid="profile-progress"]').textContent;
+  expect(text).toContain('Profiliniz oluştu. Bundan sonraki oturumlar profilinizle karşılaştırılacak.');
+  expect(text).toContain('Stroop bu oturumda atlandığı için profilin bu bölümü eksik kaldı (5 oturumdan 4\'ü tamamlandı).');
+});
+
+test('bitiş: sunucu profile döndürmezse ilerleme kutusu yok', async () => {
+  installFakeServer({ password: PASSWORD });
+  await open();
+  await logIn();
+  await finish();
+  expect(document.querySelector('[data-testid="profile-progress"]')).toBeNull();
+});

@@ -291,6 +291,34 @@ public class VerificationService {
                 .orElseThrow(() -> new VerificationNotFoundException(sessionId));
     }
 
+    /**
+     * Profil ilerlemesi için tek görev: {@link #verify} ile aynı kural. Görevin güncel sürümüne (activeTaskId)
+     * göre geçerli profil varsa {@code done = enrollSessions} ve {@code closingSessionId} profili tamamlayan
+     * (K'nıncı) oturum; yoksa profile girecek oturum sayısı (hesap sahibinin COLLECTION oturumları, PROCESSED,
+     * en son oturumun özellik adlarıyla aynı adlar), en fazla K.
+     */
+    public record EnrollmentCount(int done, UUID closingSessionId) {
+    }
+
+    @Transactional(readOnly = true)
+    public EnrollmentCount enrollmentCount(UUID participantId, TaskType taskType, UUID activeTaskId) {
+        List<BehaviorVector> vectors = behaviorVectorRepository
+                .findForParticipant(participantId, activeTaskId, SessionStatus.PROCESSED);
+        String[] latestNames = vectors.isEmpty() ? null : vectors.get(vectors.size() - 1).getFeatureNames();
+        ParticipantProfile profile = profileRepository
+                .findById(new ParticipantProfile.Key(participantId, taskType)).orElse(null);
+        if (profile != null && builtOn(profile, activeTaskId)
+                && (latestNames == null || Arrays.equals(profile.getFeatureNames(), latestNames))) {
+            UUID[] ids = profile.getSessionIds();
+            return new EnrollmentCount(enrollSessions, ids == null || ids.length == 0 ? null : ids[ids.length - 1]);
+        }
+        if (latestNames == null) {
+            return new EnrollmentCount(0, null);
+        }
+        long matching = vectors.stream().filter(v -> Arrays.equals(v.getFeatureNames(), latestNames)).count();
+        return new EnrollmentCount((int) Math.min(matching, enrollSessions), null);
+    }
+
     // Profil bu görev sürümünün (task satırı) oturumlarından mı kuruldu? İlk oturumunun task'ına bakılır
     // (profilin oturumları hep aynı sürümdendir); bilinmiyorsa evet sayılır.
     private boolean builtOn(ParticipantProfile profile, UUID taskId) {

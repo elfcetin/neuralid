@@ -136,7 +136,8 @@ class BankApiIntegrationTest {
                 .andExpect(jsonPath("$.risk").isEmpty())
                 .andExpect(jsonPath("$.nextSegment").value("DASHBOARD"))
                 .andExpect(jsonPath("$.sessionCompleted").value(false))
-                .andExpect(jsonPath("$.length()").value(8));
+                .andExpect(jsonPath("$.length()").value(9))
+                .andExpect(jsonPath("$.profile").isEmpty());
 
         String dashboard = startSegment(bank, "DASHBOARD");
         complete(bank, dashboard)

@@ -1127,7 +1127,20 @@
   justify-self: start;
 }
 
-/* Bitiş: sonraki oturum hatırlatması */
+/* Bitiş: profil ilerlemesi ve sonraki oturum hatırlatması */
+.result-progress {
+  margin: 0 0 var(--nid-space-4);
+  text-align: left;
+}
+
+.result-progress p {
+  margin: 0;
+}
+
+.result-progress p + p {
+  margin-top: var(--nid-space-2);
+}
+
 .result-next {
   margin: 0 0 var(--nid-space-5);
   text-align: left;
