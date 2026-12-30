@@ -53,6 +53,7 @@ const INITIAL = {
   segmentSeenBefore: false, // kişi bu testi daha önce bitirdi mi (Stroop alıştırması yalnızca ilk seferde)
   segmentLanguage: null,  // içeriğin dili ("tr" / "en", hesaba bağlı; dilden bağımsız testlerde null)
   verdict: null,          // yalnızca demo: son kapanan segmentin kararı (bitişte demo sonucu)
+  profile: null,          // hesabın profil ilerlemesi (son segmentin ya da finish'in cevabı; iki modda da)
   challenge: null,        // SMS ekranının ilk kodu
   stepUpThen: null,       // SMS doğrulanınca gidilecek ekran
   risk: null,             // yalnızca demo: GET …/risk cevabı (gösterge ve karar paneli)
@@ -116,16 +117,17 @@ function App() {
     await refreshRisk(bankSessionId, isCurrent);
     if (!isCurrent()) return;
     const verdict = MODE === Mode.DEMO ? assessment.action ?? null : null;
+    const profile = assessment.profile ?? null;
     const finished = nextTest(tests, completedTests) === null;
     const route = routeAfterSegment(assessment.action, { mode: MODE, stepUpEnabled, finished });
     if (route.screen === Screen.STEP_UP) {
       const challenge = await bankApi.startStepUp(bankSessionId);
       if (!isCurrent()) return;
-      update({ ...session, verdict, screen: Screen.STEP_UP, segmentSessionId: null, segmentContent: null, segmentLanguage: null, challenge, stepUpThen: route.then });
+      update({ ...session, verdict, profile, screen: Screen.STEP_UP, segmentSessionId: null, segmentContent: null, segmentLanguage: null, challenge, stepUpThen: route.then });
       return;
     }
     update({
-      ...session, verdict, screen: route.screen, segmentSessionId: null, segmentContent: null, segmentLanguage: null,
+      ...session, verdict, profile, screen: route.screen, segmentSessionId: null, segmentContent: null, segmentLanguage: null,
       challenge: null, stepUpThen: null,
     });
   }
@@ -217,9 +219,10 @@ function App() {
   function handleFinish() {
     const { bankSessionId } = state;
     return run(async (isCurrent) => {
-      await bankApi.finishSession(bankSessionId);
+      const result = await bankApi.finishSession(bankSessionId);
       if (!isCurrent()) return;
-      update({ screen: Screen.DONE });
+      // Eski backend profile döndürmez: son segmentin cevabındaki kalır
+      setState((s) => ({ ...s, screen: Screen.DONE, profile: result?.profile ?? s.profile }));
     });
   }
 
@@ -329,6 +332,7 @@ function App() {
             segments={MODE === Mode.DEMO ? state.risk?.segments : undefined}
             completed={state.tests.slice(0, state.completedTests)}
             actorCode={state.actorCode}
+            profile={state.profile}
             onRestart={handleReset}
           />
         );

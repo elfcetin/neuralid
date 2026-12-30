@@ -27,6 +27,12 @@ const noop = () => {};
 
 // Fare testleri henüz bataryada değil (Aşama A): "Devam"a basınca kayıt sunucuya gitmez, burada özetlenir
 // İçerik dili (paragraf, Stroop) önizlemede ?icerik=en ile seçilir; arayüz dili ?lang= ile
+// Bitiş ekranının "Profiliniz" kartı için sahte ilerleme (finish cevabındaki profile)
+const DONE_TESTS = ['PARAGRAPH', 'DIGIT_CODE', 'MOUSE_TARGET', 'STROOP'];
+const STROOP_SKIPPED = [{ test: 'STROOP', completedSessions: 2, skippedThisSession: true }];
+const progress = (done, over = {}) => ({
+  completedSessions: done, requiredSessions: 5, profileReady: false, completedNow: false, incompleteTests: [], ...over,
+});
 const contentLanguage = () => (new URLSearchParams(window.location.search).get('icerik') === 'en' ? 'en' : 'tr');
 
 function MousePreview({ Test, ...props }) {
@@ -123,8 +129,16 @@ const SCREENS = [
   { key: 'fare-slider', label: 'Test: kaydırıcı', render: () => <MousePreview Test={SliderTest} /> },
   { key: 'fare-cizgi', label: 'Test: çizgi takibi', render: () => <MousePreview Test={TraceTest} /> },
   { key: 'stroop', label: 'Test: Stroop', render: () => <MousePreview Test={StroopTest} language={contentLanguage()} /> },
-  { key: 'bitis', label: 'Bitiş (veri toplama)', render: () => <DonePage completed={['PARAGRAPH', 'DIGIT_CODE', 'MOUSE_TARGET', 'STROOP']} actorCode="NID-7K3QP" onRestart={noop} /> },
-  { key: 'sonuc-allow', label: 'Sonuç: Kimlik doğrulandı', render: () => <DonePage verdict="ALLOW" reasons={[]} segments={RISK.segments} onRestart={noop} /> },
+  { key: 'bitis', label: 'Bitiş: 1. oturum', render: () => <DonePage completed={DONE_TESTS} actorCode="NID-7K3QP" profile={progress(1)} onRestart={noop} /> },
+  {
+    key: 'bitis-stroop', label: 'Bitiş: Stroop atlandı (3. oturum)',
+    render: () => <DonePage completed={DONE_TESTS.filter((x) => x !== 'STROOP')} actorCode="NID-7K3QP" profile={progress(3, { incompleteTests: STROOP_SKIPPED })} onRestart={noop} />,
+  },
+  {
+    key: 'bitis-olustu', label: 'Bitiş: 5. oturum, profil oluştu',
+    render: () => <DonePage completed={DONE_TESTS} actorCode="NID-7K3QP" profile={progress(5, { profileReady: true, completedNow: true })} onRestart={noop} />,
+  },
+  { key: 'sonuc-allow', label: 'Sonuç: Kimlik doğrulandı', render: () => <DonePage verdict="ALLOW" reasons={[]} segments={RISK.segments} profile={progress(2)} onRestart={noop} /> },
   { key: 'sonuc-stepup', label: 'Sonuç: Şüpheli', render: () => <DonePage verdict="STEP_UP" reasons={RISK.reasons} segments={RISK.segments} onRestart={noop} /> },
   {
     key: 'sonuc-block', label: 'Sonuç: Reddedildi',

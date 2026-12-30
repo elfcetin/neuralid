@@ -1,7 +1,7 @@
 import { useLang, useText } from '../../i18n/language';
 import { actionLabel, reasonText, segmentLabel } from '../flow';
 import { AlertIcon, CheckIcon, CrossIcon } from '../../ui/icons';
-import { STUDY } from '../../study';
+import ProfileCard from './ProfileCard';
 import ResultButton from './ResultButton';
 
 // Sonucun tonu. Demo kararı: ALLOW "Kimlik doğrulandı", STEP_UP "Şüpheli", BLOCK "Reddedildi".
@@ -24,7 +24,8 @@ const TEXT = {
     done: 'Oturum tamamlandı',
     thanks: 'Katılımınız için teşekkürler. Verileriniz kaydedildi; bu pencereyi kapatabilirsiniz.',
     completed: 'Tamamlanan testler',
-    next: (code, n) => <><strong>Sonraki oturum:</strong> aynı katılımcı kodu (<strong className="mono">{code}</strong>) ve şifreyle girin. Profil için toplam en az {n} oturum gerekiyor; oturumları farklı gün ya da saatlerde yapabilirsiniz.</>,
+    next: (code) => <><strong>Sonraki oturum:</strong> aynı katılımcı kodu (<strong className="mono">{code}</strong>) ve şifreyle girin. Oturumları farklı gün ya da saatlerde yapabilirsiniz.</>,
+    more: 'İsterseniz aynı kod ve şifreyle yeni oturumlar yapabilirsiniz.',
     reasons: 'Karar nedenleri',
     restart: 'Yeni oturum başlat',
     tableCaption: 'Test sonuçları',
@@ -41,7 +42,8 @@ const TEXT = {
     done: 'Session complete',
     thanks: 'Thank you for taking part. Your data has been saved; you can close this window.',
     completed: 'Completed tests',
-    next: (code, n) => <><strong>Next session:</strong> sign in with the same participant code (<strong className="mono">{code}</strong>) and password. Your profile needs at least {n} sessions in total; you can do them on different days or at different times.</>,
+    next: (code) => <><strong>Next session:</strong> sign in with the same participant code (<strong className="mono">{code}</strong>) and password. You can do the sessions on different days or at different times.</>,
+    more: 'If you like, you can do more sessions with the same code and password.',
     reasons: 'Reasons for the decision',
     restart: 'Start a new session',
     tableCaption: 'Test results',
@@ -52,8 +54,10 @@ const TEXT = {
 // Bitiş. Demo modunda oturumun sonucu (son segmentin kararı) renkli ama sakin bir kartta, altında test
 // test sonuç tablosu (GET …/risk segments); veri toplama modunda sonuç gösterilmez, yalnızca teşekkür,
 // tamamlanan testlerin listesi ve bir sonraki oturum için hatırlatma (kod, oturum sayısı).
-// Karar nedenlerinin metni sunucudan gelir (Türkçe).
-function DonePage({ verdict, reasons = [], segments = [], completed = [], actorCode, onRestart }) {
+// Karar nedenlerinin metni sunucudan gelir (Türkçe). profile: hesabın profil ilerlemesi (finish cevabı);
+// "Profiliniz" kartı iki modda da görünür (demoda sonuç tablosunun üstünde). Sunucu yalnızca hesap sahibinin
+// kendi oturumunda döner.
+function DonePage({ verdict, reasons = [], segments = [], completed = [], actorCode, profile = null, onRestart }) {
   const t = useText(TEXT);
   const { lang } = useLang();
   const label = verdict ? actionLabel(verdict, lang) : null;
@@ -72,6 +76,7 @@ function DonePage({ verdict, reasons = [], segments = [], completed = [], actorC
           </>
         )
         : <p className="result-text">{t.thanks}</p>}
+      <ProfileCard profile={profile} lang={lang} />
       {label && segments.length > 0 && <SegmentTable segments={segments} t={t} lang={lang} />}
       {!label && completed.length > 0 && (
         <div className="result-reasons">
@@ -83,7 +88,7 @@ function DonePage({ verdict, reasons = [], segments = [], completed = [], actorC
       )}
       {!label && actorCode && (
         <div className="callout callout-info result-next" role="note">
-          <p>{t.next(actorCode, STUDY.enrollSessions)}</p>
+          <p>{profile?.profileReady ? t.more : t.next(actorCode)}</p>
         </div>
       )}
       {label && reasons.length > 0 && (

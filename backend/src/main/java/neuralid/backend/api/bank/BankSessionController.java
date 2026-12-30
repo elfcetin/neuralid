@@ -2,6 +2,8 @@ package neuralid.backend.api.bank;
 
 import jakarta.validation.Valid;
 import neuralid.backend.service.bank.BankSessionService;
+import neuralid.backend.service.bank.ProfileProgressService;
+import neuralid.backend.service.bank.SegmentResult;
 import neuralid.backend.service.bank.SegmentCompletionService;
 import neuralid.backend.service.bank.StepUpService;
 import neuralid.backend.service.risk.RiskService;
@@ -24,13 +26,16 @@ public class BankSessionController {
     private final SegmentCompletionService completionService;
     private final StepUpService stepUpService;
     private final RiskService riskService;
+    private final ProfileProgressService progressService;
 
     public BankSessionController(BankSessionService bankSessionService, SegmentCompletionService completionService,
-                                 StepUpService stepUpService, RiskService riskService) {
+                                 StepUpService stepUpService, RiskService riskService,
+                                 ProfileProgressService progressService) {
         this.bankSessionService = bankSessionService;
         this.completionService = completionService;
         this.stepUpService = stepUpService;
         this.riskService = riskService;
+        this.progressService = progressService;
     }
 
     @PostMapping("/segments")
@@ -40,16 +45,21 @@ public class BankSessionController {
         return SegmentResponse.of(bankSessionService.startSegment(bankSessionId, request.segment()));
     }
 
-    // Özellik çıkarma, doğrulama ve risk bu istek içinde yapılır; son segmentse oturum tamamlanır
+    // Özellik çıkarma, doğrulama ve risk bu istek içinde yapılır; son segmentse oturum tamamlanır ve cevap
+    // hesabın profil ilerlemesini de taşır
     @PostMapping("/segments/{sessionId}/complete")
     public CompleteSegmentResponse completeSegment(@PathVariable UUID bankSessionId, @PathVariable UUID sessionId) {
-        return CompleteSegmentResponse.of(completionService.complete(bankSessionId, sessionId));
+        SegmentResult result = completionService.complete(bankSessionId, sessionId);
+        return CompleteSegmentResponse.of(result,
+                result.sessionCompleted() ? progressService.forSession(bankSessionId).orElse(null) : null);
     }
 
-    // "Bitir": sıradaki tüm segmentler kapandıysa oturum COMPLETED; tekrar çağrı sorun değil
+    // "Bitir": sıradaki tüm segmentler kapandıysa oturum COMPLETED; tekrar çağrı sorun değil. Cevapta hesabın
+    // profil ilerlemesi (yalnızca hesap sahibi kendisiyse)
     @PostMapping("/finish")
     public FinishSessionResponse finish(@PathVariable UUID bankSessionId) {
-        return new FinishSessionResponse(bankSessionService.finish(bankSessionId));
+        return new FinishSessionResponse(bankSessionService.finish(bankSessionId),
+                progressService.forSession(bankSessionId).orElse(null));
     }
 
     // Simüle SMS kodu; yalnızca DEMO ve neuralbank.step-up.enabled=true

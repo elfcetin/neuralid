@@ -153,13 +153,15 @@ Segmenti kapatır. Özellik çıkarma, doğrulama ve risk hesabı **bu istek iç
    "text":"En yüksek risk Giriş segmentinde: 916 korunuyor (bu segmentten sonra hesaplanan 784)"}
   ```
 - `nextSegment`: sırada açılacak test; sıra bittiyse `null`. `sessionCompleted`: oturum bu segmentle tamamlandı.
+- `profile`: oturum bu segmentle tamamlandıysa hesabın profil ilerlemesi (`/finish`'teki gibi), değilse `null`.
 - DEMO'da son segmentin `action`'ı demo sonucudur. Akış hiçbir kararda kesilmez; transfer olmadığı için BLOCK da yalnızca sonuçtur. SMS doğrulaması açıksa (`stepUpEnabled`) ve sırada test varsa arayüz STEP_UP/BLOCK'ta SMS ister; SMS geçildiyse sonraki `STEP_UP`'lar `ALLOW` döner, `BLOCK` kalır.
 - Risk hesaplanamadıysa akış kesilmez: `action` `ALLOW`, `risk` `null`.
 
 ```json
 // 200, COLLECTION modu: karar yalnızca kaydedilir; action hep ALLOW, risk hep null
 {"segment":"LOGIN","profileStatus":"ENROLLING","enrolledCount":1,"requiredSessions":5,"action":"ALLOW","risk":null,
- "nextSegment":null,"sessionCompleted":true}
+ "nextSegment":null,"sessionCompleted":true,"profile":{"completedSessions":1,"requiredSessions":5,
+ "profileReady":false,"completedNow":false,"incompleteTests":[]}}
 ```
 
 | Durum | code | Ne zaman |
@@ -174,8 +176,16 @@ Arayüzdeki "Bitir". Sıradaki tüm segmentler gönderildiyse (SUBMITTED, PROCES
 
 ```json
 // 200
-{"status":"COMPLETED"}
+{"status":"COMPLETED",
+ "profile":{"completedSessions":3,"requiredSessions":5,"profileReady":false,"completedNow":false,
+            "incompleteTests":[{"test":"STROOP","completedSessions":2,"skippedThisSession":true}]}}
 ```
+
+`profile`: hesabın profil ilerlemesi, bitiş ekranında iki modda da gösterilir. Sayım profil kuralıyla aynıdır: yalnızca hesap sahibinin kendi yaptığı COLLECTION oturumları (demo ve başkasının oturumu sayılmaz), görevin güncel sürümünde. Klavyedeki kişi hesap sahibi değilse (saldırgan rolü) `null`: hesabın bilgisi başkasına dönmez.
+
+- `completedSessions`: profile giren oturum (Stroop gibi atlanabilen testler hariç, testlerin en azı), en fazla `requiredSessions` (`neuralid.verification.enroll-sessions`).
+- `profileReady`: atlanamayan her testin profili var. `completedNow`: profil bu oturumla oluştu.
+- `incompleteTests`: en ileri testin gerisinde kalan testler, kendi sayılarıyla; `skippedThisSession`: bu oturumda atlandı (renk görme güçlüğü).
 
 | Durum | code | Ne zaman |
 |---|---|---|
